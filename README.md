@@ -17,7 +17,8 @@
   <a href="#7-providers-and-models">Providers</a> •
   <a href="#8-command-line-options">Options</a> •
   <a href="#9-configuration">Configuration</a> •
-  <a href="#10-development">Development</a>
+  <a href="#10-development">Development</a> •
+  <a href="#11-cheat-sheet">Cheat sheet</a>
 </p>
 
 <hr>
@@ -470,6 +471,129 @@ The suites cover the command policy, path containment and symlink escapes,
 sensitive-file refusal, endpoint trust, environment filtering, the agent JSON
 parser, the pipeline's forward-only transition, the provider adapters (all
 three wire formats and all four credential styles) and the skill registry.
+
+### The live self-test
+
+Unit tests prove the logic; the self-test proves **your** setup:
+
+```bash
+npm run selftest
+```
+
+It reads the stored configuration (the key stays hidden), checks the endpoint
+trust, fetches the model catalogue, asks the model one question, and then runs
+the **whole four-agent pipeline** in a throwaway temporary directory — including
+the approval gate and the file the Coder proposes. It prints `passed/total
+checks passed` and exits non-zero if anything is broken.
+
+---
+
+## 11. Cheat sheet
+
+### 11.1 The tasks you will actually do
+
+| I want to… | Do this |
+| --- | --- |
+| Install it globally | `npm install -g veronica-code` |
+| Install it from this repository | `npm install && npm run setup` |
+| Start the UI | `vero` |
+| Make sure the whole thing works | `npm run selftest` |
+| Check only the configuration and the connection | `vero --check` |
+| Switch to another provider | `vero --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
+| Store a key | `VERONICA_API_KEY='…' vero --provider openrouter --configure`, or `/key` inside the TUI |
+| See which models exist | `vero --list-models`, or `/models` then `/use 3` |
+| See which providers exist | `vero --list-providers`, or `/providers` |
+| Plan without changing anything | `/plan add a health endpoint` (or `Shift+Tab` → **Plan**) |
+| Ask a question without tools | `/ask how does the retry work?` |
+| Review the workspace | `/review` |
+| Run the project's tests | `/test` — it asks for approval first |
+| Inspect the workspace | `/files`, `/read src/config.ts`, `/diff`, `/git status` |
+| Read a file to the model | the agents do it themselves; the Planner looks before it plans |
+| Cancel a running pipeline | `Ctrl+C` |
+| Leave | `/quit`, or `Ctrl+C` twice |
+
+### 11.2 The commands that matter
+
+| Command | What it does |
+| --- | --- |
+| `npm run build` | clean → `tsc` → `dist/` |
+| `npm test` | build + the unit suites |
+| `npm run selftest` | build + a live test against your stored key and provider |
+| `npm run typecheck` | types only, no emit |
+| `npm run setup` | build + `npm link` → `vero` on your `PATH` |
+| `node dist/src/index.js --check` | configuration + endpoint trust + connection |
+
+### 11.3 The code that matters
+
+| File | Why it matters |
+| --- | --- |
+| `src/agents/orchestrator.ts` | The heart. `PIPELINE` is the order, `canTransitionTo` makes it forward-only, `runAgent` is the bounded tool loop, and `writeFile` / `runShellCommand` are the only places that touch the machine — both call the gate first. |
+| `src/agents/types.ts` | `parseAgentTurn` — the tolerant parser that understands what a model actually replies with. |
+| `src/agents/prompts.ts` | One system prompt per stage; this is where each agent's allowed tools are defined. |
+| `src/safety/paths.ts` | Workspace containment and the sensitive-file refusal. Nothing outside the workspace can be read or written. |
+| `src/safety/commands.ts` | The command allow-list. A command that is not on it never reaches the approval prompt. |
+| `src/safety/endpoint.ts` | Endpoint trust — the key only goes to a known host, a loopback, or one you acknowledged. |
+| `src/safety/env.ts` | The small environment allow-list handed to child processes, so the key is never inherited. |
+| `src/llm/client.ts` | Timeout, retry with backoff, redirect refusal and the `/v1` fallback. |
+| `src/llm/providers.ts` | The three wire formats × four credential styles. This is what makes "any API" work. |
+| `src/config.ts` | Provider presets, the precedence rules and the `0600` config file. |
+| `src/ui/App.tsx` | The single input owner of the TUI; the layout is measured before it is drawn. |
+| `src/ui/skills.ts` | One registry that feeds the palette, `/help` and the dispatcher — a new command goes in one place. |
+| `src/ui/components/ApprovalModal.tsx` | The approval dialog; `approvalModalRows()` keeps it inside the screen. |
+| `src/tools/exec.ts` | Shell-free execution: the command is spawned directly, so chaining and redirection do not exist. |
+| `src/tools/fsTools.ts` | Atomic writes (temp file + rename). |
+| `scripts/selftest.mjs` | The live self-test — it proves your key, your provider and the whole pipeline work. |
+
+### 11.4 The rules the code never breaks
+
+1. The pipeline is **forward-only**: Planner → Coder → Reviewer → Executor, no
+   backward transition, and a failure stops the run with a reason.
+2. **Only the Coder writes files. Only the Executor runs commands.** The other
+   two stages are read-only.
+3. **Nothing is written or run without an explicit `y`.** A denied proposal does
+   not break the run — the agent is told it was denied and continues.
+4. **Every path stays inside the workspace**, and sensitive files (`.env`,
+   `*.pem`, `*.key`, `.ssh/`, `.aws/`) are never read, written or shown.
+5. **The key never reaches a log, a child process or an unacknowledged host**,
+   and it is never printed back to you.
+
+### 11.5 The loop, in code
+
+The approval gate — the reason the tool is safe to run:
+
+```ts
+// src/agents/orchestrator.ts
+this.emitEvent({type: 'approval', request});
+const approved = await this.gate.request(request);   // the human says yes or no
+this.emitEvent({type: 'approval-resolved', request, approved});
+if (!approved) return 'DENIED: the user declined this change. Continue without it.';
+```
+
+The linear pipeline:
+
+```ts
+// src/agents/orchestrator.ts
+for (const agent of PIPELINE) {
+  if (!this.canTransitionTo(agent)) {
+    throw new Error(`Illegal pipeline transition: ${String(this.currentAgent)} → ${agent}`);
+  }
+  this.emitEvent({type: 'phase', agent, status: 'started'});
+  // … run the stage, then hand its result to the next one
+}
+```
+
+### 11.6 When something goes wrong
+
+| Symptom | Fix |
+| --- | --- |
+| "the endpoint is not trusted" | `vero --allow-host <host>` or `/allowhost <host>` |
+| "no model catalogue" | the provider has no `/models` endpoint — set the id with `/model <id>` |
+| 404 on the first call | the client already retries with `/v1`; if it still fails, check the URL |
+| 401 / 403 | wrong key for that endpoint — replace it with `/key` |
+| the approval dialog is not visible | resize the terminal: the layout is measured, not guessed |
+| the model seems to loop | every stage has a turn budget; the stage stops and reports what it found |
+| a command is refused | it is not on the allow-list — run it yourself |
+| a file is refused | it is outside the workspace or it is a sensitive file |
 
 ---
 
