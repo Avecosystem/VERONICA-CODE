@@ -53,6 +53,31 @@ impl AgentOrchestrator {
         })
     }
 
+    /// The provider client, for commands that talk to the provider directly.
+    pub fn llm_client(&self) -> &LlmClient {
+        &self.llm
+    }
+
+    /// Applies a changed provider, endpoint, or model.
+    ///
+    /// The client is rebuilt so the new endpoint goes through the same trust
+    /// checks as the original one: an unacknowledged host or plain HTTP is
+    /// refused before any credential is sent.
+    pub fn apply_api_config(&mut self, config: Config) -> Result<()> {
+        self.llm = LlmClient::new(&config)?;
+        self.config = config;
+        Ok(())
+    }
+
+    /// Switches the model every agent talks to.
+    ///
+    /// A model identifier does not change where the credential goes, so the
+    /// client keeps its endpoint, its trust decision, and its redirect policy.
+    pub fn set_model(&mut self, model: &str) {
+        self.llm.set_model(model);
+        self.config.api.model = model.to_string();
+    }
+
     /// Runs the read-only portion of the workflow and stops for user approval.
     pub async fn prepare(
         &self,

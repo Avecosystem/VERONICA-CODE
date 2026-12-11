@@ -4,11 +4,11 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const DEFAULT_CONFIG: &str = include_str!("../default_config.toml");
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Config {
     pub api: ApiConfig,
     pub ui: UiConfig,
@@ -16,11 +16,14 @@ pub struct Config {
     pub workspace: WorkspaceConfig,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ApiConfig {
     pub provider: String,
     pub model: String,
+    /// Never written to disk. The credential belongs in the environment or in
+    /// a secret manager, not in a configuration file.
+    #[serde(skip_serializing)]
     pub api_key: Option<String>,
     pub base_url: Option<String>,
     pub temperature: f32,
@@ -50,7 +53,7 @@ impl fmt::Debug for ApiConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct UiConfig {
     pub theme: String,
@@ -59,7 +62,7 @@ pub struct UiConfig {
     pub animation_speed: u64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct AgentsConfig {
     pub planner: AgentConfig,
@@ -69,7 +72,7 @@ pub struct AgentsConfig {
     pub max_iterations: u32,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct AgentConfig {
     pub enabled: bool,
@@ -78,7 +81,7 @@ pub struct AgentConfig {
     pub system_prompt: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct WorkspaceConfig {
     pub root: Option<PathBuf>,
@@ -370,6 +373,134 @@ impl Config {
         }
         Ok(url.trim_end_matches('/').to_string())
     }
+
+    /// Where a saved configuration is written.
+    ///
+    /// If the user already has a configuration file, that file is updated in
+    /// place. Otherwise the primary user-scoped location is used.
+    pub fn user_config_path() -> PathBuf {
+        [
+            dirs::config_dir().map(|dir| dir.join("veronica-code/config.toml")),
+            dirs::home_dir().map(|home| home.join(".veronica-code.toml")),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| {
+            dirs::config_dir()
+                .map(|dir| dir.join("veronica-code/config.toml"))
+                .unwrap_or_else(|| PathBuf::from(".veronica-code.toml"))
+        })
+    }
+
+    /// Writes the current configuration to the user-scoped configuration file.
+    ///
+    /// The file records which hosts the API credential may be sent to, so it is
+    /// created with owner-only permissions on Unix-like systems. The credential
+    /// itself is never written: `api_key` is skipped during serialization.
+    ///
+    /// The workspace root is deliberately not written. It belongs to a single
+    /// invocation, and persisting it would pin every later run to the folder
+    /// that happened to be open when the settings were saved.
+    pub fn save(&self) -> Result<PathBuf> {
+        let path = Self::user_config_path();
+        self.save_to(&path)?;
+        Ok(path)
+    }
+
+    /// Writes the current configuration to a specific path.
+    ///
+    /// The file records which hosts the API credential may be sent to, so it is
+    /// created with owner-only permissions on Unix-like systems. The credential
+    /// itself is never written: `api_key` is skipped during serialization.
+    ///
+    /// The workspace root is deliberately not written. It belongs to a single
+    /// invocation, and persisting it would pin every later run to the folder
+    /// that happened to be open when the settings were saved.
+    pub fn save_to(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("failed to create {}", parent.display()))?;
+        }
+
+        let mut stored = self.clone();
+        stored.workspace.root = None;
+        let text = toml::to_string_pretty(&stored).context("failed to serialize configuration")?;
+
+        // The file is opened with owner-only permissions from the start, so it
+        // is never briefly readable by other users between creation and the
+        // permission fix-up.
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(path)
+            .with_context(|| format!("failed to write {}", path.display()))?;
+        std::io::Write::write_all(&mut file, text.as_bytes())
+            .with_context(|| format!("failed to write {}", path.display()))?;
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .with_context(|| format!("failed to set permissions on {}", path.display()))?;
+        }
+        Ok(())
+    }
+
+    /// Switches the model every agent talks to.
+    pub fn set_model(&mut self, model: &str) -> Result<()> {
+        let model = model.trim();
+        if model.is_empty() {
+            anyhow::bail!("model must not be empty");
+        }
+        self.api.model = model.to_string();
+        Ok(())
+    }
+
+    /// Switches the provider, and optionally the endpoint it talks to.
+    ///
+    /// Naming a host here is an explicit acknowledgement of where the
+    /// credential may go, so the host is added to the trusted list.
+    pub fn set_provider(&mut self, provider: &str, base_url: Option<&str>) -> Result<()> {
+        let provider = provider.trim();
+        match provider {
+            "openrouter" | "openai" | "openai-compatible" => {}
+            other => {
+                anyhow::bail!(
+                    "unsupported provider '{other}'; use openrouter, openai, or openai-compatible"
+                )
+            }
+        }
+        self.api.provider = provider.to_string();
+
+        match base_url.map(str::trim).filter(|url| !url.is_empty()) {
+            Some(url) => {
+                let url = url.trim_end_matches('/').to_string();
+                if let Some((_, host)) = split_endpoint(&url) {
+                    // A built-in provider host is trusted by default, so it does
+                    // not need to be listed. Any other host is acknowledged here
+                    // by naming it.
+                    if !is_builtin_host(&host)
+                        && !self
+                            .api
+                            .allowed_hosts
+                            .iter()
+                            .any(|existing| existing == &host)
+                    {
+                        self.api.allowed_hosts.push(host);
+                    }
+                }
+                self.api.base_url = Some(url);
+            }
+            None => self.api.base_url = None,
+        }
+        Ok(())
+    }
 }
 
 /// Splits an endpoint URL into its scheme and host, without a URL crate.
@@ -551,5 +682,120 @@ max_iterations = 5
             .protected_paths
             .iter()
             .any(|p| p == ".github/workflows"));
+    }
+
+    fn scratch_path(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "veronica-code-test-{}-{}-{}",
+            std::process::id(),
+            name,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or_default()
+        ))
+    }
+
+    #[test]
+    fn saved_configuration_round_trips() {
+        let mut config = Config::default();
+        config.set_model("example/model").unwrap();
+        config
+            .set_provider("openai-compatible", Some("https://models.example.com/v1"))
+            .unwrap();
+        config.workspace.root = Some(PathBuf::from("/tmp/some-project"));
+
+        let path = scratch_path("round-trip");
+        config.save_to(&path).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        let reloaded = parse_config_text(&text).unwrap();
+
+        assert_eq!(reloaded.api.model, "example/model");
+        assert_eq!(reloaded.api.provider, "openai-compatible");
+        assert_eq!(
+            reloaded.api.base_url.as_deref(),
+            Some("https://models.example.com/v1")
+        );
+        assert!(reloaded
+            .api
+            .allowed_hosts
+            .iter()
+            .any(|host| host == "models.example.com"));
+        // The workspace belongs to one run, so it is never written down.
+        assert!(reloaded.workspace.root.is_none());
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn saved_configuration_never_contains_the_credential() {
+        let mut config = Config::default();
+        config.api.api_key = Some("super-secret-value".into());
+
+        let path = scratch_path("no-secret");
+        config.save_to(&path).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("super-secret-value"), "{text}");
+        assert!(!text.contains("api_key"), "{text}");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saved_configuration_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let config = Config::default();
+        let path = scratch_path("permissions");
+        config.save_to(&path).unwrap();
+
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "mode was {mode:o}");
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn unsupported_provider_is_rejected_by_the_switcher() {
+        let mut config = Config::default();
+        let error = config
+            .set_provider("unknown", None)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("unsupported provider"), "{error}");
+    }
+
+    #[test]
+    fn naming_a_host_acknowledges_it() {
+        let mut config = Config::default();
+        config
+            .set_provider("openai-compatible", Some("https://models.example.com/v1"))
+            .unwrap();
+
+        assert!(config
+            .api
+            .allowed_hosts
+            .iter()
+            .any(|host| host == "models.example.com"));
+        // The endpoint is now trusted, so validation passes.
+        config.validate_endpoint().unwrap();
+    }
+
+    #[test]
+    fn built_in_hosts_are_not_added_to_the_trusted_list() {
+        let mut config = Config::default();
+        config
+            .set_provider("openrouter", Some("https://openrouter.ai/api/v1"))
+            .unwrap();
+        assert!(config.api.allowed_hosts.is_empty());
+    }
+
+    #[test]
+    fn an_empty_model_is_rejected() {
+        let mut config = Config::default();
+        assert!(config.set_model("   ").is_err());
     }
 }

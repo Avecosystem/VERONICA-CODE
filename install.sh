@@ -7,6 +7,8 @@ set -e
 REPO="${VERONICA_CODE_REPO:-}"
 BINARY_NAME="vero"
 INSTALL_DIR="${HOME}/.local/bin"
+ALIASES="veronica veronika"
+IS_WINDOWS=0
 
 # Colors
 RED='\033[0;31m'
@@ -46,6 +48,7 @@ case "$OS" in
     mingw*|msys*|cygwin*)
         TARGET="x86_64-pc-windows-msvc"
         ARTIFACT="vero-windows-x86_64.exe"
+        IS_WINDOWS=1
         ;;
     *)
         error "Unsupported OS: $OS"
@@ -80,11 +83,34 @@ curl -fsSL -o "$TEMP_FILE" "$DOWNLOAD_URL" || error "Download failed"
 chmod +x "$TEMP_FILE"
 
 # Install
-info "Installing to $INSTALL_DIR/$BINARY_NAME..."
-mv "$TEMP_FILE" "$INSTALL_DIR/$BINARY_NAME"
+if [ "$IS_WINDOWS" = "1" ]; then
+    INSTALLED_BINARY="$BINARY_NAME.exe"
+else
+    INSTALLED_BINARY="$BINARY_NAME"
+fi
+
+info "Installing to $INSTALL_DIR/$INSTALLED_BINARY..."
+mv "$TEMP_FILE" "$INSTALL_DIR/$INSTALLED_BINARY"
+
+# Install the command aliases.
+#
+# The same binary answers to `vero`, `veronica`, and `veronika`. On Unix the
+# aliases are symlinks to the real binary, so an update replaces all three at
+# once. On Windows a small .cmd shim runs the binary beside it.
+info "Installing aliases: $ALIASES"
+for alias in $ALIASES; do
+    if [ "$IS_WINDOWS" = "1" ]; then
+        cat > "$INSTALL_DIR/$alias.cmd" <<'SHIM'
+@echo off
+"%~dp0vero.exe" %*
+SHIM
+    else
+        ln -sf "$INSTALL_DIR/$INSTALLED_BINARY" "$INSTALL_DIR/$alias"
+    fi
+done
 
 # Verify
-if "$INSTALL_DIR/$BINARY_NAME" --version >/dev/null 2>&1; then
+if "$INSTALL_DIR/$INSTALLED_BINARY" --version >/dev/null 2>&1; then
     success "Veronica Code installed successfully!"
 else
     error "Installation verification failed"
@@ -103,6 +129,8 @@ echo ""
 echo "Get started:"
 echo "  export VERO_API_KEY=\"your-api-key\""
 echo "  cd your-project"
-echo "  vero"
+echo "  veronica        # or: veronika, or: vero"
+echo ""
+echo "Inside the tool: /models lists the provider's models, /use <n> switches."
 echo ""
 echo "Config: ~/.config/veronica-code/config.toml"

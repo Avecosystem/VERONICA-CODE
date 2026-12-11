@@ -1,4 +1,4 @@
-#compdef vero
+#compdef vero veronica veronika
 
 # Veronica Code - Zsh Completion
 # Place in ~/.zsh/completions/_vero or /usr/local/share/zsh/site-functions/_vero
@@ -9,9 +9,12 @@ _veronica_code() {
     options=(
         '(-c --config)'{-c,--config}'[Config file path]:file:_files'
         '--provider[API provider]:provider:(openrouter openai openai-compatible)'
-        '--model[Model to use]:model:(openai/gpt-4o-mini openai/gpt-4o anthropic/claude-sonnet-4 google/gemini-2.5-pro)'
+        '--model[Model to use]:model:'
         '(-w --workspace)'{-w,--workspace}'[Workspace root]:directory:_directories'
+        '--allow-host[Trust an API endpoint host with the credential]:host:'
+        '--allow-insecure-endpoint[Allow a plain HTTP endpoint that is not loopback]'
         '--check[Validate configuration and exit]'
+        '--list-models[List the provider models and exit]'
         '--debug[Enable debug logging]'
         '(-h --help)'{-h,--help}'[Show help]'
         '(-V --version)'{-V,--version}'[Show version]'

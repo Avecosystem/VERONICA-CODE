@@ -76,6 +76,69 @@ pub enum LlmError {
     InvalidResponse(String),
 }
 
+/// A model offered by the configured provider.
+#[derive(Debug, Clone)]
+pub struct ModelEntry {
+    pub id: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub context_length: Option<u64>,
+}
+
+/// The shape a provider uses to answer a model listing.
+///
+/// The OpenAI-compatible standard wraps the list in `data`, but several
+/// self-hosted servers answer with a bare array instead. Both are accepted, so
+/// the tool works against any OpenAI-compatible endpoint.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum ModelsPayload {
+    Wrapped {
+        #[serde(default)]
+        data: Vec<ModelInfo>,
+    },
+    Bare(Vec<ModelInfo>),
+}
+
+#[derive(Debug, Deserialize)]
+struct ModelInfo {
+    #[serde(alias = "model")]
+    id: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default, alias = "context_window", alias = "max_context_length")]
+    context_length: Option<u64>,
+}
+
+/// Parses a model listing into a sorted, usable list.
+///
+/// Entries without an identifier are dropped, and the result is sorted by
+/// identifier so the numbering shown to the user is stable.
+fn parse_models_response(text: &str) -> Result<Vec<ModelEntry>, LlmError> {
+    let payload: ModelsPayload =
+        serde_json::from_str(text).map_err(|error| LlmError::InvalidResponse(error.to_string()))?;
+
+    let entries = match payload {
+        ModelsPayload::Wrapped { data } => data,
+        ModelsPayload::Bare(data) => data,
+    };
+
+    let mut models: Vec<ModelEntry> = entries
+        .into_iter()
+        .filter(|model| !model.id.trim().is_empty())
+        .map(|model| ModelEntry {
+            id: model.id,
+            name: model.name,
+            description: model.description,
+            context_length: model.context_length,
+        })
+        .collect();
+    models.sort_by(|left, right| left.id.cmp(&right.id));
+    Ok(models)
+}
+
 #[derive(Clone, Debug)]
 pub struct LlmClient {
     client: Client,
@@ -128,6 +191,55 @@ impl LlmClient {
         self.config
             .get_base_host()
             .unwrap_or_else(|_| "unknown".into())
+    }
+
+    /// The model every agent currently talks to.
+    pub fn current_model(&self) -> &str {
+        &self.config.api.model
+    }
+
+    /// Switches the model without rebuilding the client. The endpoint, the
+    /// credential, and the redirect policy are untouched.
+    pub fn set_model(&mut self, model: &str) {
+        self.config.api.model = model.to_string();
+    }
+
+    /// Lists the models the configured provider offers.
+    ///
+    /// The request goes to `<base_url>/models`, the same origin the chat
+    /// completions use, so the credential never leaves the acknowledged host.
+    pub async fn list_models(&self) -> Result<Vec<ModelEntry>, LlmError> {
+        let response = self
+            .client
+            .get(format!("{}/models", self.base_url))
+            .send()
+            .await
+            .map_err(|error| {
+                if error.is_timeout() {
+                    LlmError::Timeout(self.config.api.timeout_secs)
+                } else {
+                    LlmError::Request(error.to_string())
+                }
+            })?;
+
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            if status.as_u16() == 401 || status.as_u16() == 403 {
+                return Err(LlmError::Authentication);
+            }
+            return Err(LlmError::Api {
+                status: status.as_u16(),
+                message: body,
+            });
+        }
+
+        let parsed = response
+            .text()
+            .await
+            .map_err(|error| LlmError::InvalidResponse(error.to_string()))?;
+
+        parse_models_response(&parsed)
     }
 
     pub async fn chat_with_retry(
@@ -321,6 +433,148 @@ mod tests {
         assert_eq!(content, r#"{"ok":true}"#);
         assert_eq!(tokens, 7);
         server.await.unwrap();
+    }
+
+    #[test]
+    fn parses_openai_style_model_list() {
+        let models = parse_models_response(
+            r#"{"data":[{"id":"zeta/model","context_length":1000},{"id":"alpha/model","name":"Alpha"}]}"#,
+        )
+        .unwrap();
+
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].id, "alpha/model");
+        assert_eq!(models[0].name.as_deref(), Some("Alpha"));
+        assert_eq!(models[1].id, "zeta/model");
+        assert_eq!(models[1].context_length, Some(1000));
+    }
+
+    #[test]
+    fn parses_bare_array_model_list() {
+        let models =
+            parse_models_response(r#"[{"model":"solo/model","context_window":4096}]"#).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "solo/model");
+        assert_eq!(models[0].context_length, Some(4096));
+    }
+
+    #[test]
+    fn model_list_drops_entries_without_an_identifier() {
+        let models =
+            parse_models_response(r#"{"data":[{"id":"  "},{"id":"kept/model"}]}"#).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "kept/model");
+    }
+
+    #[test]
+    fn malformed_model_list_is_reported() {
+        assert!(parse_models_response("not json").is_err());
+    }
+
+    #[tokio::test]
+    async fn lists_models_from_a_compatible_server() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 1024];
+
+            loop {
+                let count = stream.read(&mut buffer).await.unwrap();
+                if count == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..count]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+
+            let request = String::from_utf8_lossy(&request).to_ascii_lowercase();
+            assert!(request.starts_with("get /v1/models "));
+            assert!(request.contains("authorization: bearer "));
+
+            let body =
+                r#"{"data":[{"id":"beta/model"},{"id":"alpha/model","context_length":32000}]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let mut config = Config::default();
+        config.api.provider = "openai-compatible".into();
+        config.api.base_url = Some(format!("http://{address}/v1"));
+        config.api.api_key = Some("test-key".into());
+        let client = LlmClient::new(&config).unwrap();
+
+        let models = client.list_models().await.unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].id, "alpha/model");
+        assert_eq!(models[1].id, "beta/model");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn model_listing_reports_authentication_failures() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 1024];
+
+            loop {
+                let count = stream.read(&mut buffer).await.unwrap();
+                if count == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..count]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+
+            let body = r#"{"error":"invalid key"}"#;
+            let response = format!(
+                "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let mut config = Config::default();
+        config.api.provider = "openai-compatible".into();
+        config.api.base_url = Some(format!("http://{address}/v1"));
+        config.api.api_key = Some("wrong-key".into());
+        let client = LlmClient::new(&config).unwrap();
+
+        let error = client.list_models().await.unwrap_err();
+        assert!(matches!(error, LlmError::Authentication), "{error:?}");
+        server.await.unwrap();
+    }
+
+    #[test]
+    fn switching_the_model_keeps_the_endpoint() {
+        let mut config = Config::default();
+        config.api.api_key = Some("test-key".into());
+        let mut client = LlmClient::new(&config).unwrap();
+        let host = client.endpoint_host();
+
+        client.set_model("another/model");
+
+        assert_eq!(client.current_model(), "another/model");
+        assert_eq!(client.endpoint_host(), host);
     }
 }
 

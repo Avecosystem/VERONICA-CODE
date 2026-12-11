@@ -20,7 +20,7 @@
   <img alt="Rust" src="https://img.shields.io/badge/rust-stable-orange.svg">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-blue.svg">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-32%20passed-brightgreen.svg">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-54%20passed-brightgreen.svg">
   <img alt="Dependencies" src="https://img.shields.io/badge/dependencies-rustls%20only-blue.svg">
 </p>
 
@@ -40,6 +40,9 @@ The result is a tool whose safety properties do not depend on which model you po
 the same path rules, command rules, environment scrubbing, and approval gate apply whether
 you run a frontier model or a local 7B model on your own laptop.
 
+There is no website, no web app, and no companion software to install. You download one
+binary, put it on your `PATH`, and run `veronica` (or `veronika`, or `vero`) in a terminal.
+
 <p align="center">
   <b>Planner → Coder → Reviewer → Executor</b><br>
   <sub>Read-only preparation · Mandatory human gate · Deterministic enforcement</sub>
@@ -53,9 +56,13 @@ you run a frontier model or a local 7B model on your own laptop.
 
 - **Provider-neutral**: Works with OpenRouter, OpenAI, and any OpenAI-compatible endpoint, including local servers such as Ollama, vLLM, and LM Studio.
 
+- **Any API, any model, chosen at runtime**: `/models` asks the provider for its catalogue, `/use <number>` switches every agent to the model you pick, and `/provider` points the tool at another endpoint. The model list is fetched from the provider itself, so nothing is hard-coded.
+
 - **Native terminal UI**: Ratatui + Crossterm, four views (Chat, Agents, Execution, Files), no web server, no browser, no daemon.
 
-- **Auditable by design**: 32 automated tests, zero clippy warnings under `-D warnings`, and a published threat model that states what the tool does *not* protect against.
+- **One binary, three names**: `vero`, `veronica`, and `veronika` are the same program. No runtime, no virtualenv, no companion service — download one file and it runs.
+
+- **Auditable by design**: 54 automated tests, zero clippy warnings under `-D warnings`, and a published threat model that states what the tool does *not* protect against.
 
 #### Repository layout at a glance
 
@@ -186,6 +193,19 @@ cargo install --path .
 
 The installed command is `vero`. Requires a stable Rust toolchain.
 
+### One command, three names
+
+The same binary answers to `vero`, `veronica`, and `veronika`. Type any of them in the
+terminal and the tool starts:
+
+```bash
+veronica      # or: veronika, or: vero
+```
+
+Whichever name you type is the name shown in the help text and the version line, so
+`veronica --version` prints `veronica 0.1.0`. The installer creates the aliases for you:
+symbolic links next to the binary on macOS and Linux, small `.cmd` shims on Windows.
+
 ### Pre-built binary (recommended on macOS)
 
 Release artifacts are produced by `.github/workflows/release.yml` whenever a `v*` tag is pushed.
@@ -197,6 +217,8 @@ Release artifacts are produced by `.github/workflows/release.yml` whenever a `v*
 | `vero-linux-x86_64` | Linux x86_64 |
 | `vero-linux-aarch64` | Linux ARM64 |
 | `vero-windows-x86_64.exe` | Windows x86_64 |
+| `vero-<platform>.tar.gz` | Bundle: the binary plus the `veronica` and `veronika` aliases |
+| `veronica-code-vero-windows-x86_64.zip` | Windows bundle: `vero.exe` plus the alias shims |
 | `SHA256SUMS` | Checksums for every published asset |
 | `veronica-code-<version>.tar.gz` | Source archive |
 
@@ -209,8 +231,8 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 The installer detects `uname -s` / `uname -m`, resolves the latest release tag, downloads the
-matching asset, installs `vero` into `$HOME/.local/bin`, and verifies the binary by running
-`vero --version`.
+matching asset, installs `vero` into `$HOME/.local/bin`, creates the `veronica` and `veronika`
+aliases beside it, and verifies the binary by running `vero --version`.
 
 **macOS, manual install:**
 
@@ -222,6 +244,18 @@ curl -fsSL -o vero https://github.com/Avecosystem/VERONICA-CODE/releases/latest/
 
 chmod +x vero
 sudo mv vero /usr/local/bin/    # or: mkdir -p ~/.local/bin && mv vero ~/.local/bin/
+
+# The aliases, if you installed the binary by hand
+sudo ln -sf /usr/local/bin/vero /usr/local/bin/veronica
+sudo ln -sf /usr/local/bin/vero /usr/local/bin/veronika
+```
+
+Alternatively, download the platform bundle, which already contains the aliases:
+
+```bash
+curl -fsSL -O https://github.com/Avecosystem/VERONICA-CODE/releases/latest/download/vero-macos-aarch64.tar.gz
+tar -xzf vero-macos-aarch64.tar.gz
+sudo mv vero veronica veronika /usr/local/bin/
 ```
 
 Verify the download against the published checksums:
@@ -269,7 +303,7 @@ irm "https://raw.githubusercontent.com/$VERONICA_CODE_REPO/main/install.sh" | ie
 ```bash
 export VERO_API_KEY="your-openrouter-key"
 cd /path/to/your/project
-vero
+veronica
 ```
 
 Type a request in the TUI and press **Enter**. Use **Tab** to switch views. When the
@@ -292,14 +326,44 @@ Workspace: /path/to/your/project
 Protected paths: .git, .github/workflows, .env, .env.*, *.pem, *.key, ...
 ```
 
+#### Slash commands
+
+Anything that starts with `/` is a command instead of a request to the agents.
+
+| Command | What it does |
+|---|---|
+| `/help` | Show the command list |
+| `/status` | Show provider, model, endpoint, credential state, and trusted hosts |
+| `/models` | Ask the current provider which models it offers |
+| `/use <number\|id>` | Switch every agent to a model from the last listing |
+| `/model <id>` | Switch every agent to a model by identifier |
+| `/provider <name> [url]` | Switch provider, optionally with a new endpoint |
+| `/save` | Write the current settings to your user configuration file |
+
+```text
+/models
+  1. anthropic/claude-sonnet-4              [200000 context]
+  2. openai/gpt-4o                          [128000 context]
+  3. openai/gpt-4o-mini                     [128000 context]
+
+/use 2
+Model set to openai/gpt-4o. Every agent now uses it.
+```
+
+`/models` runs in the background, so a slow provider never freezes the interface. Switching
+the model keeps the endpoint, the credential, and the redirect policy exactly as they were —
+only the identifier the agents send changes. Switching the *provider* rebuilds the client, so
+the new endpoint passes the same trust checks as the original one.
+
 #### TUI controls
 
 | Key | Action |
 |---|---|
-| `Enter` | Submit the request |
+| `Enter` | Submit the request or run the slash command |
 | `A` | Apply the reviewed proposal and run verification |
 | `Esc` | Cancel a running task or discard a pending proposal |
 | `Tab` / `Shift+Tab` | Cycle through the four views |
+| `PageUp` / `PageDown` | Scroll the conversation; the newest message stays in view otherwise |
 | `Ctrl+C` | Quit |
 | `Ctrl+A` / `Ctrl+E` | Move to the start/end of input |
 | `Ctrl+K` / `Ctrl+U` | Kill forward/backward in the input |
@@ -314,7 +378,14 @@ Protected paths: .git, .github/workflows, .env, .env.*, *.pem, *.key, ...
     --allow-host <HOST>    Trust an additional endpoint host with the credential
     --allow-insecure-endpoint  Permit plain HTTP outside loopback
     --check                Validate configuration and exit
+    --list-models          List the provider's models and exit
     --debug                Write logs to veronica-code.log
+```
+
+List the available models without starting the TUI:
+
+```bash
+veronica --list-models
 ```
 
 <hr>
@@ -383,6 +454,21 @@ Credentials are never written to disk by Veronica Code, never included in a comm
 environment, and are redacted from `--debug` output. The debug log itself is created with
 mode `0600` on Unix-like systems.
 
+#### Saving settings from inside the tool
+
+`/save` writes the current provider, model, endpoint, and trusted-host list to your
+user-scoped configuration file (`~/.config/veronica-code/config.toml`, or the file you
+already use). Two rules apply to that file:
+
+- it is created with mode `0600` on Unix-like systems, because it records where your
+  credential is allowed to go;
+- the credential itself is **never** written — `api_key` is skipped during serialization,
+  and the key still comes from `VERO_API_KEY` or a secret manager.
+
+The workspace root is deliberately not written either: it belongs to one run, and
+persisting it would pin every later run to the folder that happened to be open when the
+settings were saved.
+
 <hr>
 
 ### 8. Supported Providers and Models
@@ -392,6 +478,12 @@ mode `0600` on Unix-like systems.
 | `openrouter` | `https://openrouter.ai/api/v1` | Default. Uses OpenRouter's OpenAI-compatible chat-completions API |
 | `openai` | `https://api.openai.com/v1` | Any OpenAI chat-completions model |
 | `openai-compatible` | your `base_url` | Ollama, vLLM, LM Studio, llama.cpp server, or any other OpenAI-compatible server |
+
+Any endpoint that speaks the OpenAI chat-completions protocol works. The tool asks the
+provider for its catalogue with `GET <base_url>/models`, accepts both the wrapped `{"data":
+[…]}` shape and a bare array, and sorts the result by identifier. Run `/models` in the TUI
+or `veronica --list-models` in the shell to see what the current provider offers, then
+`/use <number>` to switch.
 
 For a custom endpoint:
 
@@ -416,6 +508,20 @@ VERO_BASE_URL="https://models.example.com/v1" VERO_PROVIDER=openai-compatible \
   VERO_ALLOW_HOST=models.example.com vero --check
 ```
 
+Switching at runtime, from inside the TUI:
+
+```text
+/provider openai-compatible https://models.example.com/v1
+Provider set to openai-compatible (models.example.com).
+
+/model your-model-id
+Model set to your-model-id. Every agent now uses it.
+```
+
+Naming a host in `/provider` is an explicit acknowledgement of that destination, so it is
+added to the trusted-host list. The endpoint still has to satisfy the HTTPS and
+redirect rules before a single byte of the credential leaves the machine.
+
 <hr>
 
 ### 9. Evaluation and Verification
@@ -427,15 +533,15 @@ scores. Every control in the table above is backed by a test.
 |---|---|---|
 | Formatting | `cargo fmt --all -- --check` | clean |
 | Compilation | `cargo check --all-targets` | clean |
-| Test suite | `cargo test --all-targets` | **32 passed, 0 failed** |
+| Test suite | `cargo test --all-targets` | **54 passed, 0 failed** |
 | Lints | `cargo clippy --all-targets -- -D warnings` | clean |
 | Release build | `cargo build --release --bin vero` | `vero 0.1.0` |
 | TUI smoke test | PTY harness, 34×120, tab switching | alt screen entered and left, exit 0, no key leakage |
 | Cross-compile | `cargo build --release --target x86_64-apple-darwin` | Mach-O 64-bit executable x86_64 |
 | CI matrix | Linux x86_64/ARM64, macOS ARM64/Intel, Windows x86_64 | all published with `SHA256SUMS` |
 
-The test suite grew from 17 to 32 tests during the P0 hardening pass; each new test covers a
-specific control, including:
+The test suite grew from 17 to 54 tests during the P0 hardening pass and the provider work;
+each new test covers a specific control, including:
 
 - sensitive paths refused even on an explicit read request
 - symlinks that escape the workspace never entering the model context
@@ -444,6 +550,10 @@ specific control, including:
 - endpoint trust refusing an unacknowledged host and refusing plain HTTP
 - credential redaction in debug output
 - the tab bar rendering every view
+- the model catalogue parsed from both provider response shapes
+- the saved configuration round-tripping, holding no credential, and staying owner-only
+- every slash command parsing to the intended action
+- the newest message staying visible after the history outgrows the panel
 
 <hr>
 
@@ -451,15 +561,20 @@ specific control, including:
 
 ```text
 src/
-├── main.rs       # CLI entry point, logging, --check
-├── app.rs        # Async event loop and approval handling
-├── config.rs     # Layered configuration, credential lookup, endpoint trust
+├── main.rs       # CLI entry point, logging, --check, --list-models, alias names
+├── app.rs        # Async event loop, approval handling, slash commands
+├── config.rs     # Layered configuration, credential lookup, endpoint trust, saving
 ├── state.rs      # Shared typed state and contracts
 ├── agents.rs     # Four-agent orchestration and the safety boundary
-├── llm.rs        # OpenAI-compatible provider client
+├── llm.rs        # OpenAI-compatible provider client and model catalogue
 ├── events.rs     # Crossterm event stream
 ├── tui.rs        # Terminal lifecycle
 └── ui.rs         # Ratatui rendering and input handling
+
+completions/
+├── vero.bash     # Bash completion for vero, veronica, veronika
+├── vero.fish     # Fish completion for vero, veronica, veronika
+└── _vero         # Zsh completion for vero, veronica, veronika
 
 assets/
 └── veronica-ai-logo.png

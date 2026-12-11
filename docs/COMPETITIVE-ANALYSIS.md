@@ -157,7 +157,10 @@ Real, but smaller than the moat. Listed honestly, including what they cost.
 **Provider neutrality without configuration.** Any OpenAI-compatible endpoint works;
 OpenRouter and OpenAI are first-class. There is no subscription to buy, no account to
 create, and no telemetry channel. The credential can only reach a host the user
-acknowledged, so neutrality does not become a credential-exfiltration path.
+acknowledged, so neutrality does not become a credential-exfiltration path. The provider's
+own catalogue is the model list: `/models` asks the endpoint what it has, `/use <number>`
+switches every agent, and `/provider` points the tool somewhere else without editing a file
+or restarting.
 
 **A readable, inspectable core.** The whole agent loop is a few thousand lines of Rust
 with no dynamic dispatch, no plugin runtime, and no background services. When something
@@ -173,6 +176,11 @@ permissions are scoped per job, the build produces checksums, and the release pu
 the source archive next to the binaries. Most competitors ship binaries with no
 checksums and no SBOM.
 
+**One binary, three names.** `vero`, `veronica`, and `veronika` are the same executable. The
+distribution is a file you put on the `PATH` — no website, no web app, no account, no
+runtime to install, and no companion process. Competitors that ship a desktop app or a
+hosted service cannot be installed this way at all.
+
 ---
 
 ## 5. Gap analysis — where Veronica Code is behind
@@ -185,7 +193,7 @@ Honesty here is the point; a moat that ignores the weaknesses is marketing.
 | **No git checkpoint or rollback** | Aider (auto-commit), Codex CLI, OpenHands | A bad batch of edits is undone by hand | P1: snapshot before apply, `undo` in the TUI |
 | **No repository map** | Aider, Cursor, OpenHands | Every request re-reads the same files; token cost scales badly | P1: incremental tree + symbol index, persisted per repository |
 | **No MCP support** | Claude Code, Cursor, goose, OpenCode | No access to external tools and data sources | P1: MCP client with per-server approval |
-| **No local model support** | Aider, OpenHands, goose | Every run needs a paid API | P2: local OpenAI-compatible servers are already reachable — loopback endpoints are trusted by design — but there is no model manager or benchmark harness |
+| **No local model support** | Aider, OpenHands, goose | Every run needs a paid API | P2: local OpenAI-compatible servers are already reachable — loopback endpoints are trusted by design — and `/models` lists what they offer — but there is no model manager or benchmark harness |
 | **No streaming output** | Most competitors | Long waits with no feedback during a model call | P1: streamed tokens per agent |
 | **No `allow`/`ask`/`deny` rule files** | Claude Code, OpenCode, goose | Users cannot express project-specific policy | P1: TOML rule files evaluated by the same Rust policy layer |
 | **No session spend cap** | Aider, Codex CLI (usage limits) | A confused loop can burn a large bill | P1: token and wall-clock budget per session |

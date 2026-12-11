@@ -111,7 +111,6 @@ jobs:
               chmod +x "dist/$asset"
             fi
           done
-
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -144,6 +143,53 @@ jobs:
           tar --exclude='./target' --exclude='./.git' --exclude='./dist' \
             --exclude='./release' \
             -czf "release/veronica-code-${version}.tar.gz" .
+
+      - name: Build platform bundles
+        run: |
+          set -euo pipefail
+          mkdir -p bundle
+
+          # Unix bundles carry the command aliases as symlinks next to the
+          # binary, so `veronica` and `veronika` work as soon as the folder is
+          # on the PATH.
+          for asset in vero-linux-x86_64 vero-linux-aarch64 vero-macos-aarch64 vero-macos-x86_64; do
+            source_file=$(find artifacts -type f -name "$asset" -print -quit)
+            if [ -z "$source_file" ]; then
+              echo "missing artifact: $asset" >&2
+              exit 1
+            fi
+            stage="bundle/$asset"
+            mkdir -p "$stage"
+            cp "$source_file" "$stage/vero"
+            chmod +x "$stage/vero"
+            ln -s vero "$stage/veronica"
+            ln -s vero "$stage/veronika"
+            tar -czf "release/$asset.tar.gz" -C "$stage" .
+          done
+
+          # Windows has no symlinks, so the aliases are small command shims that
+          # run the binary sitting beside them.
+          windows_source=$(find artifacts -type f -name 'vero-windows-x86_64.exe' -print -quit)
+          if [ -z "$windows_source" ]; then
+            echo "missing artifact: vero-windows-x86_64.exe" >&2
+            exit 1
+          fi
+          stage="bundle/vero-windows-x86_64"
+          mkdir -p "$stage"
+          cp "$windows_source" "$stage/vero.exe"
+          for alias in veronica veronika; do
+            printf '%s\n' \
+              '@echo off' \
+              'setlocal' \
+              'set "VERO_BIN=%~dp0vero.exe"' \
+              'if not exist "%VERO_BIN%" set "VERO_BIN=%~dp0vero-windows-x86_64.exe"' \
+              'if not exist "%VERO_BIN%" (' \
+              '    echo Could not find the Veronica Code binary next to this script. 1>&2' \
+              '    exit /b 1' \
+              ')' \
+              '"%VERO_BIN%" %*' > "$stage/$alias.cmd"
+          done
+          (cd "$stage" && zip -q -r "$GITHUB_WORKSPACE/release/veronica-code-vero-windows-x86_64.zip" .)
 
       - name: Checksums
         run: |

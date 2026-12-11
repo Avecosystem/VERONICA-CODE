@@ -6,7 +6,8 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
     widgets::{
-        Block, Borders, Clear, Gauge, List, ListItem, Paragraph, ScrollbarState, Tabs, Wrap,
+        Block, Borders, Clear, Gauge, List, ListItem, ListState, Paragraph, ScrollbarState, Tabs,
+        Wrap,
     },
     Frame,
 };
@@ -22,7 +23,14 @@ pub struct Ui {
     cursor_position: usize,
 
     // Scrolling
-    chat_scroll: usize,
+    /// Position of the chat list. The selected entry is the one the view is
+    /// centred on, and the list scrolls to keep it visible.
+    chat_list_state: ListState,
+    /// Whether the view follows the newest message. It stops following when
+    /// the user scrolls up and starts again when they scroll back down.
+    chat_follow: bool,
+    chat_item_count: usize,
+    chat_viewport_height: usize,
     chat_scroll_state: ScrollbarState,
 
     // Animation
@@ -106,7 +114,10 @@ impl Ui {
         Ok(Self {
             input_buffer: String::new(),
             cursor_position: 0,
-            chat_scroll: 0,
+            chat_list_state: ListState::default(),
+            chat_follow: true,
+            chat_item_count: 0,
+            chat_viewport_height: 0,
             chat_scroll_state: ScrollbarState::default(),
             spinner_frame: 0,
             last_tick: Instant::now(),
@@ -289,24 +300,39 @@ impl Ui {
                 .map(|a| format!("[{}]", a.as_str()))
                 .unwrap_or_default();
 
-            let content = Text::from(vec![
-                Line::from(vec![
-                    Span::styled(format!("{} {}", prefix, agent_tag), style),
-                    Span::styled(
-                        format!(" [{}]", msg.timestamp.format("%H:%M:%S")),
-                        Style::default().fg(self.theme.muted),
-                    ),
-                ]),
-                Line::from(msg.content.as_str()),
-                Line::from(""),
-            ]);
+            let mut content = vec![Line::from(vec![
+                Span::styled(format!("{} {}", prefix, agent_tag), style),
+                Span::styled(
+                    format!(" [{}]", msg.timestamp.format("%H:%M:%S")),
+                    Style::default().fg(self.theme.muted),
+                ),
+            ])];
+            // A message may span several lines (a model list, for example), so
+            // each line gets its own row instead of being folded into one.
+            for line in msg.content.lines() {
+                content.push(Line::from(line.to_string()));
+            }
+            content.push(Line::from(""));
 
             items.push(ListItem::new(content).style(Style::default().fg(self.theme.fg)));
         }
 
         // Update scrollbar state
         let items_len = items.len();
+        self.chat_item_count = items_len;
+        self.chat_viewport_height = area.height as usize;
         self.chat_scroll_state = self.chat_scroll_state.content_length(items_len);
+
+        // The newest message has to stay visible. A model listing or a help
+        // text is taller than the panel, so without this the answer would be
+        // rendered below the fold and the user would see nothing at all.
+        if items_len > 0 {
+            let selected = self.chat_list_state.selected();
+            let out_of_range = selected.is_some_and(|selected| selected >= items_len);
+            if self.chat_follow || out_of_range {
+                self.chat_list_state.select(Some(items_len - 1));
+            }
+        }
 
         let list = List::new(items)
             .block(
@@ -317,14 +343,36 @@ impl Ui {
                     .style(Style::default().bg(self.theme.surface)),
             )
             .style(Style::default().fg(self.theme.fg))
-            .highlight_style(Style::default().bg(self.theme.surface_alt));
+            // The selected entry is the one the view follows, not a choice the
+            // user made, so it is not highlighted.
+            .highlight_style(Style::default().fg(self.theme.fg).bg(self.theme.surface))
+            .scroll_padding(1);
 
-        frame.render_widget(list, area);
+        frame.render_stateful_widget(list, area, &mut self.chat_list_state);
+    }
 
-        // Auto-scroll to bottom if at bottom
-        if self.chat_scroll >= items_len.saturating_sub(area.height as usize) {
-            // Would need list state for proper scrolling
-        }
+    /// Scrolls the chat history up by a page and stops following new messages.
+    fn scroll_chat_up(&mut self) {
+        let Some(selected) = self.chat_list_state.selected() else {
+            return;
+        };
+        let page = self.chat_viewport_height.saturating_sub(2).max(1);
+        let target = selected.saturating_sub(page);
+        self.chat_list_state.select(Some(target));
+        self.chat_follow = false;
+    }
+
+    /// Scrolls the chat history down by a page, resuming the follow when the
+    /// newest message is reached again.
+    fn scroll_chat_down(&mut self) {
+        let Some(selected) = self.chat_list_state.selected() else {
+            return;
+        };
+        let page = self.chat_viewport_height.saturating_sub(2).max(1);
+        let last = self.chat_item_count.saturating_sub(1);
+        let target = selected.saturating_add(page).min(last);
+        self.chat_list_state.select(Some(target));
+        self.chat_follow = target >= last;
     }
 
     fn render_agent_stream(&mut self, frame: &mut Frame, area: Rect, state: &AppState) {
@@ -661,7 +709,9 @@ impl Ui {
                     .title(title)
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(border_color))
-                    .style(Style::default().bg(self.theme.surface)),
+                    // A slightly different surface separates the input from the
+                    // conversation above it.
+                    .style(Style::default().bg(self.theme.surface_alt)),
             )
             .style(Style::default().fg(self.theme.fg))
             .wrap(Wrap { trim: false });
@@ -771,6 +821,12 @@ impl Ui {
             }
             (_, KeyCode::End) => {
                 self.cursor_position = self.input_buffer.len();
+            }
+            (_, KeyCode::PageUp) => {
+                self.scroll_chat_up();
+            }
+            (_, KeyCode::PageDown) => {
+                self.scroll_chat_down();
             }
             _ => {}
         }
@@ -959,5 +1015,78 @@ mod tests {
         assert_eq!(ui.active_tab, 1);
         ui.handle_key(key);
         assert_eq!(ui.active_tab, 2);
+    }
+
+    /// Reads the rendered screen as plain text.
+    fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+        let buffer = terminal.backend().buffer();
+        let mut text = String::new();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                text.push_str(buffer[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    #[test]
+    fn the_newest_message_stays_visible() {
+        let mut ui = Ui::new(&Config::default()).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let mut state = AppState::default();
+
+        // More messages than the chat panel can show.
+        for index in 0..40 {
+            state.add_message(MessageRole::System, format!("message {index}"), None);
+        }
+
+        terminal
+            .draw(|frame| ui.render(frame, &mut state))
+            .expect("chat should render");
+
+        let screen = screen_text(&terminal);
+        assert!(
+            screen.contains("message 39"),
+            "the newest message must be visible, got: {screen:?}"
+        );
+        assert!(
+            !screen.contains("message 0"),
+            "the view must not stay pinned to the oldest message"
+        );
+    }
+
+    #[test]
+    fn scrolling_up_stops_the_view_from_following_new_messages() {
+        let mut ui = Ui::new(&Config::default()).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let mut state = AppState::default();
+
+        for index in 0..40 {
+            state.add_message(MessageRole::System, format!("message {index}"), None);
+        }
+
+        terminal
+            .draw(|frame| ui.render(frame, &mut state))
+            .expect("chat should render");
+
+        let page_up = crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::PageUp,
+            crossterm::event::KeyModifiers::NONE,
+        );
+        ui.handle_key(page_up);
+        assert!(!ui.chat_follow, "scrolling up must stop the follow");
+
+        // A new message arrives while the user reads the history.
+        state.add_message(MessageRole::System, "a new message".into(), None);
+        terminal
+            .draw(|frame| ui.render(frame, &mut state))
+            .expect("chat should render");
+
+        let screen = screen_text(&terminal);
+        assert!(
+            !screen.contains("a new message"),
+            "the view must stay where the user put it"
+        );
     }
 }

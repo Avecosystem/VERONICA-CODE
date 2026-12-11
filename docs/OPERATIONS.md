@@ -58,6 +58,11 @@ written so that the error branch refuses.
 | 24 | Config file in the current directory | Config discovery | Ignored — only user-scoped config paths and `--config` are read | A user who expects local config must pass `--config` explicitly | Document in the README |
 | 25 | CI build fails on one target | Release workflow matrix | `fail-fast: false`, so all targets are attempted and the failing one is named | The release is skipped until every target succeeds | Per-target artifact publishing |
 | 26 | CI runner capacity exhausted | Job stays queued | A job may be cancelled after a long queue wait | The release is delayed or skipped | Fewer, larger runner requests (implemented: one job per OS) |
+| 27 | Provider has no `/models` endpoint | `LlmError::Api` or `InvalidResponse` from `list_models` | The failure is reported in the chat; the current model keeps working | The user must type the model identifier by hand | Fallback to a cached catalogue (P1) |
+| 28 | Model listing returns an unknown shape | `parse_models_response` | Both `{"data": […]}` and a bare array are accepted; entries without an identifier are dropped | A provider with a third shape shows no models | Schema probing (P1) |
+| 29 | The saved configuration cannot be written | `Config::save` error | The error is reported in the chat; the running session keeps its settings | Settings are lost when the session ends | — |
+| 30 | The saved configuration is too permissive | — | The file is created with mode `0600` on Unix-like systems | A hand-written config file may still be world-readable | Warn on permissive modes (P1, F11) |
+| 31 | The command alias is missing after install | `command -v veronica` | The installer creates the alias beside the binary; the bundle assets ship it too | A `PATH` that does not contain the install directory | — |
 
 ---
 
@@ -76,6 +81,8 @@ These are properties the code guarantees today. Each is backed by a test.
 | The API credential only reaches an acknowledged host | `validate_endpoint` + no redirects | `unknown_host_must_be_acknowledged`, `insecure_endpoints_are_refused_unless_allowed` |
 | A reviewed file that changed is never overwritten | Content equality before apply | `writes_are_atomic_and_refuse_stale_content` |
 | A partial write never replaces a good file | Temporary file + rename | `writes_are_atomic_and_refuse_stale_content` |
+| The saved configuration never holds the credential | `api_key` skipped during serialization | `saved_configuration_never_contains_the_credential` |
+| The saved configuration is readable only by its owner | Created with mode `0600` on Unix | `saved_configuration_is_owner_only` |
 | The terminal is always restored | Idempotent restore in the TUI lifecycle | PTY smoke test |
 
 ---
@@ -137,7 +144,45 @@ currently shown in the interface; this is on the P1 list.
    therefore make up to twelve requests per iteration.
 5. For persistent rate limits, lower `max_iterations` or switch models.
 
-### 4.6 Release procedure
+### 4.6 "`/models` says the provider has no model list"
+
+The tool asks the provider for `GET <base_url>/models`. A provider that does not implement
+that endpoint answers with 404 or with a body the tool cannot read, and the chat reports
+`could not list models: …`. The current model keeps working — only the catalogue is
+unavailable.
+
+Fix it in one of two ways:
+
+- switch to a provider that publishes a catalogue (OpenRouter and OpenAI do);
+- type the model identifier yourself: `/model <model-id>`.
+
+The endpoint has to be the same one the chat calls use. A proxy that forwards
+`/chat/completions` but blocks `/models` will produce exactly this message.
+
+### 4.7 "The alias does not work"
+
+```bash
+command -v veronica veronika vero
+```
+
+If nothing is found, the install directory is not on the `PATH`:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+If `vero` works but `veronica` does not, the alias was never created — reinstall with
+`install.sh`, or create it by hand:
+
+```bash
+ln -sf "$(command -v vero)" ~/.local/bin/veronica
+ln -sf "$(command -v vero)" ~/.local/bin/veronika
+```
+
+All three names are the same binary. The name you type is the name shown in the help text
+and the version line.
+
+### 4.8 Release procedure
 
 1. `cargo fmt --all -- --check`
 2. `cargo check --all-targets`
@@ -151,6 +196,11 @@ The release workflow builds every target on one runner per operating system, pub
 `SHA256SUMS` and a source archive alongside the binaries, and refuses to publish if any
 target fails. macOS runners are the most common source of queue delay; the workflow was
 restructured to make a single macOS request rather than two.
+
+Each platform also gets a bundle that carries the command aliases: a tarball with the
+binary plus the `veronica` and `veronika` symlinks on macOS and Linux, and a zip with
+`vero.exe` plus the two `.cmd` shims on Windows. The bundles are checksummed together with
+the rest of the release.
 
 ---
 
@@ -169,7 +219,8 @@ Each item states the failure it removes and how it will be verified.
 | Streaming output | Failure #3 | Tokens appear while the request is in flight; cancel works mid-stream |
 | Audit ledger (JSONL, SHA-256 of before/after) | The absence of proof of what was applied | The ledger entry matches the file content byte-for-byte |
 | Dropped-command visibility | Failure #9 | Every command the Executor proposed is visible, with the reason it was dropped |
-| `0600` on a user config file that contains a key | Credential exposure through file permissions | A config written by the tool is not group- or world-readable |
+| Warning about a permissive or hand-written credential config | Failure #30 residual risk; F11 | A config the user wrote with an `api_key` is reported, with its file mode |
+| Cached model catalogue | Failure #27 | The catalogue survives a provider outage, and the cache expires on a schedule |
 | Startup cleanup of `*.vero-tmp` | Failure #11 residual risk | A leftover temporary file is removed on the next run |
 | Direct argv spawning on Windows | The `cmd /C` injection surface | A command containing `%` or `^` can never reach a shell |
 

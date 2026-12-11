@@ -121,6 +121,11 @@ These are verified against the implementation, not aspirational.
 | Endpoint host shown in the interface | `src/ui.rs:188`, `src/main.rs:91` | The user not knowing where the credential is sent |
 | File bodies framed as untrusted data | `src/agents.rs:314`, `src/llm.rs` prompts | Repository text being read as instructions |
 | Debug log created with mode `0600` | `src/main.rs:141` | Other local accounts reading provider error detail |
+| Model catalogue fetched from the acknowledged endpoint only | `src/llm.rs:174` | A model listing widening where the credential may go |
+| Saved configuration created with mode `0600` | `src/config.rs:401` | Other local accounts reading the trusted-host list |
+| Saved configuration never contains the credential | `src/config.rs:401` | The key being written to disk by `/save` |
+| Saved configuration never contains the workspace root | `src/config.rs:401` | Every later run being pinned to one folder |
+| Provider switch re-runs the endpoint trust checks | `src/agents.rs:66` | `/provider` pointing at an unacknowledged host |
 
 ## 5. Findings
 
@@ -197,11 +202,13 @@ File contents were pasted verbatim into the Coder prompt (`src/agents.rs:288`) a
 
 *Fix applied:* the file is created with mode `0600` and its permissions are re-asserted on every start (`src/main.rs:141`).
 
-### F11 — Credentials stored in configuration have no permission guarantee (Low) — **Open**
+### F11 — Credentials stored in configuration have no permission guarantee (Low) — **Partially fixed**
 
 A key in `~/.config/veronica-code/config.toml` is stored in plaintext, and nothing ensures the file is not world-readable.
 
-*Fix:* create the file with `0600` on first write, warn if its mode is too permissive, and prefer the environment variable. Scheduled for P1.
+*Fix applied:* the configuration file that Veronica Code itself writes — the one `/save` produces — is created with mode `0600` on Unix-like systems, and it never contains the credential at all: `api_key` is skipped during serialization, so the key keeps coming from `VERO_API_KEY` or a secret manager (`src/config.rs:401`). The file also never stores the workspace root, so it cannot pin later runs to one folder. Tests: `saved_configuration_is_owner_only`, `saved_configuration_never_contains_the_credential`, `saved_configuration_round_trips`.
+
+*Still open:* a file the user writes by hand can still contain `api_key = "…"`, and the tool does not warn when such a file is world-readable. Remaining work: detect a hand-written credential in a config file, warn about permissive modes, and offer to migrate the key into the environment. Scheduled for P1.
 
 ### F12 — No tamper-evident record of what was applied (Low) — **Open**
 
@@ -228,7 +235,7 @@ The workflow pins every action to an immutable commit SHA and scopes permissions
 
 ### P1 — the month after release
 
-Transactional apply with rollback and a git checkpoint per approval (F7, F12); Windows metacharacters closed further by spawning the binary directly instead of `cmd /C` (F5); proposal size caps and a session token budget (F8); measured prompt-injection evaluation of the framing and authorization layers (F9); `0600` on a user config file that contains a key (F11); `allow`/`ask`/`deny` rule files; a repository map; streaming output.
+Transactional apply with rollback and a git checkpoint per approval (F7, F12); Windows metacharacters closed further by spawning the binary directly instead of `cmd /C` (F5); proposal size caps and a session token budget (F8); measured prompt-injection evaluation of the framing and authorization layers (F9); warning about a permissive mode or a hand-written credential in a user config file (F11); `allow`/`ask`/`deny` rule files; a repository map; streaming output.
 
 ### P2 — the quarter after release
 
@@ -247,6 +254,8 @@ F1–F4 are fixed, but the boundary still stops at the process edge. Treat a run
 - Prefer a repository that is under your control, or one you have already audited.
 - If you must run a verification command that needs network access, know that it is not blocked — but the environment it runs in no longer contains your API key.
 - Point the tool at a custom endpoint only after checking it, and acknowledge it explicitly with `--allow-host`.
+- `/provider` and `/save` change where your credential is allowed to go and record that decision on disk. Treat the trusted-host list in the saved configuration as sensitive: it is written with mode `0600`, but it still describes your infrastructure.
+- The command aliases (`veronica`, `veronika`) are symlinks or small shims next to the real binary. If `PATH` contains a writable directory before the install directory, a hostile file with one of those names would run first.
 
 ## 8. Reporting a vulnerability
 

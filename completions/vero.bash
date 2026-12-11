@@ -7,7 +7,7 @@ _veronica_code_completions() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-    opts="--config --provider --model --workspace --check --debug --help --version"
+    opts="--config --provider --model --workspace --allow-host --allow-insecure-endpoint --check --list-models --debug --help --version"
 
     case "${prev}" in
         --config|--workspace)
@@ -18,10 +18,6 @@ _veronica_code_completions() {
             COMPREPLY=( $(compgen -W "openrouter openai openai-compatible" -- "${cur}") )
             return 0
             ;;
-        --model)
-            COMPREPLY=( $(compgen -W "openai/gpt-4o-mini openai/gpt-4o anthropic/claude-sonnet-4 google/gemini-2.5-pro" -- "${cur}") )
-            return 0
-            ;;
     esac
 
     if [[ ${cur} == -* ]]; then
@@ -29,4 +25,5 @@ _veronica_code_completions() {
     fi
 }
 
-complete -F _veronica_code_completions vero
+# The tool answers to three names: vero, veronica, and veronika.
+complete -F _veronica_code_completions vero veronica veronika

@@ -14,11 +14,15 @@ mod ui;
 use std::path::PathBuf;
 
 use anyhow::Result;
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches, Parser};
 use tracing_subscriber::EnvFilter;
 
 use app::App;
 use config::Config;
+use llm::LlmClient;
+
+/// Names the tool also answers to, next to `vero`.
+pub const ALIASES: [&str; 2] = ["veronica", "veronika"];
 
 #[derive(Parser, Debug)]
 #[command(name = "vero", version, about = "Veronica Code — AI Coding Agent")]
@@ -51,6 +55,10 @@ struct Args {
     #[arg(long)]
     check: bool,
 
+    /// List the models the configured provider offers, then exit.
+    #[arg(long)]
+    list_models: bool,
+
     /// Write verbose logs to veronica-code.log.
     #[arg(long)]
     debug: bool,
@@ -58,7 +66,12 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let args = Args::parse();
+    let invoked = invoked_name();
+    let matches = Args::command()
+        .name(invoked)
+        .bin_name(invoked)
+        .get_matches();
+    let args = Args::from_arg_matches(&matches)?;
     init_logging(args.debug)?;
 
     let mut config = Config::load(args.config.as_deref())?;
@@ -119,7 +132,53 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
+    if args.list_models {
+        let client = LlmClient::new(&config)?;
+        match client.list_models().await {
+            Ok(models) => {
+                println!(
+                    "{} model(s) available from {}:",
+                    models.len(),
+                    client.endpoint_host()
+                );
+                for model in models {
+                    match model.context_length {
+                        Some(context) => println!("  {}\t{context}", model.id),
+                        None => println!("  {}", model.id),
+                    }
+                }
+            }
+            Err(error) => {
+                eprintln!("could not list models: {error}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
+
     App::new(config).await?.run().await
+}
+
+/// The name the binary was invoked under.
+///
+/// The tool installs as `vero` and also answers to `veronica` and `veronika`.
+/// Whichever alias the user typed is what the help text and the version line
+/// show, so the interface never contradicts the command that was run.
+fn invoked_name() -> &'static str {
+    std::env::args_os()
+        .next()
+        .map(PathBuf::from)
+        .and_then(|path| {
+            path.file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+        })
+        .and_then(|name| {
+            ALIASES
+                .iter()
+                .copied()
+                .find(|alias| *alias == name.as_str())
+        })
+        .unwrap_or("vero")
 }
 
 fn init_logging(debug: bool) -> Result<()> {
