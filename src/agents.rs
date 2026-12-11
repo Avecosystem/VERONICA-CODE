@@ -1181,6 +1181,9 @@ mod tests {
         assert!(error.contains("sensitive"), "{error}");
     }
 
+    // `std::os::unix::fs::symlink` does not exist on Windows, so this test
+    // only compiles on Unix-like systems (macOS and Linux).
+    #[cfg(unix)]
     #[tokio::test]
     async fn symlinks_are_not_followed_out_of_the_workspace() {
         let outside = tempfile::tempdir().unwrap();

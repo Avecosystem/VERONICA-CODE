@@ -1,67 +1,180 @@
-# Veronica Code
+<p align="center">
+  <img width="320px" alt="Veronica AI" src="assets/veronica-ai-logo.png">
+</p>
+<p align="center">
+  <a href="https://github.com/Avecosystem/VERONICA-CODE/releases/latest"><b>⬇️ Latest Release</b></a> |
+  <a href="#1-introduction-of-veronica-code"><b>Introduction</b></a> |
+  <a href="#3-architecture-the-four-agent-workflow"><b>Workflow</b></a> |
+  <a href="#4-the-safety-boundary"><b>🔐 Safety</b></a> |
+  <a href="#5-installation"><b>Installation</b></a> |
+  <a href="#6-how-to-use"><b>How to Use</b></a> |
+  <a href="docs/OPERATIONS.md"><b>🛠 Operations</b></a> |
+  <a href="docs/COMPETITIVE-ANALYSIS.md"><b>⚔️ Competitive Analysis</b></a>
+</p>
+<p align="center">
+  <b>Built by AV Ecosystem · Avecosystem</b><br>
+  <sub>A terminal-native AI coding agent with a deterministic, model-independent safety boundary</sub>
+</p>
 
-> A terminal-native AI coding agent with four-agent orchestration: **Planner → Coder → Reviewer → Executor**
+<p align="center">
+  <img alt="Rust" src="https://img.shields.io/badge/rust-stable-orange.svg">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-blue.svg">
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-32%20passed-brightgreen.svg">
+  <img alt="Dependencies" src="https://img.shields.io/badge/dependencies-rustls%20only-blue.svg">
+</p>
 
-![Rust](https://img.shields.io/badge/rust-stable-orange.svg)
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
+<hr>
 
-Veronica Code is a native Rust TUI powered by Ratatui. It uses OpenRouter's OpenAI-compatible chat-completions API to plan a change, propose file contents, review the proposal, and prepare safe verification commands.
+### 1. Introduction of Veronica Code
 
-## Safety model
+**Veronica Code** is a terminal-native AI coding agent written in Rust. It plans a change,
+proposes file contents, reviews its own proposal, prepares safe verification commands, and
+then stops and waits for a human before anything touches your filesystem.
 
-The workflow never writes files while planning:
+Unlike most coding agents, where the model is trusted to behave and the tool only relays its
+requests, Veronica Code treats the model as an **untrusted proposal generator**. Every
+proposal is re-parsed, re-validated, and re-checked by Rust code before it is allowed to act.
 
-1. **Planner** inspects a bounded, sanitized workspace context and creates a plan.
-2. **Coder** proposes complete file contents in memory.
-3. **Reviewer** approves the proposal or returns structured feedback to the Coder.
-4. **Executor** proposes verification commands and waits for user approval.
-5. The user presses **A** to apply the reviewed files and run the allow-listed commands, or **Esc** to discard the proposal.
+The result is a tool whose safety properties do not depend on which model you point it at:
+the same path rules, command rules, environment scrubbing, and approval gate apply whether
+you run a frontier model or a local 7B model on your own laptop.
+
+<p align="center">
+  <b>Planner → Coder → Reviewer → Executor</b><br>
+  <sub>Read-only preparation · Mandatory human gate · Deterministic enforcement</sub>
+</p>
+
+- **Four-agent orchestration**: A Planner reads a bounded, sanitized workspace; a Coder drafts complete file contents in memory; a Reviewer approves or sends structured feedback back; an Executor proposes allow-listed verification commands.
+
+- **Read-only until approval**: The first three agents never write a file and never spawn a process. The filesystem is touched only after the user presses `A`.
+
+- **Model-independent safety**: Path containment, symlink refusal, sensitive-file exclusion, protected-path denial, shell-metacharacter rejection, environment scrubbing, and endpoint trust are all enforced in Rust — not in the prompt.
+
+- **Provider-neutral**: Works with OpenRouter, OpenAI, and any OpenAI-compatible endpoint, including local servers such as Ollama, vLLM, and LM Studio.
+
+- **Native terminal UI**: Ratatui + Crossterm, four views (Chat, Agents, Execution, Files), no web server, no browser, no daemon.
+
+- **Auditable by design**: 32 automated tests, zero clippy warnings under `-D warnings`, and a published threat model that states what the tool does *not* protect against.
+
+#### Repository layout at a glance
+
+```text
+Veronica Code
+├── Planner    reads a sanitized, bounded workspace context
+├── Coder      drafts proposed file contents in memory
+├── Reviewer   approves, or returns structured feedback to the Coder
+└── Executor   proposes safe verification commands
+                     │
+                     ▼
+             ┌───────────────────┐
+             │  Awaiting approval │  ← you press A
+             └───────────────────┘
+                │                │
+             A (apply)      Esc (discard)
+                │                │
+                ▼                ▼
+      atomic writes +       nothing changed
+      scrubbed commands
+```
+
+<hr>
+
+### 2. Highlights
+
+- **Zero ambient authority**: Verification commands run with `env_clear()` plus an explicit allow-list (`PATH`, `HOME`, `LANG`, `CARGO_HOME`, `RUSTUP_HOME`, …). Your API key is not in the child process's environment.
+
+- **No configuration in the working directory is auto-loaded**: A cloned repository cannot ship a `veronica-code.toml` that redirects your credential to an attacker's host. Project-local config must be passed explicitly with `--config`.
+
+- **Credential destination is an explicit decision**: The API key is only sent over HTTPS to a host you acknowledged (`--allow-host`, `VERO_ALLOW_HOST`, or `api.allowed_hosts`). Plain HTTP is refused outside loopback, and HTTP redirects are refused outright.
+
+- **Secrets never enter the model's context**: `.env`, `*.pem`, `*.key`, `credentials.json`, `.netrc`, `secrets.yaml` and friends are excluded from the workspace snapshot — including when the Planner explicitly asks to read one.
+
+- **Symlinks are never traversed**: A link inside the repository cannot pull a file in from outside it. Every context entry is canonicalized and re-checked for workspace containment.
+
+- **Protected paths are denied before review**: `.git/**` and `.github/workflows/**` are blocked by default, and your own `workspace.protected_paths` are merged *additively* so a config file can never weaken the built-in list.
+
+- **Atomic, whole-set writes**: The entire change set is validated before the first byte is written, and each file lands via temporary file plus rename, so an interrupted write cannot leave a truncated file.
+
+- **Stale-review detection**: If a file changes on disk after the Reviewer approved it, the approval is discarded rather than applied blindly.
+
+- **Refusals are loud**: Blocked reads, rejected commands, and refused proposals are surfaced as explicit notices in the TUI instead of being silently dropped.
+
+<hr>
+
+### 3. Architecture: The Four-Agent Workflow
+
+```text
+User request
+    │
+    ▼
+Planner ──► plan + bounded, sanitized workspace context
+    │
+    ▼
+Coder ────► in-memory proposed file contents (nothing written)
+    │
+    ▼
+Reviewer ─► approve, or send feedback back to the Coder (bounded retries)
+    │
+    ▼
+Executor ─► propose safe verification commands
+    │
+    ▼
+Awaiting approval ──A──► apply reviewed files + run commands
+             │
+             └─Esc────► discard; no files changed
+```
+
+| Agent | May read | May write | May execute | Notes |
+|---|---|---|---|---|
+| **Planner** | ✅ sanitized workspace | ❌ | ❌ | Builds the task plan and the bounded context |
+| **Coder** | ✅ via context | ❌ | ❌ | Produces complete file contents in memory |
+| **Reviewer** | ✅ proposal | ❌ | ❌ | Approves or returns structured feedback |
+| **Executor** | ✅ | ❌ | ❌ | Prepares allow-listed commands only |
+| **User (`A`)** | — | ✅ approved set | ✅ approved set | The only actor with write authority |
+
+Retries between the Coder and the Reviewer are bounded (`agents.max_iterations`, default 3).
+The workflow fails closed: if the Reviewer does not approve, nothing is proposed for execution.
+
+#### TUI views
+
+| View | What it shows |
+|---|---|
+| **Chat** | The conversation, agent output, and system notices |
+| **Agents** | Per-agent status and streaming output |
+| **Execution** | The commands awaiting approval and their results |
+| **Files** | The reviewed change set, file by file |
+
+<hr>
+
+### 4. The Safety Boundary
 
 The boundary is enforced by Rust code, not by the model. The model can only produce
 proposals; every proposal is re-checked before anything touches the filesystem.
 
-Additional protections:
+| Control | What it blocks | Where |
+|---|---|---|
+| Workspace containment | `../` traversal, absolute paths, out-of-workspace targets | `src/agents.rs` |
+| Symlink refusal | Links that resolve outside the workspace | `src/agents.rs` |
+| Sensitive-file exclusion | `.env`, keys, credentials, secrets — in context *and* on explicit read | `src/agents.rs`, `src/config.rs` |
+| Protected-path denial | `.git/**`, `.github/workflows/**`, user additions | `src/config.rs`, `src/agents.rs` |
+| Command allow-list | `curl`, `wget`, `rm`, `chmod`, `sudo`, package managers, deploys | `src/agents.rs` |
+| Shell metacharacters | `;`, `&`, `|`, `` ` ``, `$(`, `>`, `<`, `%`, `^`, newlines | `src/agents.rs` |
+| Environment scrubbing | The API key and every other ambient secret | `src/agents.rs` |
+| Atomic writes | Partial or truncated files after an interrupted write | `src/agents.rs` |
+| Stale-review detection | Applying a proposal whose file changed after review | `src/agents.rs` |
+| Endpoint trust | Credentials sent to an unacknowledged host, plain HTTP, redirects | `src/config.rs`, `src/llm.rs` |
+| Approval gate | Any mutation or execution without a human `A` | `src/app.rs` |
 
-- Workspace-relative paths only; parent traversal and out-of-workspace targets are rejected.
-- Sensitive files such as `.env`, keys, credentials, and secrets are excluded from model context — including files the Planner explicitly asks to read.
-- Symbolic links are never traversed, so a link inside the repository cannot pull in a file from outside it.
-- A deny list (`.git/**`, `.github/workflows/**`, `.env*`, `*.pem`, `*.key`, and user additions) blocks protected paths before a proposal is even shown.
-- Modified files must still match the content reviewed by the Reviewer.
-- Writes are atomic (temporary file plus rename), and the whole change set is validated before the first write.
-- Only non-destructive verification commands are allowed; shell chaining, redirection, network commands, installs, and deployments are rejected.
-- Verification commands run with a scrubbed environment: the API key and every other secret are absent.
-- The API credential is only sent to a host you acknowledged, over HTTPS, and redirects are refused.
-- API keys are read from `VERO_API_KEY`, provider-specific environment variables, or configuration and are redacted from debug output.
+There is **no auto-approve mode**, and no configuration key that suppresses the approval prompt.
 
-There is no auto-approve mode and no configuration key that suppresses the approval prompt.
+The threat model, the complete findings list (F1–F13), the enforced-controls table, and the
+known limits — including the absence of an OS-level sandbox — are in
+[SECURITY.md](SECURITY.md).
 
-The threat model, the findings, and the known limits — including the absence of an OS
-sandbox — are in [SECURITY.md](SECURITY.md).
+<hr>
 
-## Documentation
-
-| Document | Contents |
-|---|---|
-| [SECURITY.md](SECURITY.md) | Threat model, enforced controls, findings, hardening roadmap |
-| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Failure modes, runbook, reliability roadmap |
-| [docs/COMPETITIVE-ANALYSIS.md](docs/COMPETITIVE-ANALYSIS.md) | Competitive position, moat, gap analysis |
-
-## Features
-
-- Four-agent workflow with bounded reviewer/coder retries
-- Live Ratatui TUI with Chat, Agents, Execution, and Files views
-- Explicit approval before any file mutation or command execution
-- OpenRouter, OpenAI, and custom OpenAI-compatible providers
-- Layered TOML configuration and environment-variable overrides
-- Async provider requests with timeouts and bounded exponential backoff
-- Cross-platform native binary distribution through GitHub Releases
-
-## Requirements
-
-- Rust stable toolchain
-- An OpenRouter API key, an OpenAI API key, or access to an OpenAI-compatible endpoint
-
-## Installation
+### 5. Installation
 
 ### From source
 
@@ -71,32 +184,87 @@ cd VERONICA-CODE
 cargo install --path .
 ```
 
-The installed command is `vero`.
+The installed command is `vero`. Requires a stable Rust toolchain.
 
-### Pre-built binary
+### Pre-built binary (recommended on macOS)
 
-Release artifacts are produced by `.github/workflows/release.yml` when a `v*` tag is pushed. Download the asset for your platform from the repository's GitHub Releases page:
+Release artifacts are produced by `.github/workflows/release.yml` whenever a `v*` tag is pushed.
 
 | Asset | Platform |
 |---|---|
+| `vero-macos-aarch64` | macOS Apple Silicon (M1/M2/M3/M4) |
+| `vero-macos-x86_64` | macOS Intel |
 | `vero-linux-x86_64` | Linux x86_64 |
 | `vero-linux-aarch64` | Linux ARM64 |
-| `vero-macos-x86_64` | macOS Intel |
-| `vero-macos-aarch64` | macOS Apple Silicon |
 | `vero-windows-x86_64.exe` | Windows x86_64 |
 | `SHA256SUMS` | Checksums for every published asset |
 | `veronica-code-<version>.tar.gz` | Source archive |
 
-The included installer accepts the repository slug explicitly and picks the matching asset automatically:
+**macOS, one line:**
 
 ```bash
 export VERONICA_CODE_REPO="Avecosystem/VERONICA-CODE"
 curl -fsSL "https://raw.githubusercontent.com/$VERONICA_CODE_REPO/main/install.sh" | bash
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-The installer places `vero` in `$HOME/.local/bin`.
+The installer detects `uname -s` / `uname -m`, resolves the latest release tag, downloads the
+matching asset, installs `vero` into `$HOME/.local/bin`, and verifies the binary by running
+`vero --version`.
 
-## Quick start
+**macOS, manual install:**
+
+```bash
+# Apple Silicon
+curl -fsSL -o vero https://github.com/Avecosystem/VERONICA-CODE/releases/latest/download/vero-macos-aarch64
+# Intel
+curl -fsSL -o vero https://github.com/Avecosystem/VERONICA-CODE/releases/latest/download/vero-macos-x86_64
+
+chmod +x vero
+sudo mv vero /usr/local/bin/    # or: mkdir -p ~/.local/bin && mv vero ~/.local/bin/
+```
+
+Verify the download against the published checksums:
+
+```bash
+curl -fsSL https://github.com/Avecosystem/VERONICA-CODE/releases/latest/download/SHA256SUMS -o SHA256SUMS
+shasum -a 256 -c SHA256SUMS --ignore-missing
+```
+
+<details>
+<summary><b>macOS: "cannot be opened because the developer cannot be verified"</b></summary>
+
+The release binaries are not code-signed and notarized. If you downloaded the file with a
+browser (Safari, Chrome) instead of `curl`, macOS attaches a quarantine attribute and
+Gatekeeper blocks the first launch. Clear it once:
+
+```bash
+xattr -d com.apple.quarantine /usr/local/bin/vero
+```
+
+Downloading with `curl` never sets the quarantine attribute, so this step is usually
+unnecessary.
+</details>
+
+<details>
+<summary><b>Linux and Windows</b></summary>
+
+```bash
+# Linux
+export VERONICA_CODE_REPO="Avecosystem/VERONICA-CODE"
+curl -fsSL "https://raw.githubusercontent.com/$VERONICA_CODE_REPO/main/install.sh" | bash
+
+# Windows (PowerShell)
+$env:VERONICA_CODE_REPO = "Avecosystem/VERONICA-CODE"
+irm "https://raw.githubusercontent.com/$VERONICA_CODE_REPO/main/install.sh" | iex
+```
+</details>
+
+<hr>
+
+### 6. How to Use
+
+#### Quick start
 
 ```bash
 export VERO_API_KEY="your-openrouter-key"
@@ -104,7 +272,9 @@ cd /path/to/your/project
 vero
 ```
 
-Type a request in the TUI and press **Enter**. Use **Tab** to switch views. When the Reviewer approves the proposal and the Executor has prepared its commands, press **A** to apply and execute.
+Type a request in the TUI and press **Enter**. Use **Tab** to switch views. When the
+Reviewer approves the proposal and the Executor has prepared its commands, press **A** to
+apply and execute, or **Esc** to discard the proposal — in which case nothing is changed.
 
 Validate configuration without starting the TUI:
 
@@ -112,16 +282,53 @@ Validate configuration without starting the TUI:
 vero --check
 ```
 
-## Configuration
+```text
+Veronica Code configuration is valid.
+Provider: openrouter
+Model: openai/gpt-4o-mini
+Endpoint host: openrouter.ai
+API key: configured
+Workspace: /path/to/your/project
+Protected paths: .git, .github/workflows, .env, .env.*, *.pem, *.key, ...
+```
 
-Veronica Code searches for the first available user configuration file:
+#### TUI controls
+
+| Key | Action |
+|---|---|
+| `Enter` | Submit the request |
+| `A` | Apply the reviewed proposal and run verification |
+| `Esc` | Cancel a running task or discard a pending proposal |
+| `Tab` / `Shift+Tab` | Cycle through the four views |
+| `Ctrl+C` | Quit |
+| `Ctrl+A` / `Ctrl+E` | Move to the start/end of input |
+| `Ctrl+K` / `Ctrl+U` | Kill forward/backward in the input |
+
+#### CLI options
+
+```text
+-c, --config <PATH>        Load a TOML configuration file
+    --provider <NAME>      Override the configured provider
+    --model <ID>           Override the configured model
+-w, --workspace <PATH>     Override the workspace root
+    --allow-host <HOST>    Trust an additional endpoint host with the credential
+    --allow-insecure-endpoint  Permit plain HTTP outside loopback
+    --check                Validate configuration and exit
+    --debug                Write logs to veronica-code.log
+```
+
+<hr>
+
+### 7. Configuration
+
+Veronica Code searches for the first available **user-scoped** configuration file:
 
 1. `~/.config/veronica-code/config.toml`
 2. `~/.veronica-code.toml`
 
-A configuration file in the current working directory is **not** loaded: a cloned
-repository must not be able to ship a configuration that redirects your API credential.
-Pass a project-local file explicitly with `--config ./veronica-code.toml`.
+A configuration file in the current working directory is **not** loaded: a cloned repository
+must not be able to ship a configuration that redirects your API credential. Pass a
+project-local file explicitly with `--config ./veronica-code.toml`.
 
 Configuration files are layered: omitted sections and fields use safe defaults.
 
@@ -157,7 +364,7 @@ watch_files = false
 # protected_paths = ["my-secrets"]  # Added to the built-in deny list
 ```
 
-### Environment variables
+#### Environment variables
 
 | Variable | Purpose |
 |---|---|
@@ -172,7 +379,21 @@ watch_files = false
 | `VERO_ALLOW_HOST` | Comma-separated hosts trusted with the credential |
 | `VERO_ALLOW_INSECURE_ENDPOINT` | `1`/`true` permits plain HTTP outside loopback |
 
-For an `openai-compatible` provider, a base URL is required:
+Credentials are never written to disk by Veronica Code, never included in a command's
+environment, and are redacted from `--debug` output. The debug log itself is created with
+mode `0600` on Unix-like systems.
+
+<hr>
+
+### 8. Supported Providers and Models
+
+| Provider | Endpoint | Notes |
+|---|---|---|
+| `openrouter` | `https://openrouter.ai/api/v1` | Default. Uses OpenRouter's OpenAI-compatible chat-completions API |
+| `openai` | `https://api.openai.com/v1` | Any OpenAI chat-completions model |
+| `openai-compatible` | your `base_url` | Ollama, vLLM, LM Studio, llama.cpp server, or any other OpenAI-compatible server |
+
+For a custom endpoint:
 
 ```toml
 [api]
@@ -186,83 +407,114 @@ The host must be acknowledged before the credential is sent to it — with `allo
 `--allow-host`, or `VERO_ALLOW_HOST`. Plain HTTP is refused unless the host is on the
 loopback interface or `--allow-insecure-endpoint` is passed.
 
-## CLI options
-
-```text
--c, --config <PATH>        Load a TOML configuration file
-    --provider <NAME>      Override the configured provider
-    --model <ID>           Override the configured model
--w, --workspace <PATH>     Override the workspace root
-    --allow-host <HOST>    Trust an additional endpoint host with the credential
-    --allow-insecure-endpoint  Permit plain HTTP outside loopback
-    --check                Validate configuration and exit
-    --debug                Write logs to veronica-code.log
-```
-
-## TUI controls
-
-| Key | Action |
-|---|---|
-| `Enter` | Submit the request |
-| `A` | Apply the reviewed proposal and run verification |
-| `Esc` | Cancel a running task or discard a pending proposal |
-| `Tab` / `Shift+Tab` | Cycle through the four views |
-| `Ctrl+C` | Quit |
-| `Ctrl+A` / `Ctrl+E` | Move to the start/end of input |
-| `Ctrl+K` / `Ctrl+U` | Kill forward/backward in the input |
-
-## Workflow
-
-```text
-User request
-    │
-    ▼
-Planner ──► plan + bounded workspace context
-    │
-    ▼
-Coder ────► in-memory proposed file contents
-    │
-    ▼
-Reviewer ─► approve, or send feedback back to Coder (bounded retries)
-    │
-    ▼
-Executor ─► propose safe verification commands
-    │
-    ▼
-Awaiting approval ──A──► apply reviewed files + run commands
-             │
-             └─Esc────► discard; no files changed
-```
-
-## Development
-
 ```bash
-cargo fmt --all -- --check
-cargo check --all-targets
-cargo test --all-targets
-cargo clippy --all-targets -- -D warnings
-cargo run -- --debug
+# Loopback (local model server) — works with no extra flags
+VERO_BASE_URL="http://127.0.0.1:11434/v1" VERO_PROVIDER=openai-compatible vero --check
+
+# Remote host — must be acknowledged explicitly
+VERO_BASE_URL="https://models.example.com/v1" VERO_PROVIDER=openai-compatible \
+  VERO_ALLOW_HOST=models.example.com vero --check
 ```
 
-## Project structure
+<hr>
+
+### 9. Evaluation and Verification
+
+Veronica Code is a tool, so its "benchmarks" are executable guarantees rather than model
+scores. Every control in the table above is backed by a test.
+
+| Check | Command | Result |
+|---|---|---|
+| Formatting | `cargo fmt --all -- --check` | clean |
+| Compilation | `cargo check --all-targets` | clean |
+| Test suite | `cargo test --all-targets` | **32 passed, 0 failed** |
+| Lints | `cargo clippy --all-targets -- -D warnings` | clean |
+| Release build | `cargo build --release --bin vero` | `vero 0.1.0` |
+| TUI smoke test | PTY harness, 34×120, tab switching | alt screen entered and left, exit 0, no key leakage |
+| Cross-compile | `cargo build --release --target x86_64-apple-darwin` | Mach-O 64-bit executable x86_64 |
+| CI matrix | Linux x86_64/ARM64, macOS ARM64/Intel, Windows x86_64 | all published with `SHA256SUMS` |
+
+The test suite grew from 17 to 32 tests during the P0 hardening pass; each new test covers a
+specific control, including:
+
+- sensitive paths refused even on an explicit read request
+- symlinks that escape the workspace never entering the model context
+- shell metacharacter and command allow-list rejection
+- protected paths denied before a proposal is shown
+- endpoint trust refusing an unacknowledged host and refusing plain HTTP
+- credential redaction in debug output
+- the tab bar rendering every view
+
+<hr>
+
+### 10. Project Structure
 
 ```text
 src/
-├── main.rs       # CLI entry point
+├── main.rs       # CLI entry point, logging, --check
 ├── app.rs        # Async event loop and approval handling
-├── config.rs     # Layered configuration and credential lookup
+├── config.rs     # Layered configuration, credential lookup, endpoint trust
 ├── state.rs      # Shared typed state and contracts
-├── agents.rs     # Four-agent orchestration and safety boundaries
+├── agents.rs     # Four-agent orchestration and the safety boundary
 ├── llm.rs        # OpenAI-compatible provider client
 ├── events.rs     # Crossterm event stream
 ├── tui.rs        # Terminal lifecycle
 └── ui.rs         # Ratatui rendering and input handling
+
+assets/
+└── veronica-ai-logo.png
 
 docs/
 ├── OPERATIONS.md          # Failure modes, runbook, reliability roadmap
 └── COMPETITIVE-ANALYSIS.md # Competitive position and gap analysis
 ```
 
-## License
+<hr>
 
-MIT. See [LICENSE](LICENSE).
+### 11. Resources
+
+- [SECURITY.md](SECURITY.md) — threat model, enforced controls, findings F1–F13, hardening roadmap
+- [docs/OPERATIONS.md](docs/OPERATIONS.md) — 26 failure modes with detection and built-in response, operational runbook
+- [docs/COMPETITIVE-ANALYSIS.md](docs/COMPETITIVE-ANALYSIS.md) — competitor matrix, the moat, and an honest gap analysis
+- [Releases](https://github.com/Avecosystem/VERONICA-CODE/releases) — pre-built binaries and checksums
+- [Issues](https://github.com/Avecosystem/VERONICA-CODE/issues) — bug reports and feature requests
+- [OpenRouter](https://openrouter.ai) — default model provider
+
+<hr>
+
+### 12. License
+
+This code repository is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+Veronica Code talks to third-party model providers; their own terms apply to the models and
+to the data you send them.
+
+<hr>
+
+### 13. Citation
+
+```bibtex
+@misc{veronica-code,
+  author = {AV Ecosystem},
+  title = {Veronica Code: A Terminal-Native AI Coding Agent with a Deterministic Safety Boundary},
+  year = {2026},
+  publisher = {GitHub},
+  howpublished = {\url{https://github.com/Avecosystem/VERONICA-CODE}}
+}
+```
+
+<hr>
+
+### 14. Contact
+
+Veronica Code is built and maintained by **AV Ecosystem** (`Avecosystem`).
+
+- Repository: [Avecosystem/VERONICA-CODE](https://github.com/Avecosystem/VERONICA-CODE)
+- Issues and discussions: [github.com/Avecosystem/VERONICA-CODE/issues](https://github.com/Avecosystem/VERONICA-CODE/issues)
+
+If you find a way to make the safety boundary bypassable, that is not a bug report — it is
+the most valuable contribution you can make. Please open an issue with a reproduction.
+
+<p align="center">
+  <sub>Built by AV Ecosystem · Veronica Code · MIT License</sub>
+</p>
