@@ -1,64 +1,57 @@
 /**
  * Command line entry point.
  *
- * Non-interactive subcommands (--version, --help, --check, --list-models) use
- * Ora for the loading animation. Everything else starts the Ink terminal UI.
+ * Non-interactive subcommands (--version, --help, --check, --list-models,
+ * --list-providers, --configure) use Ora for the loading animation. Everything
+ * else starts the Ink terminal UI.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import React from 'react';
 import {render, type Instance} from 'ink';
 import ora from 'ora';
 import {App} from './ui/App.js';
 import {
+  API_STYLES,
+  AUTH_STYLES,
+  PROVIDER_DEFAULTS,
+  PROVIDERS,
   configExists,
   configPath,
   describeConfig,
+  isApiStyle,
+  isAuthStyle,
   isProviderId,
   resolveConfig,
   saveStoredConfig,
+  type ApiStyle,
+  type AuthStyle,
   type ProviderId,
 } from './config.js';
 import {LlmClient} from './llm/client.js';
 import {logger, setLogLevel} from './util/logger.js';
+import {readVersion} from './version.js';
+
+export {readVersion};
 
 export interface CliOptions {
   version: boolean;
   help: boolean;
   check: boolean;
+  configure: boolean;
   listModels: boolean;
+  listProviders: boolean;
   provider?: string;
   baseUrl?: string;
   model?: string;
+  apiStyle?: string;
+  authStyle?: string;
   workspace?: string;
   allowHost: string[];
   save: boolean;
   verbose: boolean;
-}
-
-export function readVersion(): string {
-  // The compiled entry point lives in dist/src, and npm installs the package
-  // with the same layout, so the manifest is found by walking up until a
-  // package.json for this package shows up.
-  let dir = path.dirname(fileURLToPath(import.meta.url));
-  for (let depth = 0; depth < 6; depth += 1) {
-    const candidate = path.join(dir, 'package.json');
-    try {
-      if (fs.existsSync(candidate)) {
-        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as {name?: string; version?: string};
-        if (parsed.name === 'veronica-code' && parsed.version) return parsed.version;
-      }
-    } catch {
-      // Keep walking; a broken manifest must not crash the CLI.
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return '0.0.0';
 }
 
 export function parseCliArgs(argv: string[]): CliOptions {
@@ -68,10 +61,14 @@ export function parseCliArgs(argv: string[]): CliOptions {
       version: {type: 'boolean', short: 'v', default: false},
       help: {type: 'boolean', short: 'h', default: false},
       check: {type: 'boolean', default: false},
+      configure: {type: 'boolean', default: false},
       'list-models': {type: 'boolean', default: false},
+      'list-providers': {type: 'boolean', default: false},
       provider: {type: 'string'},
       'base-url': {type: 'string'},
       model: {type: 'string'},
+      'api-style': {type: 'string'},
+      'auth-style': {type: 'string'},
       workspace: {type: 'string'},
       'allow-host': {type: 'string', multiple: true, default: []},
       save: {type: 'boolean', default: false},
@@ -84,10 +81,14 @@ export function parseCliArgs(argv: string[]): CliOptions {
     version: Boolean(values.version),
     help: Boolean(values.help),
     check: Boolean(values.check),
+    configure: Boolean(values.configure),
     listModels: Boolean(values['list-models']),
+    listProviders: Boolean(values['list-providers']),
     provider: typeof values.provider === 'string' ? values.provider : undefined,
     baseUrl: typeof values['base-url'] === 'string' ? values['base-url'] : undefined,
     model: typeof values.model === 'string' ? values.model : undefined,
+    apiStyle: typeof values['api-style'] === 'string' ? values['api-style'] : undefined,
+    authStyle: typeof values['auth-style'] === 'string' ? values['auth-style'] : undefined,
     workspace: typeof values.workspace === 'string' ? values.workspace : undefined,
     allowHost: (values['allow-host'] as string[] | undefined) ?? [],
     save: Boolean(values.save),
@@ -101,45 +102,94 @@ export function helpText(): string {
 
 Usage
   vero [options]                 start the terminal UI
+  vero --configure               save the settings and exit (no UI)
   vero --list-models             list the models the provider offers
+  vero --list-providers          show every supported provider preset
   vero --check                   verify the configuration and the connection
 
 Options
   -v, --version                 print the version
   -h, --help                    print this help
-      --provider <id>            openrouter | openai | anthropic | gemini | custom
+      --provider <id>            provider preset (see --list-providers) or "custom"
       --base-url <url>           provider endpoint (OpenAI-compatible APIs included)
       --model <id>              model to use
+      --api-style <style>       wire format: openai | anthropic | gemini
+      --auth-style <style>      credential: bearer | x-api-key | api-key | query
       --workspace <dir>          directory the agents may touch (default: current)
       --allow-host <host>       acknowledge a host for credential delivery (repeatable)
       --save                    persist the values above to the local config
       --list-models             fetch and print the model catalogue
+      --list-providers          print the provider catalogue
       --check                   validate configuration and connectivity
       --verbose                 write a debug log to the local config directory
 
 Slash commands inside the UI
-  /help  /status  /models  /use <n|id>  /model <id>  /provider <id> [url]
-  /save  /clear  /quit
+  /help  /skills  /status  /doctor  /context  /history  /clear  /quit
+  /providers  /provider <id|url>  /models  /use <n|id>  /model <id>
+  /key  /endpoint  /save
+  /files  /read <path>  /diff  /git <args>  /run <command>  /test
+  /plan <task>  /ask <question>  /review  /explain <path>
 
 Configuration
   ${configPath()}
   The API key is stored locally with owner-only permissions (0600) and is never
   printed. Environment variables VERONICA_API_KEY, VERONICA_PROVIDER,
-  VERONICA_BASE_URL, VERONICA_MODEL and VERONICA_ALLOW_HOST override the file.
+  VERONICA_BASE_URL, VERONICA_MODEL, VERONICA_API_STYLE, VERONICA_AUTH_STYLE
+  and VERONICA_ALLOW_HOST override the file.
 `;
 }
 
 function resolveOverrides(options: CliOptions) {
   const provider = options.provider?.trim().toLowerCase();
   if (provider && !isProviderId(provider)) {
-    throw new Error(`Unknown provider "${provider}". Known providers: openrouter, openai, anthropic, gemini, custom.`);
+    throw new Error(`Unknown provider "${provider}". Run --list-providers to see the supported presets.`);
+  }
+  const apiStyle = options.apiStyle?.trim().toLowerCase();
+  if (apiStyle && !isApiStyle(apiStyle)) {
+    throw new Error(`Unknown API style "${apiStyle}". Supported: ${API_STYLES.join(', ')}.`);
+  }
+  const authStyle = options.authStyle?.trim().toLowerCase();
+  if (authStyle && !isAuthStyle(authStyle)) {
+    throw new Error(`Unknown auth style "${authStyle}". Supported: ${AUTH_STYLES.join(', ')}.`);
   }
   return {
     ...(provider ? {provider: provider as ProviderId} : {}),
     ...(options.baseUrl ? {baseUrl: options.baseUrl} : {}),
     ...(options.model ? {model: options.model} : {}),
+    ...(apiStyle ? {apiStyle: apiStyle as ApiStyle} : {}),
+    ...(authStyle ? {authStyle: authStyle as AuthStyle} : {}),
     ...(options.allowHost.length > 0 ? {allowedHosts: options.allowHost} : {}),
   };
+}
+
+function clientFor(config: ReturnType<typeof resolveConfig>): LlmClient {
+  return new LlmClient({
+    providerId: config.provider,
+    baseUrl: config.baseUrl,
+    apiKey: config.apiKey,
+    model: config.model,
+    style: config.apiStyle,
+    auth: config.authStyle,
+    allowedHosts: config.allowedHosts,
+  });
+}
+
+function runListProviders(): number {
+  const groups: Array<[string, ProviderId[]]> = [
+    ['Hosted', PROVIDERS.filter((id) => PROVIDER_DEFAULTS[id].group === 'hosted')],
+    ['Local', PROVIDERS.filter((id) => PROVIDER_DEFAULTS[id].group === 'local')],
+    ['Custom', PROVIDERS.filter((id) => PROVIDER_DEFAULTS[id].group === 'custom')],
+  ];
+  for (const [title, ids] of groups) {
+    console.log(`\n${title}`);
+    for (const id of ids) {
+      const preset = PROVIDER_DEFAULTS[id];
+      console.log(`  ${id.padEnd(12)} ${preset.label.padEnd(26)} ${preset.baseUrl || '(your endpoint)'}`);
+      console.log(`  ${''.padEnd(12)} ${preset.hint}`);
+    }
+  }
+  console.log('\nUse --provider <id> or --base-url <url> for any other endpoint.');
+  return 0;
 }
 
 async function runCheck(options: CliOptions): Promise<number> {
@@ -161,20 +211,33 @@ async function runCheck(options: CliOptions): Promise<number> {
 
   const spinner = ora({text: 'Contacting the provider…', stream: process.stdout}).start();
   try {
-    const client = new LlmClient({
-      providerId: config.provider,
-      baseUrl: config.baseUrl,
-      apiKey: config.apiKey,
-      model: config.model,
-      allowedHosts: config.allowedHosts,
-    });
-    const models = await client.listModels();
-    spinner.succeed(`Connection OK — ${models.length} model(s) available`);
-    for (const model of models.slice(0, 10)) {
-      console.log(`  ${model.id}${model.contextLength ? `  (${model.contextLength} ctx)` : ''}`);
+    const client = clientFor(config);
+    try {
+      const models = await client.listModels();
+      spinner.succeed(`Connection OK — ${models.length} model(s) available`);
+      for (const model of models.slice(0, 10)) {
+        console.log(`  ${model.id}${model.contextLength ? `  (${model.contextLength} ctx)` : ''}`);
+      }
+      if (models.length > 10) console.log(`  … and ${models.length - 10} more`);
+      return 0;
+    } catch (error) {
+      // A provider without a catalogue is still usable, so fall back to a real
+      // completion instead of failing the check.
+      const code = (error as {code?: string}).code;
+      if (code !== 'no-catalogue') throw error;
+      spinner.info('No model catalogue on this endpoint — testing a real completion instead');
+      const reply = await client.chat(
+        [
+          {role: 'system', content: 'Reply with a single word.'},
+          {role: 'user', content: 'ping'},
+        ],
+        {maxTokens: 16},
+      );
+      spinner.succeed(`Connection OK — the model answered: ${reply.trim().slice(0, 80)}`);
+      console.log(`  model: ${config.model}`);
+      console.log('  Set the model id with --model or /model <id>.');
+      return 0;
     }
-    if (models.length > 10) console.log(`  … and ${models.length - 10} more`);
-    return 0;
   } catch (error) {
     spinner.fail(error instanceof Error ? error.message : String(error));
     return 1;
@@ -183,20 +246,13 @@ async function runCheck(options: CliOptions): Promise<number> {
 
 async function runListModels(options: CliOptions): Promise<number> {
   const config = resolveConfig({workspace: options.workspace ?? process.cwd(), overrides: resolveOverrides(options)});
-  if (!config.apiKey) {
+  if (!config.apiKey && config.provider !== 'ollama' && config.provider !== 'lmstudio') {
     console.error('No API key is configured. Set VERONICA_API_KEY or run the setup wizard.');
     return 1;
   }
   const spinner = ora({text: 'Fetching the model list…', stream: process.stdout}).start();
   try {
-    const client = new LlmClient({
-      providerId: config.provider,
-      baseUrl: config.baseUrl,
-      apiKey: config.apiKey,
-      model: config.model,
-      allowedHosts: config.allowedHosts,
-    });
-    const models = await client.listModels();
+    const models = await clientFor(config).listModels();
     if (models.length === 0) {
       spinner.warn('The provider returned an empty model list.');
       return 0;
@@ -207,7 +263,43 @@ async function runListModels(options: CliOptions): Promise<number> {
     }
     return 0;
   } catch (error) {
+    const code = (error as {code?: string}).code;
+    if (code === 'no-catalogue') {
+      spinner.warn('This endpoint does not publish a model catalogue.');
+      console.log('  Set the model id directly: vero --model <id>');
+      return 0;
+    }
     spinner.fail(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+}
+
+function runConfigure(options: CliOptions): number {
+  const config = resolveConfig({workspace: options.workspace ?? process.cwd(), overrides: resolveOverrides(options)});
+  if (!config.apiKey) {
+    console.error('No API key is configured. Set VERONICA_API_KEY or run the setup wizard.');
+    return 1;
+  }
+  if (!config.baseUrl) {
+    console.error('No base URL is configured. Use --base-url or --provider <id>.');
+    return 1;
+  }
+  try {
+    saveStoredConfig({
+      provider: config.provider,
+      baseUrl: config.baseUrl,
+      model: config.model,
+      apiKey: config.apiKey,
+      apiStyle: config.apiStyle,
+      authStyle: config.authStyle,
+      ...(config.allowedHosts.length > 0 ? {allowedHosts: config.allowedHosts} : {}),
+    });
+    console.log(`Settings saved to ${configPath()}`);
+    console.log(`Provider: ${config.provider} · model: ${config.model || '(not set)'}`);
+    console.log('Run "vero" to start the terminal UI.');
+    return 0;
+  } catch (error) {
+    console.error(`Could not save the settings: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
 }
@@ -265,8 +357,10 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(helpText());
       return 0;
     }
+    if (options.listProviders) return runListProviders();
     if (options.check) return await runCheck(options);
     if (options.listModels) return await runListModels(options);
+    if (options.configure) return runConfigure(options);
     return await runInteractive(options);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

@@ -133,3 +133,44 @@ test('adapter lookup falls back to the openai-compatible format', () => {
   assert.equal(adapterFor('anthropic').id, 'anthropic');
   assert.equal(adapterFor('gemini').id, 'gemini');
 });
+
+test('a stage that runs out of turns keeps what the model said', async () => {
+  const summaries: string[] = [];
+  const orchestrator = new Orchestrator({
+    client: {
+      chat: async () =>
+        JSON.stringify({thought: 'I still need the file list.', actions: [{type: 'list_dir', path: '.'}]}),
+    } as never,
+    workspace: '/tmp/vero-nonexistent-workspace',
+    gate: {request: async () => false},
+    emit: (event) => {
+      if (event.type === 'phase' && event.status === 'completed' && event.agent === 'planner') {
+        summaries.push(event.detail ?? '');
+      }
+    },
+    plannerTurns: 2,
+    maxAgentTurns: 1,
+  });
+  await orchestrator.run('look around');
+  assert.equal(summaries.length, 1);
+  assert.ok(summaries[0]?.includes('I still need the file list.'));
+  assert.ok(!summaries[0]?.includes('no result'));
+});
+
+test('the planner may inspect the workspace before it plans', async () => {
+  let calls = 0;
+  const orchestrator = new Orchestrator({
+    client: {
+      chat: async () => {
+        calls += 1;
+        return JSON.stringify({thought: 'looking', actions: [{type: 'list_dir', path: '.'}]});
+      },
+    } as never,
+    workspace: '/tmp/vero-nonexistent-workspace',
+    gate: {request: async () => false},
+    emit: () => undefined,
+    plannerTurns: 3,
+  });
+  await orchestrator.runStage('planner', 'look around');
+  assert.equal(calls, 3);
+});

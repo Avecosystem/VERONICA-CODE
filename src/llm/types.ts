@@ -55,15 +55,21 @@ export class LlmError extends Error {
   readonly status?: number;
   readonly retryable: boolean;
   readonly providerId: string;
+  /** Machine readable reason, e.g. `no-catalogue` when /models is not exposed. */
+  readonly code?: string;
   /** How long the server asked us to wait before retrying (`Retry-After`). */
   retryAfterMs?: number;
 
-  constructor(message: string, options: {status?: number; retryable?: boolean; providerId?: string} = {}) {
+  constructor(
+    message: string,
+    options: {status?: number; retryable?: boolean; providerId?: string; code?: string} = {},
+  ) {
     super(message);
     this.name = 'LlmError';
     this.status = options.status;
     this.retryable = options.retryable ?? false;
     this.providerId = options.providerId ?? 'unknown';
+    this.code = options.code;
   }
 }
 

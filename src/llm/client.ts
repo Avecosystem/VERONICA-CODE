@@ -6,20 +6,25 @@
  * - time out slow providers instead of hanging forever;
  * - retry transient failures (network errors, 408/429/5xx) with exponential
  *   backoff and jitter, honouring `Retry-After`;
- * - turn every failure into a readable message instead of a crash.
+ * - turn every failure into a readable message instead of a crash;
+ * - work with *any* endpoint the user points at: the wire format and the
+ *   credential header are configurable, and a missing `/v1` segment or a
+ *   missing model catalogue does not stop the tool.
  */
-import {adapterFor} from './providers.js';
+import {adapterForStyle, normaliseBaseUrl} from './providers.js';
 import type {
   ChatMessage,
   HttpRequest,
   LlmError,
   LlmRequestOptions,
   ModelEntry,
+  ProviderAdapter,
   RetryInfo,
   UserAbortError,
 } from './types.js';
 import {LlmError as LlmErrorClass, UserAbortError as UserAbortErrorClass} from './types.js';
 import {validateEndpoint} from '../safety/endpoint.js';
+import type {ApiStyle, AuthStyle} from '../config.js';
 import {logger} from '../util/logger.js';
 
 export interface LlmClientOptions {
@@ -27,6 +32,10 @@ export interface LlmClientOptions {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Wire format: `openai`, `anthropic` or `gemini`. */
+  style?: ApiStyle;
+  /** How the credential is attached to a request. */
+  auth?: AuthStyle;
   timeoutMs?: number;
   retries?: number;
   baseDelayMs?: number;
@@ -88,6 +97,8 @@ export class LlmClient {
   readonly providerId: string;
   readonly baseUrl: string;
   readonly model: string;
+  readonly style: ApiStyle;
+  readonly auth: AuthStyle;
   private readonly apiKey: string;
   private readonly timeoutMs: number;
   private readonly retries: number;
@@ -100,6 +111,8 @@ export class LlmClient {
     this.baseUrl = options.baseUrl;
     this.apiKey = options.apiKey;
     this.model = options.model;
+    this.style = options.style ?? 'openai';
+    this.auth = options.auth ?? 'bearer';
     this.timeoutMs = options.timeoutMs ?? 120_000;
     this.retries = options.retries ?? 3;
     this.baseDelayMs = options.baseDelayMs ?? 1200;
@@ -107,8 +120,8 @@ export class LlmClient {
     this.allowedHosts = options.allowedHosts ?? [];
   }
 
-  get adapter() {
-    return adapterFor(this.providerId);
+  get adapter(): ProviderAdapter {
+    return adapterForStyle(this.style, this.auth);
   }
 
   withModel(model: string): LlmClient {
@@ -117,6 +130,8 @@ export class LlmClient {
       baseUrl: this.baseUrl,
       apiKey: this.apiKey,
       model,
+      style: this.style,
+      auth: this.auth,
       timeoutMs: this.timeoutMs,
       retries: this.retries,
       baseDelayMs: this.baseDelayMs,
@@ -125,45 +140,106 @@ export class LlmClient {
     });
   }
 
+  /**
+   * Candidate base URLs for the endpoint.
+   *
+   * A lot of providers publish `https://host/v1` while others publish
+   * `https://host`. If the first form answers with 404 the second is tried, so
+   * a pasted URL works either way.
+   */
+  baseUrlCandidates(): string[] {
+    const base = normaliseBaseUrl(this.baseUrl);
+    if (!base) return [base];
+    const candidates = [base];
+    if (!/\/v\d+(beta\d*)?$/i.test(base)) candidates.push(`${base}/v1`);
+    return candidates;
+  }
+
   async chat(messages: ChatMessage[], options: LlmRequestOptions = {}): Promise<string> {
-    const request = this.adapter.buildChatRequest(
-      this.baseUrl,
-      this.apiKey,
-      options.model ?? this.model,
-      messages,
-      {temperature: options.temperature, maxTokens: options.maxTokens},
-    );
-    const body = await this.send(request, options);
-    try {
-      return this.adapter.parseChatResponse(body);
-    } catch (error) {
-      throw new LlmErrorClass(error instanceof Error ? error.message : String(error), {providerId: this.providerId});
+    const candidates = this.baseUrlCandidates();
+    let lastError: LlmError | undefined;
+
+    for (const base of candidates) {
+      const request = this.adapter.buildChatRequest(
+        base,
+        this.apiKey,
+        options.model ?? this.model,
+        messages,
+        {temperature: options.temperature, maxTokens: options.maxTokens},
+      );
+      let body: unknown;
+      try {
+        body = await this.send(request, options);
+      } catch (error) {
+        if (error instanceof LlmErrorClass && error.status === 404 && base !== candidates.at(-1)) {
+          lastError = error;
+          logger.debug('endpoint shape did not match, trying the next candidate', {base});
+          continue;
+        }
+        throw error;
+      }
+      try {
+        return this.adapter.parseChatResponse(body);
+      } catch (error) {
+        throw new LlmErrorClass(error instanceof Error ? error.message : String(error), {providerId: this.providerId});
+      }
     }
+
+    throw (
+      lastError ??
+      new LlmErrorClass('The provider could not be reached with the configured endpoint.', {providerId: this.providerId})
+    );
   }
 
   async listModels(options: {signal?: AbortSignal; onRetry?: (info: RetryInfo) => void} = {}): Promise<ModelEntry[]> {
-    const request = this.adapter.buildModelsRequest(this.baseUrl, this.apiKey);
-    if (!request) {
-      throw new LlmErrorClass('This provider does not expose a model catalogue endpoint.', {
-        providerId: this.providerId,
-      });
+    const candidates = this.baseUrlCandidates();
+    let lastError: LlmError | undefined;
+
+    for (const base of candidates) {
+      const request = this.adapter.buildModelsRequest(base, this.apiKey);
+      if (!request) {
+        throw new LlmErrorClass('This provider does not expose a model catalogue endpoint.', {
+          providerId: this.providerId,
+          code: 'no-catalogue',
+        });
+      }
+      let body: unknown;
+      try {
+        body = await this.send(request, options);
+      } catch (error) {
+        if (error instanceof LlmErrorClass && error.status === 404 && base !== candidates.at(-1)) {
+          lastError = error;
+          continue;
+        }
+        if (error instanceof LlmErrorClass && error.status === 404) {
+          throw new LlmErrorClass(
+            'This endpoint does not publish a model catalogue. Set the model id directly with /model <id>.',
+            {providerId: this.providerId, status: 404, code: 'no-catalogue'},
+          );
+        }
+        throw error;
+      }
+      const models = this.adapter.parseModelsResponse(body);
+      const seen = new Set<string>();
+      const unique: ModelEntry[] = [];
+      for (const model of models) {
+        if (!model.id || seen.has(model.id)) continue;
+        seen.add(model.id);
+        unique.push(model);
+      }
+      unique.sort((a, b) => a.id.localeCompare(b.id));
+      return unique;
     }
-    const body = await this.send(request, options);
-    const models = this.adapter.parseModelsResponse(body);
-    const seen = new Set<string>();
-    const unique: ModelEntry[] = [];
-    for (const model of models) {
-      if (!model.id || seen.has(model.id)) continue;
-      seen.add(model.id);
-      unique.push(model);
-    }
-    unique.sort((a, b) => a.id.localeCompare(b.id));
-    return unique;
+
+    throw (
+      lastError ??
+      new LlmErrorClass('The model catalogue could not be read.', {providerId: this.providerId, code: 'no-catalogue'})
+    );
   }
 
   /** Perform the request with retries. Returns the parsed JSON body. */
   private async send(request: HttpRequest, options: {signal?: AbortSignal; onRetry?: (info: RetryInfo) => void}): Promise<unknown> {
-    const endpoint = validateEndpoint(this.baseUrl, this.allowedHosts);
+    const endpoint = validateEndpoint(request.url, this.allowedHosts);
     if (!endpoint.ok) {
       throw new LlmErrorClass(endpoint.reason ?? 'The endpoint is not trusted.', {providerId: this.providerId});
     }

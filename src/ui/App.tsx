@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Box, Text, useInput, useStdout, type Key} from 'ink';
+import {Box, useInput, useStdout, type Key} from 'ink';
 import spinners from 'cli-spinners';
 import {Orchestrator} from '../agents/orchestrator.js';
 import {
@@ -10,16 +10,23 @@ import {
   type OrchestratorEvent,
 } from '../agents/types.js';
 import {LlmClient} from '../llm/client.js';
-import type {ModelEntry} from '../llm/types.js';
-import {PROVIDER_DEFAULTS, configPath, isProviderId, saveStoredConfig, type ProviderId, type ResolvedConfig} from '../config.js';
-import {logger} from '../util/logger.js';
-import {AgentStream, type AgentRow} from './components/AgentStream.js';
-import {ApprovalModal} from './components/ApprovalModal.js';
-import {Header} from './components/Header.js';
+import type {ChatMessage, ModelEntry} from '../llm/types.js';
+import {saveStoredConfig, type ResolvedConfig} from '../config.js';
+import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
+import {readTextFile} from '../tools/fsTools.js';
+import {readVersion} from '../version.js';
+import {ApprovalModal, approvalModalRows} from './components/ApprovalModal.js';
+import {CommandPalette} from './components/CommandPalette.js';
+import {Footer} from './components/Footer.js';
 import {OutputPane} from './components/OutputPane.js';
-import {PromptBar} from './components/PromptBar.js';
+import {PipelineBar} from './components/PipelineBar.js';
+import {PromptCard} from './components/PromptCard.js';
 import {SetupWizard} from './components/SetupWizard.js';
-import {theme} from './theme.js';
+import {Sidebar} from './components/Sidebar.js';
+import {TopBar} from './components/TopBar.js';
+import {SKILLS, filterSkills, findSkill, type SkillContext} from './skills.js';
+import {MODES, type UiMode} from './theme.js';
+import type {AgentRow, EntryKind, TranscriptEntry} from './types.js';
 
 export interface AppProps {
   config: ResolvedConfig;
@@ -28,47 +35,53 @@ export interface AppProps {
   onExit: () => void;
 }
 
-interface ActivityEntry {
-  id: number;
-  agent: AgentName | 'system';
-  text: string;
-}
-
 const SPINNER_FRAMES = spinners.dots.frames;
-const MAX_OUTPUT_LINES = 500;
-const MAX_ACTIVITY_ENTRIES = 120;
+const MAX_TRANSCRIPT_ENTRIES = 400;
+const VERSION = readVersion();
 
-const HELP_TEXT = [
-  '/help                 show this help',
-  '/status               show provider, model, endpoint and workspace',
-  '/models               fetch the model list from the provider',
-  '/use <n|id>           switch to a model (number from /models, or the id)',
-  '/model <id>           set the model directly',
-  '/provider <id> [url]  switch provider (openrouter, openai, anthropic, gemini, custom)',
-  '/save                 save provider, endpoint and model locally',
-  '/clear                clear the output pane',
-  '/quit                 leave Veronica Code',
-].join('\n');
+/**
+ * The fixed chrome of the layout, measured in terminal rows.
+ *
+ * The transcript gets whatever is left over. Measuring it instead of letting
+ * the transcript push the prompt card and the approval dialog off the bottom
+ * of the screen keeps the safety gate visible, which matters more than a
+ * longer scrollback.
+ */
+const TOP_ROWS = 2;
+const PIPELINE_ROWS = 1;
+const PROMPT_ROWS = 4;
+const FOOTER_ROWS = 1;
+const PALETTE_CHROME_ROWS = 4;
+const MIN_TRANSCRIPT_ROWS = 3;
 
 function initialRows(): AgentRow[] {
   return AGENT_NAMES.map((name) => ({name, status: 'idle', detail: '', elapsedMs: 0}));
 }
 
+function nextMode(mode: UiMode): UiMode {
+  const index = MODES.findIndex((entry) => entry.id === mode);
+  const next = MODES[(index + 1) % MODES.length];
+  return next?.id ?? 'build';
+}
+
 export function App({config, workspace, needsSetup, onExit}: AppProps): React.ReactElement {
   const {stdout} = useStdout();
   const terminalRows = stdout?.rows ?? 24;
+  const terminalColumns = stdout?.columns ?? 100;
 
   const [mode, setMode] = useState<'setup' | 'main'>(needsSetup ? 'setup' : 'main');
+  const [uiMode, setUiMode] = useState<UiMode>('build');
   const [settings, setSettings] = useState({
     provider: config.provider,
     baseUrl: config.baseUrl,
     model: config.model,
     apiKey: config.apiKey,
+    apiStyle: config.apiStyle,
+    authStyle: config.authStyle,
+    allowedHosts: config.allowedHosts,
   });
-  const [keyDirty, setKeyDirty] = useState(false);
   const [rows, setRows] = useState<AgentRow[]>(initialRows);
-  const [output, setOutput] = useState<string[]>([]);
-  const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const [entries, setEntries] = useState<TranscriptEntry[]>([]);
   const [input, setInput] = useState('');
   const [cursor, setCursor] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -79,6 +92,9 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
   const [frame, setFrame] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
+  const [paletteIndex, setPaletteIndex] = useState(0);
+  const [keyPrompt, setKeyPrompt] = useState<{active: boolean; value: string}>({active: false, value: ''});
+  const [approvals, setApprovals] = useState(0);
 
   // Keyboard plumbing.
   //
@@ -97,6 +113,9 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
   const busyRef = useRef(busy);
   const historyRef = useRef(history);
   const historyIndexRef = useRef(historyIndex);
+  const paletteIndexRef = useRef(paletteIndex);
+  const keyPromptRef = useRef(keyPrompt);
+  const uiModeRef = useRef(uiMode);
   const submitRef = useRef<(override?: string) => void>(() => undefined);
   const onExitRef = useRef(onExit);
 
@@ -105,11 +124,15 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
   busyRef.current = busy;
   historyRef.current = history;
   historyIndexRef.current = historyIndex;
+  paletteIndexRef.current = paletteIndex;
+  keyPromptRef.current = keyPrompt;
+  uiModeRef.current = uiMode;
   onExitRef.current = onExit;
 
   const resolverRef = useRef<((approved: boolean) => void) | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const activityId = useRef(0);
+  const entryId = useRef(0);
+  const phaseStart = useRef<Record<string, number>>({});
 
   const client = useMemo(
     () =>
@@ -118,22 +141,18 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
         baseUrl: settings.baseUrl,
         apiKey: settings.apiKey,
         model: settings.model,
+        style: settings.apiStyle,
+        auth: settings.authStyle,
+        allowedHosts: settings.allowedHosts,
       }),
     [settings],
   );
 
-  const pushOutput = useCallback((line: string) => {
-    setOutput((current) => {
-      const next = [...current, ...line.split('\n')];
-      return next.length > MAX_OUTPUT_LINES ? next.slice(next.length - MAX_OUTPUT_LINES) : next;
-    });
-  }, []);
-
-  const pushActivity = useCallback((agent: AgentName | 'system', text: string) => {
-    setActivity((current) => {
-      const entry: ActivityEntry = {id: ++activityId.current, agent, text};
+  const pushEntry = useCallback((kind: EntryKind, text: string, label?: string) => {
+    setEntries((current) => {
+      const entry: TranscriptEntry = {id: ++entryId.current, kind, text, ...(label ? {label} : {})};
       const next = [...current, entry];
-      return next.length > MAX_ACTIVITY_ENTRIES ? next.slice(next.length - MAX_ACTIVITY_ENTRIES) : next;
+      return next.length > MAX_TRANSCRIPT_ENTRIES ? next.slice(next.length - MAX_TRANSCRIPT_ENTRIES) : next;
     });
   }, []);
 
@@ -162,6 +181,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
     resolverRef.current = null;
     pendingRef.current = null;
     setPending(null);
+    if (approved) setApprovals((value) => value + 1);
     resolver?.(approved);
   }, []);
 
@@ -170,78 +190,91 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
       switch (event.type) {
         case 'phase': {
           setPhase(event.agent);
+          if (event.status === 'started') {
+            phaseStart.current[event.agent] = Date.now();
+            setRows((current) =>
+              current.map((row) =>
+                row.name === event.agent ? {...row, status: 'active', detail: '', elapsedMs: 0} : row,
+              ),
+            );
+            pushEntry('system', `${event.agent} started`);
+            return;
+          }
+          const started = phaseStart.current[event.agent] ?? 0;
+          const elapsedMs = started ? Date.now() - started : rowElapsed(rows, event.agent);
+          const status =
+            event.status === 'completed' ? 'done' : event.status === 'failed' ? 'failed' : 'skipped';
           setRows((current) =>
             current.map((row) =>
-              row.name === event.agent
-                ? {
-                    ...row,
-                    status:
-                      event.status === 'started'
-                        ? 'active'
-                        : event.status === 'completed'
-                          ? 'done'
-                          : event.status === 'failed'
-                            ? 'failed'
-                            : 'skipped',
-                    detail: event.detail ?? '',
-                    elapsedMs: event.status === 'completed' || event.status === 'failed' ? row.elapsedMs : row.elapsedMs,
-                  }
-                : row,
+              row.name === event.agent ? {...row, status, detail: event.detail ?? '', elapsedMs} : row,
             ),
           );
-          if (event.status === 'started') {
-            pushActivity(event.agent, `${event.agent} started`);
-            pushOutput(`── ${event.agent.toUpperCase()} ───────────────────────────────`);
-          } else if (event.status === 'completed') {
-            pushOutput(`✓ ${event.agent} finished${event.detail ? `: ${event.detail.slice(0, 200)}` : ''}`);
+          if (event.status === 'completed') {
+            pushEntry('success', `${event.agent} finished${event.detail ? `: ${event.detail.slice(0, 200)}` : ''}`);
           } else if (event.status === 'failed') {
-            pushOutput(`✖ ${event.agent} failed: ${event.detail ?? 'unknown error'}`);
+            pushEntry('error', `${event.agent} failed: ${event.detail ?? 'unknown error'}`);
           }
           break;
         }
         case 'message':
-          pushActivity(event.agent, event.text);
-          pushOutput(event.text);
+          pushEntry('agent', event.text, event.agent);
           break;
         case 'log':
-          pushOutput(event.text);
+          pushEntry('tool', event.text);
           break;
         case 'approval':
-          pushOutput(`⏸ approval requested: ${event.request.title}`);
+          pushEntry('approval', `approval requested: ${event.request.title}`);
           break;
         case 'approval-resolved':
-          pushOutput(
-            event.approved
-              ? `✓ approved: ${event.request.title}`
-              : `✗ denied: ${event.request.title}`,
+          pushEntry(
+            event.approved ? 'success' : 'approval',
+            event.approved ? `approved: ${event.request.title}` : `denied: ${event.request.title}`,
           );
           break;
         case 'done':
-          pushOutput(`✓ ${event.summary}`);
+          pushEntry('success', event.summary);
           break;
         case 'error':
-          pushOutput(`ERROR: ${event.message}`);
+          pushEntry('error', event.message);
           break;
       }
     },
-    [pushActivity, pushOutput],
+    [pushEntry, rows],
   );
 
-  const runTask = useCallback(
+  const askModel = useCallback(
+    async (question: string, contextText?: string): Promise<string> => {
+      const messages: ChatMessage[] = [
+        {
+          role: 'system',
+          content:
+            'You are a concise coding assistant inside the Veronica Code terminal UI. Answer in plain text, without JSON and without tool calls.',
+        },
+      ];
+      if (contextText) {
+        messages.push({role: 'user', content: `File content:\n${contextText}\n\nQuestion: ${question}`});
+      } else {
+        messages.push({role: 'user', content: question});
+      }
+      return client.chat(messages, {maxTokens: 1600});
+    },
+    [client],
+  );
+
+  const runPipeline = useCallback(
     async (task: string) => {
-      if (!settings.apiKey) {
-        pushOutput('ERROR: no API key is configured. Run the setup again or set VERONICA_API_KEY.');
+      if (!settings.apiKey && settings.provider !== 'ollama' && settings.provider !== 'lmstudio') {
+        pushEntry('error', 'No API key is configured. Run /key to set one, or set VERONICA_API_KEY.');
         return;
       }
       if (!settings.baseUrl) {
-        pushOutput('ERROR: no base URL is configured. Use /provider custom <url> to set one.');
+        pushEntry('error', 'No base URL is configured. Use /provider custom <url> to set one.');
         return;
       }
       setBusy(true);
       setPhase('planner');
       setScrollOffset(0);
       setRows(initialRows());
-      setActivity([]);
       const controller = new AbortController();
       abortRef.current = controller;
       const orchestrator = new Orchestrator({
@@ -252,138 +285,177 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
         signal: controller.signal,
       });
       try {
-        await orchestrator.run(task);
+        if (uiModeRef.current === 'plan') {
+          await orchestrator.runStage('planner', task);
+        } else {
+          await orchestrator.run(task);
+        }
       } catch (error) {
-        pushOutput(`ERROR: ${error instanceof Error ? error.message : String(error)}`);
+        pushEntry('error', error instanceof Error ? error.message : String(error));
       } finally {
         setBusy(false);
         setPhase('');
         abortRef.current = null;
       }
     },
-    [client, gate, handleEvent, pushOutput, settings.apiKey, settings.baseUrl, workspace],
+    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.baseUrl, settings.provider, workspace],
   );
 
-  const handleSlash = useCallback(
-    async (command: string): Promise<void> => {
-      const [name = '', ...rest] = command.trim().split(/\s+/);
-      const argument = rest.join(' ').trim();
-
-      switch (name.toLowerCase()) {
-        case 'help':
-          pushOutput(HELP_TEXT);
-          return;
-        case 'status':
-          pushOutput(
-            [
-              `provider : ${settings.provider}`,
-              `model    : ${settings.model}`,
-              `endpoint : ${settings.baseUrl}`,
-              `api key  : ${settings.apiKey ? 'configured' : 'missing'}`,
-              `workspace: ${workspace}`,
-              `config   : ${configPath()}`,
-            ].join('\n'),
-          );
-          return;
-        case 'clear':
-          setOutput([]);
-          setActivity([]);
-          return;
-        case 'quit':
-        case 'exit':
-          onExit();
-          return;
-        case 'save': {
-          try {
-            saveStoredConfig({
-              provider: settings.provider,
-              baseUrl: settings.baseUrl,
-              model: settings.model,
-              ...(keyDirty ? {apiKey: settings.apiKey} : {}),
-            });
-            pushOutput(`✓ settings saved to ${configPath()}`);
-          } catch (error) {
-            pushOutput(`ERROR: could not save settings: ${error instanceof Error ? error.message : String(error)}`);
-          }
-          return;
-        }
-        case 'provider': {
-          if (!argument) {
-            pushOutput(`Usage: /provider <id> [base-url]. Known providers: ${Object.keys(PROVIDER_DEFAULTS).join(', ')}`);
-            return;
-          }
-          const [providerName, ...urlParts] = argument.split(/\s+/);
-          if (!providerName || !isProviderId(providerName.toLowerCase())) {
-            pushOutput(`ERROR: unknown provider "${providerName ?? ''}". Known providers: ${Object.keys(PROVIDER_DEFAULTS).join(', ')}`);
-            return;
-          }
-          const provider = providerName.toLowerCase() as ProviderId;
-          const url = urlParts.join(' ').trim();
-          setSettings((current) => ({
-            ...current,
-            provider,
-            baseUrl: url || PROVIDER_DEFAULTS[provider].baseUrl,
-            model: current.model || PROVIDER_DEFAULTS[provider].model,
-          }));
-          pushOutput(`✓ provider set to ${provider}${url ? ` (${url})` : ''}`);
-          return;
-        }
-        case 'model': {
-          if (!argument) {
-            pushOutput('Usage: /model <model-id>');
-            return;
-          }
-          setSettings((current) => ({...current, model: argument}));
-          pushOutput(`✓ model set to ${argument}`);
-          return;
-        }
-        case 'use': {
-          if (!argument) {
-            pushOutput('Usage: /use <number|model-id>');
-            return;
-          }
-          const index = Number.parseInt(argument, 10);
-          const selected =
-            Number.isFinite(index) && index >= 1 && index <= models.length
-              ? models[index - 1]
-              : models.find((model) => model.id === argument);
-          if (!selected) {
-            pushOutput(`ERROR: "${argument}" is not in the model list. Run /models first.`);
-            return;
-          }
-          setSettings((current) => ({...current, model: selected.id}));
-          pushOutput(`✓ model set to ${selected.id}`);
-          return;
-        }
-        case 'models': {
-          setBusy(true);
-          setPhase('models');
-          try {
-            const list = await client.listModels();
-            setModels(list);
-            if (list.length === 0) {
-              pushOutput('The provider returned an empty model list.');
-            } else {
-              pushOutput(
-                list
-                  .map((model, index) => `${String(index + 1).padStart(3, ' ')}. ${model.id}${model.contextLength ? `  (${model.contextLength} ctx)` : ''}`)
-                  .join('\n'),
-              );
-              pushOutput('Use /use <number> to switch model.');
-            }
-          } catch (error) {
-            pushOutput(`ERROR: ${error instanceof Error ? error.message : String(error)}`);
-          } finally {
-            setBusy(false);
-            setPhase('');
-          }
-          return;
-        }
-        default:
-          pushOutput(`ERROR: unknown command "/${name}". Try /help.`);
+  const runStage = useCallback(
+    async (agent: AgentName, task: string) => {
+      if (!settings.apiKey && settings.provider !== 'ollama' && settings.provider !== 'lmstudio') {
+        pushEntry('error', 'No API key is configured. Run /key to set one.');
+        return;
+      }
+      setBusy(true);
+      setPhase(agent);
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const orchestrator = new Orchestrator({
+        client,
+        workspace,
+        gate,
+        emit: handleEvent,
+        signal: controller.signal,
+      });
+      try {
+        await orchestrator.runStage(agent, task);
+      } catch (error) {
+        pushEntry('error', error instanceof Error ? error.message : String(error));
+      } finally {
+        setBusy(false);
+        setPhase('');
+        abortRef.current = null;
       }
     },
-    [client, models, onExit, pushOutput, settings, workspace],
+    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.provider, workspace],
+  );
+
+  const listModels = useCallback(async (): Promise<ModelEntry[]> => {
+    const list = await client.listModels();
+    setModels(list);
+    return list;
+  }, [client]);
+
+  const saveConfig = useCallback(
+    (includeKey: boolean, allowedHosts?: string[]) => {
+      const hosts = allowedHosts ?? settings.allowedHosts;
+      try {
+        saveStoredConfig({
+          provider: settings.provider,
+          baseUrl: settings.baseUrl,
+          model: settings.model,
+          ...(includeKey && settings.apiKey ? {apiKey: settings.apiKey} : {}),
+          apiStyle: settings.apiStyle,
+          authStyle: settings.authStyle,
+          ...(hosts.length > 0 ? {allowedHosts: hosts} : {}),
+        });
+      } catch (error) {
+        pushEntry('error', `could not save the settings: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    },
+    [pushEntry, settings],
+  );
+
+  const readWorkspaceFile = useCallback(
+    (relative: string): {ok: boolean; text?: string; reason?: string} => {
+      const resolution = resolveWorkspacePath(workspace, relative);
+      if (!resolution.ok || !resolution.absolute) {
+        return {ok: false, reason: resolution.reason ?? 'the path could not be resolved'};
+      }
+      const result = readTextFile(resolution.absolute, 200_000);
+      if (!result.ok || result.content === undefined) {
+        return {ok: false, reason: result.reason ?? 'the file could not be read'};
+      }
+      return {ok: true, text: result.content};
+    },
+    [workspace],
+  );
+
+  const listWorkspaceDir = useCallback(
+    (relative: string) => {
+      const result = listWorkspace(workspace, relative);
+      return {
+        ok: result.ok,
+        entries: result.entries,
+        reason: result.reason,
+      };
+    },
+    [workspace],
+  );
+
+  const skillContext = useMemo<SkillContext>(
+    () => ({
+      workspace,
+      settings,
+      models,
+      history,
+      mode: uiMode,
+      client,
+      gate,
+      version: VERSION,
+      transcriptChars: () => entries.reduce((total, entry) => total + entry.text.length, 0),
+      emit: pushEntry,
+      setSettings: (patch) => setSettings((current) => ({...current, ...patch})),
+      setMode: setUiMode,
+      openPalette: () => {
+        setInput('/');
+        setCursor(1);
+        setPaletteIndex(0);
+      },
+      requestKey: () => {
+        setKeyPrompt({active: true, value: ''});
+      },
+      clear: () => setEntries([]),
+      exit: () => onExitRef.current(),
+      listModels,
+      runPipeline,
+      runStage,
+      ask: askModel,
+      saveConfig,
+      readWorkspaceFile,
+      listWorkspaceDir,
+    }),
+    [
+      askModel,
+      client,
+      entries,
+      gate,
+      history,
+      listModels,
+      listWorkspaceDir,
+      models,
+      pushEntry,
+      readWorkspaceFile,
+      runPipeline,
+      runStage,
+      saveConfig,
+      settings,
+      uiMode,
+      workspace,
+    ],
+  );
+
+  const runSkill = useCallback(
+    async (text: string): Promise<void> => {
+      const [name = '', ...rest] = text.slice(1).trim().split(/\s+/);
+      const argument = rest.join(' ').trim();
+      let skill = findSkill(name);
+      if (!skill) {
+        const matches = SKILLS.filter((entry) => entry.name.startsWith(name.toLowerCase()));
+        if (matches.length === 1) skill = matches[0];
+      }
+      if (!skill) {
+        pushEntry('error', `unknown command "/${name}". Try /help for the list of skills.`);
+        return;
+      }
+      try {
+        await skill.run(skillContext, argument);
+      } catch (error) {
+        pushEntry('error', error instanceof Error ? error.message : String(error));
+      }
+    },
+    [pushEntry, skillContext],
   );
 
   const submit = useCallback(
@@ -394,13 +466,28 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
       setHistoryIndex(-1);
       setInput('');
       setCursor(0);
+      setPaletteIndex(0);
+      setScrollOffset(0);
       if (text.startsWith('/')) {
-        void handleSlash(text.slice(1));
+        void runSkill(text);
         return;
       }
-      void runTask(text);
+      pushEntry('user', text, 'you');
+      if (uiModeRef.current === 'ask') {
+        setBusy(true);
+        void askModel(text)
+          .then((answer) => {
+            for (const line of answer.split(/\r?\n/)) pushEntry('agent', line, 'answer');
+          })
+          .catch((error: unknown) => {
+            pushEntry('error', error instanceof Error ? error.message : String(error));
+          })
+          .finally(() => setBusy(false));
+        return;
+      }
+      void runPipeline(text);
     },
-    [handleSlash, input, runTask],
+    [askModel, input, pushEntry, runPipeline, runSkill],
   );
 
   submitRef.current = submit;
@@ -413,7 +500,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
         if (key.ctrl && typed === 'c') {
           decide(false);
           abortRef.current?.abort();
-          pushOutput('Cancelling the current run…');
+          pushEntry('system', 'Cancelling the current run…');
           return;
         }
         if (key.escape || typed === 'n' || typed === 'N') {
@@ -426,13 +513,68 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
         return;
       }
 
+      // The masked API key prompt owns the keyboard while it is open.
+      if (keyPromptRef.current.active) {
+        if (key.ctrl && typed === 'c') {
+          setKeyPrompt({active: false, value: ''});
+          return;
+        }
+        if (key.escape) {
+          setKeyPrompt({active: false, value: ''});
+          pushEntry('system', 'API key entry cancelled.');
+          return;
+        }
+        if (key.return) {
+          const value = keyPromptRef.current.value.trim();
+          setKeyPrompt({active: false, value: ''});
+          if (!value) {
+            pushEntry('error', 'No key entered.');
+            return;
+          }
+          setSettings((current) => ({...current, apiKey: value}));
+          saveStoredConfig({
+            provider: settings.provider,
+            baseUrl: settings.baseUrl,
+            model: settings.model,
+            apiKey: value,
+            apiStyle: settings.apiStyle,
+            authStyle: settings.authStyle,
+            ...(settings.allowedHosts.length > 0 ? {allowedHosts: settings.allowedHosts} : {}),
+          });
+          pushEntry('success', '✓ API key stored locally (never printed).');
+          return;
+        }
+        if (key.backspace || key.delete) {
+          setKeyPrompt((current) => ({...current, value: current.value.slice(0, -1)}));
+          return;
+        }
+        if (typed && !key.ctrl && !key.meta) {
+          const cleaned = typed.replace(/[\x00-\x1f\x7f]/g, '');
+          if (cleaned) setKeyPrompt((current) => ({...current, value: current.value + cleaned}));
+        }
+        return;
+      }
+
       if (key.ctrl && typed === 'c') {
         if (busyRef.current) {
           abortRef.current?.abort();
-          pushOutput('Cancelling the current run…');
+          pushEntry('system', 'Cancelling the current run…');
         } else {
           onExitRef.current();
         }
+        return;
+      }
+      if (key.ctrl && typed === 'p') {
+        setInput('/');
+        setCursor(1);
+        setPaletteIndex(0);
+        return;
+      }
+      if (key.shift && key.tab) {
+        const next = nextMode(uiModeRef.current);
+        setUiMode(next);
+        const label = MODES.find((entry) => entry.id === next);
+        pushEntry('system', `mode: ${label?.label ?? next} — ${label?.hint ?? ''}`);
         return;
       }
       if (key.pageUp) {
@@ -447,32 +589,52 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
         submitRef.current();
         return;
       }
-      if (key.upArrow) {
+
+      const paletteOpen = inputRef.current.startsWith('/');
+
+      if (key.upArrow || key.downArrow) {
+        if (paletteOpen) {
+          const count = filterSkills(inputRef.current.slice(1)).length;
+          if (count === 0) return;
+          const delta = key.upArrow ? -1 : 1;
+          const next = (paletteIndexRef.current + delta + count) % count;
+          setPaletteIndex(next);
+          return;
+        }
         const entries = historyRef.current;
-        if (entries.length === 0) return;
-        const index = historyIndexRef.current;
-        const next = index < 0 ? entries.length - 1 : Math.max(0, index - 1);
-        setHistoryIndex(next);
-        const value = entries[next] ?? '';
-        setInput(value);
-        setCursor(value.length);
-        return;
-      }
-      if (key.downArrow) {
-        const entries = historyRef.current;
+        if (key.upArrow) {
+          if (entries.length === 0) return;
+          const index = historyIndexRef.current;
+          const nextIndex = index < 0 ? entries.length - 1 : Math.max(0, index - 1);
+          setHistoryIndex(nextIndex);
+          const value = entries[nextIndex] ?? '';
+          setInput(value);
+          setCursor(value.length);
+          return;
+        }
         const index = historyIndexRef.current;
         if (index < 0) return;
-        const next = index + 1;
-        if (next >= entries.length) {
+        const nextIndex = index + 1;
+        if (nextIndex >= entries.length) {
           setHistoryIndex(-1);
           setInput('');
           setCursor(0);
           return;
         }
-        setHistoryIndex(next);
-        const value = entries[next] ?? '';
+        setHistoryIndex(nextIndex);
+        const value = entries[nextIndex] ?? '';
         setInput(value);
         setCursor(value.length);
+        return;
+      }
+      if (key.tab && paletteOpen) {
+        const matches = filterSkills(inputRef.current.slice(1));
+        const selected = matches[paletteIndexRef.current] ?? matches[0];
+        if (!selected) return;
+        const nextText = `/${selected.name} `;
+        setInput(nextText);
+        setCursor(nextText.length);
+        setPaletteIndex(0);
         return;
       }
       if (key.backspace || key.delete) {
@@ -480,6 +642,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
           const position = Math.min(cursorRef.current, current.length);
           const next = current.slice(0, Math.max(0, position - 1)) + current.slice(position);
           setCursor(Math.max(0, position - 1));
+          setPaletteIndex(0);
           return next;
         });
         return;
@@ -495,6 +658,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
       if (key.ctrl && typed === 'u') {
         setInput('');
         setCursor(0);
+        setPaletteIndex(0);
         return;
       }
       if (key.ctrl && typed === 'a') {
@@ -515,13 +679,14 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
         if (cleaned) {
           setInput(nextText);
           setCursor(position + cleaned.length);
+          setPaletteIndex(0);
         }
         if (typed.includes('\r') || typed.includes('\n')) {
           setTimeout(() => submitRef.current(nextText), 0);
         }
       }
     },
-    [decide, pushOutput],
+    [decide, pushEntry],
   );
 
   useInput(handleKey, {isActive: mode === 'main'});
@@ -537,18 +702,21 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
             baseUrl: result.baseUrl,
             model: result.model,
             apiKey: result.apiKey,
+            apiStyle: result.apiStyle,
+            authStyle: result.authStyle,
+            allowedHosts: settings.allowedHosts,
           });
-          setKeyDirty(true);
           try {
             saveStoredConfig({
               provider: result.provider,
               baseUrl: result.baseUrl,
               model: result.model,
               apiKey: result.apiKey,
+              apiStyle: result.apiStyle,
+              authStyle: result.authStyle,
             });
-            pushOutput(`✓ configuration saved to ${configPath()}`);
           } catch (error) {
-            pushOutput(`ERROR: could not save configuration: ${error instanceof Error ? error.message : String(error)}`);
+            pushEntry('error', `could not save the configuration: ${error instanceof Error ? error.message : String(error)}`);
           }
           setMode('main');
         }}
@@ -556,26 +724,114 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
     );
   }
 
-  const outputHeight = Math.max(4, terminalRows - 19);
+  const paletteItems = filterSkills(input.slice(1)).map((skill) => ({
+    name: skill.name,
+    description: skill.description,
+    category: skill.category,
+  }));
+  const paletteOpen = input.startsWith('/') && !pending && !keyPrompt.active;
+  const showSidebar = terminalColumns >= 100;
+
+  // Work out how many rows every part of the screen gets before anything is
+  // rendered, so the total always fits the terminal.
+  const fixedRows = TOP_ROWS + PIPELINE_ROWS + PROMPT_ROWS + FOOTER_ROWS;
+  const modalRows = pending ? approvalModalRows(pending) : 0;
+  const paletteBudget = Math.max(0, terminalRows - fixedRows - modalRows - MIN_TRANSCRIPT_ROWS);
+  const paletteVisible = paletteOpen
+    ? Math.min(12, Math.max(3, paletteBudget - PALETTE_CHROME_ROWS))
+    : 0;
+  const paletteRows = paletteOpen
+    ? (paletteItems.length === 0 ? PALETTE_CHROME_ROWS + 1 : paletteVisible + PALETTE_CHROME_ROWS)
+    : 0;
+  const outputHeight = Math.max(
+    MIN_TRANSCRIPT_ROWS,
+    terminalRows - fixedRows - modalRows - paletteRows,
+  );
+  const transcriptWidth = Math.max(40, terminalColumns - (showSidebar ? 30 : 0));
+  const modeLabel = MODES.find((entry) => entry.id === uiMode);
+  const lastTask = [...entries].reverse().find((entry) => entry.kind === 'user')?.text ?? '';
 
   return (
-    <Box flexDirection="column">
-      <Header
-        provider={settings.provider}
-        model={settings.model}
-        baseUrl={settings.baseUrl}
-        busy={busy}
-        phase={phase}
-      />
-      <PromptBar
-        value={input}
-        cursor={cursor}
-        busy={busy}
-        hint={busy ? 'Ctrl+C cancels the run · PageUp/PageDown scroll the output' : 'Enter sends · /help lists commands · ↑/↓ recalls history'}
-      />
-      <AgentStream rows={rows} frame={frame} latest={activity.at(-1)?.text ?? ''} />
-      <OutputPane lines={output} offset={scrollOffset} height={outputHeight} />
-      {pending ? <ApprovalModal request={pending} /> : null}
+    <Box flexDirection="column" height={terminalRows} overflow="hidden">
+      <Box flexShrink={0}>
+        <TopBar
+          version={VERSION}
+          mode={modeLabel?.label ?? uiMode}
+          status={busy ? 'working' : 'idle'}
+          phase={phase}
+          workspace={workspace}
+        />
+      </Box>
+      <Box flexShrink={0}>
+        <PipelineBar rows={rows} frame={frame} />
+      </Box>
+      <Box flexDirection="row" flexGrow={1} height={outputHeight} overflow="hidden">
+        <Box flexDirection="column" flexGrow={1} overflow="hidden">
+          <OutputPane
+            entries={entries}
+            offset={scrollOffset}
+            height={outputHeight}
+            width={transcriptWidth}
+          />
+        </Box>
+        {showSidebar ? (
+          <Sidebar
+            rows={rows}
+            task={lastTask}
+            mode={modeLabel?.label ?? uiMode}
+            provider={settings.provider}
+            model={settings.model}
+            endpoint={settings.baseUrl}
+            transcriptChars={entries.reduce((total, entry) => total + entry.text.length, 0)}
+            approvals={approvals}
+          />
+        ) : null}
+      </Box>
+      {paletteOpen ? (
+        <Box flexShrink={0}>
+          <CommandPalette
+            items={paletteItems}
+            selected={Math.min(paletteIndex, Math.max(0, paletteItems.length - 1))}
+            query={input.slice(1)}
+            width={terminalColumns}
+            maxVisible={paletteVisible}
+          />
+        </Box>
+      ) : null}
+      <Box flexShrink={0}>
+        {pending ? (
+          <ApprovalModal request={pending} />
+        ) : (
+          <PromptCard
+            value={input}
+            cursor={cursor}
+            busy={busy}
+            mode={uiMode}
+            provider={settings.provider}
+            model={settings.model}
+            apiStyle={settings.apiStyle}
+            placeholder="Describe a task, or type / for the command palette"
+            {...(keyPrompt.active
+              ? {secret: {label: 'API key: ', value: keyPrompt.value}}
+              : {})}
+          />
+        )}
+      </Box>
+      <Box flexShrink={0}>
+        <Footer
+          hints={
+            busy
+              ? 'Ctrl+C cancels · PageUp/PageDown scroll'
+              : 'Enter sends · ↑↓ history · shift+tab mode · ctrl+p commands'
+          }
+          right={`veronica-code v${VERSION}`}
+        />
+      </Box>
     </Box>
   );
+}
+
+function rowElapsed(rows: AgentRow[], name: string): number {
+  const row = rows.find((entry) => entry.name === name);
+  return row?.elapsedMs ?? 0;
 }

@@ -22,6 +22,13 @@ export const BUILTIN_TRUSTED_HOSTS = [
   'api.mistral.ai',
   'api.cohere.ai',
   'api.x.ai',
+  'api.cerebras.ai',
+  'api.siliconflow.cn',
+  'router.huggingface.co',
+  'models.github.ai',
+  'api.perplexity.ai',
+  'integrate.api.nvidia.com',
+  'api-inference.huggingface.co',
 ];
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0']);

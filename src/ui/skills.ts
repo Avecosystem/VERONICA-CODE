@@ -1,0 +1,638 @@
+/**
+ * Skills — the slash commands of the terminal UI.
+ *
+ * Every skill is a small, self-contained action with a name, a one-line
+ * description and a handler. The registry drives three things at once:
+ * - the `/` command palette (names + descriptions),
+ * - the `/help` output,
+ * - the dispatcher in the application shell.
+ *
+ * A skill never touches the filesystem or runs a command without going through
+ * the same safety layer the agents use.
+ */
+import path from 'node:path';
+import {
+  API_STYLES,
+  AUTH_STYLES,
+  PROVIDER_DEFAULTS,
+  PROVIDERS,
+  configPath,
+  detectApiStyle,
+  isApiStyle,
+  isAuthStyle,
+  isProviderId,
+  type ApiStyle,
+  type AuthStyle,
+  type ProviderId,
+} from '../config.js';
+import type {ApprovalGate, ApprovalRequest, AgentName} from '../agents/types.js';
+import type {LlmClient} from '../llm/client.js';
+import type {ModelEntry} from '../llm/types.js';
+import {checkCommand} from '../safety/commands.js';
+import {validateEndpoint} from '../safety/endpoint.js';
+import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
+import {runCommand} from '../tools/exec.js';
+import {readTextFile} from '../tools/fsTools.js';
+import type {EntryKind} from './types.js';
+import type {UiMode} from './theme.js';
+
+export interface SkillSettings {
+  provider: ProviderId;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  apiStyle: ApiStyle;
+  authStyle: AuthStyle;
+  allowedHosts: string[];
+}
+
+export interface SkillFileEntry {
+  name: string;
+  type: 'file' | 'directory';
+  size?: number;
+}
+
+export interface SkillContext {
+  workspace: string;
+  settings: SkillSettings;
+  models: ModelEntry[];
+  history: string[];
+  mode: UiMode;
+  client: LlmClient;
+  gate: ApprovalGate;
+  version: string;
+  transcriptChars(): number;
+  emit(kind: EntryKind, text: string, label?: string): void;
+  setSettings(patch: Partial<SkillSettings>): void;
+  setMode(mode: UiMode): void;
+  openPalette(): void;
+  requestKey(): void;
+  clear(): void;
+  exit(): void;
+  listModels(): Promise<ModelEntry[]>;
+  runPipeline(task: string): Promise<void>;
+  runStage(agent: AgentName, task: string): Promise<void>;
+  ask(question: string, contextText?: string): Promise<string>;
+  saveConfig(includeKey: boolean, allowedHosts?: string[]): void;
+  readWorkspaceFile(relative: string): {ok: boolean; text?: string; reason?: string};
+  listWorkspaceDir(relative: string): {ok: boolean; entries?: SkillFileEntry[]; reason?: string};
+}
+
+export type SkillCategory = 'session' | 'provider' | 'workspace' | 'agent';
+
+export interface Skill {
+  name: string;
+  description: string;
+  usage?: string;
+  category: SkillCategory;
+  run(context: SkillContext, argument: string): Promise<void> | void;
+}
+
+const MAX_EXPLAIN_CHARS = 12_000;
+
+function line(context: SkillContext, text: string): void {
+  context.emit('system', text);
+}
+
+async function executeCommand(
+  context: SkillContext,
+  command: string,
+  options: {approve?: boolean} = {},
+): Promise<string> {
+  const policy = checkCommand(command, context.workspace);
+  if (!policy.allowed || !policy.command) {
+    const reason = policy.reason ?? 'the command is not allowed';
+    context.emit('error', `BLOCKED: ${reason}`);
+    return `BLOCKED: ${reason}`;
+  }
+
+  if (options.approve !== false) {
+    const request: ApprovalRequest = {
+      id: `skill-${Date.now()}`,
+      kind: 'command',
+      title: 'Run a command',
+      detail: 'A skill proposed this command.',
+      command,
+      preview: [`cwd: ${context.workspace}`],
+    };
+    const approved = await context.gate.request(request);
+    if (!approved) {
+      context.emit('approval', 'DENIED: the command was declined.');
+      return 'DENIED';
+    }
+  }
+
+  const result = await runCommand(policy.command.program, policy.command.args, {
+    cwd: context.workspace,
+    timeoutMs: 120_000,
+    onOutput: (chunk) => context.emit('tool', chunk.replace(/\s+$/, '')),
+  });
+  const output = [result.stdout, result.stderr].filter(Boolean).join('\n');
+  const status = result.timedOut ? 'TIMED OUT' : result.aborted ? 'CANCELLED' : `exit code ${result.code ?? 'unknown'}`;
+  context.emit('tool', `$ ${command} → ${status} (${result.durationMs}ms)`);
+  if (output.trim()) context.emit('tool', output.trim());
+  return output;
+}
+
+function detectTestCommand(context: SkillContext): string | null {
+  const packageJson = path.join(context.workspace, 'package.json');
+  try {
+    const raw = readTextFile(packageJson);
+    if (!raw.ok || !raw.content) return null;
+    const parsed = JSON.parse(raw.content) as {scripts?: Record<string, string>};
+    if (parsed.scripts?.test) return 'npm test';
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export const SKILLS: Skill[] = [
+  {
+    name: 'help',
+    description: 'List every skill with a short description',
+    category: 'session',
+    run(context) {
+      const groups: Array<[string, SkillCategory]> = [
+        ['Session', 'session'],
+        ['Provider', 'provider'],
+        ['Workspace', 'workspace'],
+        ['Agents', 'agent'],
+      ];
+      for (const [title, category] of groups) {
+        line(context, `── ${title} ──`);
+        for (const skill of SKILLS.filter((entry) => entry.category === category)) {
+          line(context, `  /${skill.name.padEnd(10, ' ')} ${skill.description}${skill.usage ? `  (${skill.usage})` : ''}`);
+        }
+      }
+      line(context, 'Type / in the prompt to open the palette, or ctrl+p.');
+    },
+  },
+  {
+    name: 'skills',
+    description: 'Open the command palette',
+    category: 'session',
+    run(context) {
+      context.openPalette();
+    },
+  },
+  {
+    name: 'status',
+    description: 'Show provider, model, endpoint and workspace',
+    category: 'session',
+    run(context) {
+      line(context, `provider : ${context.settings.provider} (${PROVIDER_DEFAULTS[context.settings.provider]?.label ?? ''})`);
+      line(context, `model    : ${context.settings.model || '(not set)'}`);
+      line(context, `endpoint : ${context.settings.baseUrl || '(not set)'}`);
+      line(context, `style    : ${context.settings.apiStyle} · auth ${context.settings.authStyle}`);
+      line(context, `api key  : ${context.settings.apiKey ? 'configured' : 'missing'}`);
+      line(context, `mode     : ${context.mode}`);
+      line(context, `workspace: ${context.workspace}`);
+      line(context, `config   : ${configPath()}`);
+    },
+  },
+  {
+    name: 'doctor',
+    description: 'Diagnose the configuration and the connection',
+    category: 'session',
+    async run(context) {
+      line(context, '── Veronica Code doctor ──');
+      line(context, `config file : ${configPath()}`);
+      line(context, `api key     : ${context.settings.apiKey ? `configured (${context.settings.apiKey.length} chars, hidden)` : 'missing'}`);
+      line(context, `endpoint    : ${context.settings.baseUrl || '(not set)'}`);
+      const trust = validateEndpoint(context.settings.baseUrl, []);
+      line(context, `host trust  : ${trust.ok ? `ok (${trust.host})` : trust.reason ?? 'not trusted'}`);
+      line(context, `api style   : ${context.settings.apiStyle} · auth ${context.settings.authStyle}`);
+      line(context, `model       : ${context.settings.model || '(not set)'}`);
+      try {
+        const models = await context.listModels();
+        line(context, `catalogue   : ${models.length} model(s) available`);
+      } catch (error) {
+        const code = (error as {code?: string}).code;
+        line(
+          context,
+          `catalogue   : ${
+            code === 'no-catalogue'
+              ? 'not published by this endpoint — set the model with /model <id>'
+              : error instanceof Error
+                ? error.message
+                : String(error)
+          }`,
+        );
+      }
+    },
+  },
+  {
+    name: 'context',
+    description: 'Show the estimated context used by this session',
+    category: 'session',
+    run(context) {
+      const chars = context.transcriptChars();
+      const tokens = Math.round(chars / 4);
+      line(context, `transcript : ${chars.toLocaleString()} characters`);
+      line(context, `estimate   : ~${tokens.toLocaleString()} tokens`);
+      line(context, `prompts    : ${context.history.length}`);
+    },
+  },
+  {
+    name: 'history',
+    description: 'Show the recent prompts of this session',
+    category: 'session',
+    run(context) {
+      if (context.history.length === 0) {
+        line(context, 'No prompts yet.');
+        return;
+      }
+      context.history.slice(-20).forEach((entry, index) => {
+        line(context, `${String(index + 1).padStart(3, ' ')}. ${entry}`);
+      });
+    },
+  },
+  {
+    name: 'clear',
+    description: 'Clear the transcript',
+    category: 'session',
+    run(context) {
+      context.clear();
+    },
+  },
+  {
+    name: 'quit',
+    description: 'Leave Veronica Code',
+    category: 'session',
+    run(context) {
+      context.exit();
+    },
+  },
+  {
+    name: 'version',
+    description: 'Show the version and the runtime',
+    category: 'session',
+    run(context) {
+      line(context, `veronica-code ${context.version}`);
+      line(context, `node ${process.version} · ${process.platform}/${process.arch}`);
+    },
+  },
+  {
+    name: 'providers',
+    description: 'List every supported provider preset',
+    category: 'provider',
+    run(context) {
+      for (const id of PROVIDERS) {
+        const preset = PROVIDER_DEFAULTS[id];
+        line(context, `${id.padEnd(12)} ${preset.label.padEnd(26)} ${preset.baseUrl || '(your endpoint)'}`);
+      }
+      line(context, 'Switch with /provider <id>, or point at any endpoint with /provider <url>.');
+    },
+  },
+  {
+    name: 'provider',
+    description: 'Switch provider, endpoint or wire format',
+    usage: '<id|url> [style] [auth]',
+    category: 'provider',
+    run(context, argument) {
+      if (!argument.trim()) {
+        line(context, 'Usage: /provider <id|url> [style] [auth]');
+        line(context, `Presets: ${PROVIDERS.join(', ')}`);
+        line(context, `Styles: ${API_STYLES.join(', ')} · Auth: ${AUTH_STYLES.join(', ')}`);
+        return;
+      }
+      const [head = '', ...rest] = argument.trim().split(/\s+/);
+      const style = rest.find((part) => isApiStyle(part.toLowerCase()));
+      const auth = rest.find((part) => isAuthStyle(part.toLowerCase()));
+      const lower = head.toLowerCase();
+
+      if (isProviderId(lower)) {
+        const preset = PROVIDER_DEFAULTS[lower];
+        context.setSettings({
+          provider: preset.id,
+          baseUrl: preset.baseUrl,
+          model: context.settings.model || preset.model,
+          apiStyle: style ? (style.toLowerCase() as ApiStyle) : preset.style,
+          authStyle: auth ? (auth.toLowerCase() as AuthStyle) : preset.auth,
+        });
+        line(context, `✓ provider set to ${preset.label}${preset.baseUrl ? ` (${preset.baseUrl})` : ''}`);
+        return;
+      }
+
+      if (/^https?:\/\//i.test(head)) {
+        const detected = detectApiStyle(head);
+        context.setSettings({
+          provider: 'custom',
+          baseUrl: head,
+          model: context.settings.model,
+          apiStyle: style ? (style.toLowerCase() as ApiStyle) : detected,
+          authStyle: auth ? (auth.toLowerCase() as AuthStyle) : 'bearer',
+        });
+        line(context, `✓ endpoint set to ${head} (${style ? style.toLowerCase() : detected} style)`);
+        line(context, 'If the host is not a known provider, acknowledge it once: /allowhost <host>');
+        return;
+      }
+
+      line(context, `ERROR: unknown provider "${head}". Use /providers to see the presets.`);
+    },
+  },
+  {
+    name: 'endpoint',
+    description: 'Show or set the API endpoint',
+    usage: '[url]',
+    category: 'provider',
+    run(context, argument) {
+      if (!argument.trim()) {
+        line(context, `endpoint: ${context.settings.baseUrl || '(not set)'}`);
+        line(context, `style: ${context.settings.apiStyle} · auth: ${context.settings.authStyle}`);
+        return;
+      }
+      const url = argument.trim();
+      context.setSettings({
+        provider: 'custom',
+        baseUrl: url,
+        apiStyle: detectApiStyle(url),
+      });
+      line(context, `✓ endpoint set to ${url} (${context.settings.apiStyle} style)`);
+    },
+  },
+  {
+    name: 'models',
+    description: 'Fetch the model list from the provider',
+    category: 'provider',
+    async run(context) {
+      try {
+        const models = await context.listModels();
+        if (models.length === 0) {
+          line(context, 'The provider returned an empty model list.');
+          return;
+        }
+        models.slice(0, 60).forEach((model, index) => {
+          line(
+            context,
+            `${String(index + 1).padStart(3, ' ')}. ${model.id}${model.contextLength ? `  (${model.contextLength} ctx)` : ''}`,
+          );
+        });
+        if (models.length > 60) line(context, `… and ${models.length - 60} more`);
+        line(context, 'Use /use <number> to switch model.');
+      } catch (error) {
+        const code = (error as {code?: string}).code;
+        line(
+          context,
+          code === 'no-catalogue'
+            ? 'This endpoint does not publish a model catalogue — set the model with /model <id>.'
+            : `ERROR: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    },
+  },
+  {
+    name: 'use',
+    description: 'Switch to a model from the catalogue',
+    usage: '<number|id>',
+    category: 'provider',
+    run(context, argument) {
+      const value = argument.trim();
+      if (!value) {
+        line(context, 'Usage: /use <number|model-id>');
+        return;
+      }
+      const index = Number.parseInt(value, 10);
+      const selected =
+        Number.isFinite(index) && index >= 1 && index <= context.models.length
+          ? context.models[index - 1]
+          : context.models.find((model) => model.id === value);
+      if (!selected) {
+        line(context, `ERROR: "${value}" is not in the model list. Run /models first.`);
+        return;
+      }
+      context.setSettings({model: selected.id});
+      line(context, `✓ model set to ${selected.id}`);
+    },
+  },
+  {
+    name: 'model',
+    description: 'Set the model id directly',
+    usage: '<id>',
+    category: 'provider',
+    run(context, argument) {
+      const value = argument.trim();
+      if (!value) {
+        line(context, `model: ${context.settings.model || '(not set)'}`);
+        return;
+      }
+      context.setSettings({model: value});
+      line(context, `✓ model set to ${value}`);
+    },
+  },
+  {
+    name: 'key',
+    description: 'Set the API key (stored locally, never printed)',
+    category: 'provider',
+    run(context) {
+      context.requestKey();
+    },
+  },
+  {
+    name: 'save',
+    description: 'Save provider, endpoint and model locally',
+    category: 'provider',
+    run(context) {
+      context.saveConfig(true);
+      line(context, `✓ settings saved to ${configPath()}`);
+    },
+  },
+  {
+    name: 'allowhost',
+    description: 'Acknowledge a host so the key may be sent to it',
+    usage: '<host>',
+    category: 'provider',
+    run(context, argument) {
+      const host = argument.trim().toLowerCase();
+      if (!host) {
+        line(context, `Usage: /allowhost <host>`);
+        line(context, `acknowledged: ${context.settings.allowedHosts.join(', ') || '(none)'}`);
+        return;
+      }
+      const allowed = [...new Set([...context.settings.allowedHosts, host])];
+      context.setSettings({allowedHosts: allowed});
+      context.saveConfig(true, allowed);
+      line(context, `✓ ${host} acknowledged — the key may be sent to it`);
+    },
+  },
+  {
+    name: 'files',
+    description: 'List the files of the workspace',
+    usage: '[dir]',
+    category: 'workspace',
+    run(context, argument) {
+      const target = argument.trim() || '.';
+      const result = context.listWorkspaceDir(target);
+      if (!result.ok || !result.entries) {
+        line(context, `ERROR: ${result.reason ?? 'the directory could not be listed'}`);
+        return;
+      }
+      if (result.entries.length === 0) {
+        line(context, `${target} is empty.`);
+        return;
+      }
+      for (const entry of result.entries) {
+        line(context, `${entry.type === 'directory' ? '▸' : ' '} ${entry.name}${entry.size ? `  ${entry.size} B` : ''}`);
+      }
+    },
+  },
+  {
+    name: 'read',
+    description: 'Show a file from the workspace',
+    usage: '<path>',
+    category: 'workspace',
+    run(context, argument) {
+      const target = argument.trim();
+      if (!target) {
+        line(context, 'Usage: /read <path>');
+        return;
+      }
+      const result = context.readWorkspaceFile(target);
+      if (!result.ok || !result.text) {
+        line(context, `ERROR: ${result.reason ?? 'the file could not be read'}`);
+        return;
+      }
+      for (const textLine of result.text.split(/\r?\n/).slice(0, 200)) {
+        line(context, textLine);
+      }
+    },
+  },
+  {
+    name: 'diff',
+    description: 'Show the uncommitted changes (read-only git)',
+    category: 'workspace',
+    async run(context) {
+      await executeCommand(context, 'git diff --stat', {approve: false});
+    },
+  },
+  {
+    name: 'git',
+    description: 'Run a read-only git command',
+    usage: '<args>',
+    category: 'workspace',
+    async run(context, argument) {
+      const value = argument.trim();
+      if (!value) {
+        line(context, 'Usage: /git status | diff | log | show | ls-files');
+        return;
+      }
+      await executeCommand(context, `git ${value}`, {approve: false});
+    },
+  },
+  {
+    name: 'run',
+    description: 'Run an allow-listed command after approval',
+    usage: '<command>',
+    category: 'workspace',
+    async run(context, argument) {
+      const value = argument.trim();
+      if (!value) {
+        line(context, 'Usage: /run <command>   (tests, type checks, linters and read-only git)');
+        return;
+      }
+      await executeCommand(context, value, {approve: true});
+    },
+  },
+  {
+    name: 'test',
+    description: 'Run the project test command after approval',
+    category: 'workspace',
+    async run(context) {
+      const command = detectTestCommand(context);
+      if (!command) {
+        line(context, 'No test command found in package.json. Use /run <command> instead.');
+        return;
+      }
+      await executeCommand(context, command, {approve: true});
+    },
+  },
+  {
+    name: 'plan',
+    description: 'Run the Planner agent only — no writes',
+    usage: '<task>',
+    category: 'agent',
+    async run(context, argument) {
+      const task = argument.trim();
+      if (!task) {
+        line(context, 'Usage: /plan <task>');
+        return;
+      }
+      await context.runStage('planner', task);
+    },
+  },
+  {
+    name: 'ask',
+    description: 'Ask the model a question — no tools, no changes',
+    usage: '<question>',
+    category: 'agent',
+    async run(context, argument) {
+      const question = argument.trim();
+      if (!question) {
+        line(context, 'Usage: /ask <question>');
+        return;
+      }
+      const answer = await context.ask(question);
+      for (const textLine of answer.split(/\r?\n/)) {
+        context.emit('agent', textLine, 'answer');
+      }
+    },
+  },
+  {
+    name: 'review',
+    description: 'Run the Reviewer agent over the current workspace',
+    usage: '[task]',
+    category: 'agent',
+    async run(context, argument) {
+      const task = argument.trim() || context.history.at(-1) || 'Review the current state of the workspace.';
+      await context.runStage('reviewer', task);
+    },
+  },
+  {
+    name: 'explain',
+    description: 'Explain a file in the workspace',
+    usage: '<path>',
+    category: 'agent',
+    async run(context, argument) {
+      const target = argument.trim();
+      if (!target) {
+        line(context, 'Usage: /explain <path>');
+        return;
+      }
+      const result = context.readWorkspaceFile(target);
+      if (!result.ok || !result.text) {
+        line(context, `ERROR: ${result.reason ?? 'the file could not be read'}`);
+        return;
+      }
+      const body = result.text.slice(0, MAX_EXPLAIN_CHARS);
+      const answer = await context.ask(`Explain this file: ${target}`, body);
+      for (const textLine of answer.split(/\r?\n/)) {
+        context.emit('agent', textLine, 'answer');
+      }
+    },
+  },
+];
+
+export function findSkill(name: string): Skill | undefined {
+  const key = name.trim().toLowerCase();
+  return SKILLS.find((skill) => skill.name === key);
+}
+
+/** Filter the palette by the text typed after the slash. */
+export function filterSkills(query: string): Skill[] {
+  const value = query.trim().toLowerCase();
+  if (!value) return SKILLS;
+  return SKILLS.filter(
+    (skill) =>
+      skill.name.startsWith(value) ||
+      skill.name.includes(value) ||
+      skill.description.toLowerCase().includes(value),
+  );
+}
+
+/** The names of every skill, for the help text and the tests. */
+export function skillNames(): string[] {
+  return SKILLS.map((skill) => skill.name);
+}
+
+export {executeCommand};

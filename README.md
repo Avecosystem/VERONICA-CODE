@@ -163,65 +163,165 @@ a host you did not acknowledge.
 
 ## 6. Using Veronica Code
 
-The TUI has four sections:
+The TUI is a single screen with four bands and a floating prompt:
 
 ```
-╭─ Veronica Code · AI coding agent · Planner → Coder → Reviewer → Executor ─╮
-│ provider custom · model qwen/qwen-2.5-coder-32b · endpoint http://…/v1    │
-│ status idle — describe a task below                                      │
-╰───────────────────────────────────────────────────────────────────────────╯
-╭───────────────────────────────────────────────────────────────────────────╮
-│ › create a notes file                                                    │
-│ Enter sends · /help lists commands · ↑/↓ recalls history                 │
-╰───────────────────────────────────────────────────────────────────────────╯
-╭─ LIVE AGENT ACTIVITY ────────────────────────────────────────────────────╮
-│ ◐ planner   active        ▏The task needs a single new text file.         │
-│ ○ coder     waiting                                                         │
-│ ○ reviewer  waiting                                                         │
-│ ○ executor  waiting                                                         │
-╰───────────────────────────────────────────────────────────────────────────╯
-╭─ CODE / LOG OUTPUT ──────────────────────────────────────────────────────╮
-│ ── PLANNER ───────────────────────────────────────────────                │
-│ 1) Create notes.txt with the requested text. 2) Verify with npm test.      │
-╰───────────────────────────────────────────────────────────────────────────╯
+Veronica Code v0.1.0 │ Build                                    ● idle
+/private/your/project                                            darwin
+○ planner › ○ coder › ○ reviewer › ○ executor
+Veronica Code is ready.                          ╭──────────────────────────╮
+Planner → Coder → Reviewer → Executor. Every …   │ SESSION                  │
+Build  full pipeline — plan, code, review, …     │ Build                    │
+Ask    answer only — nothing is written or run    │ PIPELINE … CONTEXT … PROVIDER │
+Plan   a plan only — nothing is written or run    ╰──────────────────────────╯
+╭────────────────────────────────────────────────────────────╮
+│ ▌ Describe a task, or type / for the command palette        │
+│ Build · openrouter · openai/gpt-4o-mini · openai            │
+╰────────────────────────────────────────────────────────────╯
+Enter sends · ↑↓ history · shift+tab mode · ctrl+p commands   veronica-code v0.1.0
 ```
+
+- **Top bar** — name, version, mode, live status and the workspace.
+- **Pipeline strip** — `Planner › Coder › Reviewer › Executor`, the active stage
+  spins and the finished ones turn green.
+- **Transcript** — every line is tagged with its origin (`you`, `planner`,
+  `tool`, `▲` for an approval, `✓` for a success).
+- **Prompt card** — the input plus the mode, provider, model and wire format.
+- **Footer** — the key hints for the current state.
+- **Sidebar** (wide terminals only) — session, pipeline, context and provider.
+
+The layout is measured before it is drawn, so the prompt card and the approval
+dialog can never be pushed off the bottom of the terminal.
+
+### Modes
+
+| Mode | What happens |
+| --- | --- |
+| **Build** | the full pipeline: plan → code → review → run the tests |
+| **Ask** | one answer, no tools, nothing written or run |
+| **Plan** | the Planner only — a plan, no writes and no commands |
+
+`Shift+Tab` switches the mode; the prompt card always shows the active one.
 
 ### Keys
 
 | Key | Action |
 | --- | --- |
 | `Enter` | send the prompt / confirm a field |
-| `↑` / `↓` | walk through the prompt history (and through the setup list) |
+| `/` or `Ctrl+P` | open the command palette |
+| `Tab` | complete the selected command |
+| `↑` / `↓` | walk through the prompt history (and through the palette) |
 | `←` / `→` | move the caret inside the prompt |
 | `Ctrl+U` | clear the prompt |
 | `Ctrl+A` / `Ctrl+E` | jump to the start / end of the prompt |
-| `PageUp` / `PageDown` | scroll the output window |
+| `PageUp` / `PageDown` | scroll the transcript |
+| `Shift+Tab` | switch the mode (Build → Ask → Plan) |
 | `Ctrl+C` | cancel the running pipeline (press again when idle to quit) |
 | `y` / `n` | approve or deny a pending file write or command |
 
-### Slash commands
+### Slash commands (skills)
+
+Type `/` to open the palette, or `Ctrl+P`. Every command is listed with a
+one-line description.
+
+| Group | Commands |
+| --- | --- |
+| **Session** | `/help` `/skills` `/status` `/doctor` `/context` `/history` `/clear` `/quit` `/version` |
+| **Provider** | `/providers` `/provider` `/endpoint` `/models` `/use` `/model` `/key` `/save` `/allowhost` |
+| **Workspace** | `/files` `/read` `/diff` `/git` `/run` `/test` |
+| **Agents** | `/plan` `/ask` `/review` `/explain` |
 
 | Command | What it does |
 | --- | --- |
-| `/help` | list every command |
-| `/status` | provider, model, endpoint, workspace and config path |
+| `/status` | provider, model, endpoint, wire format, workspace and config path |
+| `/doctor` | check the configuration, the host trust and the connection |
+| `/providers` | list every built-in provider preset |
+| `/provider <id\|url> [style] [auth]` | switch provider, endpoint, wire format and credential style |
+| `/endpoint [url]` | show or set the API endpoint |
 | `/models` | fetch the model catalogue from the provider |
 | `/use <n\|id>` | switch to a model by number (from `/models`) or by id |
 | `/model <id>` | set the model directly |
-| `/provider <id> [url]` | switch provider — `openrouter`, `openai`, `anthropic`, `gemini`, `custom` |
+| `/key` | set the API key (masked, stored locally, never printed) |
 | `/save` | save provider, endpoint and model locally |
-| `/clear` | clear the output window |
-| `/quit` | leave Veronica Code |
+| `/allowhost <host>` | acknowledge a host so the key may be sent to it |
+| `/files [dir]` | list the files of the workspace |
+| `/read <path>` | show a file from the workspace |
+| `/diff` | show the uncommitted changes (read-only git) |
+| `/git <args>` | run a read-only git command |
+| `/run <command>` | run an allow-listed command **after** the approval prompt |
+| `/test` | run the project's test command after the approval prompt |
+| `/plan <task>` | run the Planner agent only — no writes |
+| `/ask <question>` | ask the model a question — no tools, no changes |
+| `/review [task]` | run the Reviewer agent over the current workspace |
+| `/explain <path>` | explain a file in the workspace |
+
+The skills that touch the filesystem or run a command go through the same
+policy and the same approval gate as the agents.
 
 ## 7. Providers and models
 
-| Provider | Endpoint | Authentication |
+Veronica Code does not care who you talk to. It knows **three wire formats** and
+**four ways to attach a credential**, and it ships with presets for the
+providers people actually use.
+
+| Wire format | Request | Response |
 | --- | --- | --- |
-| OpenRouter | `https://openrouter.ai/api/v1` | `Authorization: Bearer …` |
-| OpenAI | `https://api.openai.com/v1` | `Authorization: Bearer …` |
-| Anthropic | `https://api.anthropic.com/v1` | `x-api-key` + `anthropic-version` |
-| Google Gemini | `https://generativelanguage.googleapis.com/v1beta` | `x-goog-api-key` header |
-| Custom | *your endpoint* | `Authorization: Bearer …` |
+| `openai` | `POST /chat/completions` | `choices[0].message.content` |
+| `anthropic` | `POST /messages` | `content[].text` |
+| `gemini` | `POST /models/{model}:generateContent` | `candidates[0].content.parts[].text` |
+
+| Credential style | How the key is sent |
+| --- | --- |
+| `bearer` | `Authorization: Bearer …` |
+| `x-api-key` | `x-api-key: …` (or `x-goog-api-key` for Gemini) |
+| `api-key` | `api-key: …` |
+| `query` | `?key=…` |
+
+| Preset | Endpoint | Format | Credential |
+| --- | --- | --- | --- |
+| OpenRouter | `https://openrouter.ai/api/v1` | openai | bearer |
+| OpenAI | `https://api.openai.com/v1` | openai | bearer |
+| Anthropic | `https://api.anthropic.com/v1` | anthropic | x-api-key |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta` | gemini | x-goog-api-key |
+| DeepSeek | `https://api.deepseek.com/v1` | openai | bearer |
+| Groq | `https://api.groq.com/openai/v1` | openai | bearer |
+| Together | `https://api.together.xyz/v1` | openai | bearer |
+| Mistral | `https://api.mistral.ai/v1` | openai | bearer |
+| Fireworks | `https://api.fireworks.ai/inference/v1` | openai | bearer |
+| Cerebras | `https://api.cerebras.ai/v1` | openai | bearer |
+| xAI | `https://api.x.ai/v1` | openai | bearer |
+| Cohere | `https://api.cohere.ai/compatibility/v1` | openai | bearer |
+| NVIDIA | `https://integrate.api.nvidia.com/v1` | openai | bearer |
+| SiliconFlow | `https://api.siliconflow.cn/v1` | openai | bearer |
+| Hugging Face | `https://router.huggingface.co/v1` | openai | bearer |
+| GitHub Models | `https://models.github.ai/inference` | openai | bearer |
+| Perplexity | `https://api.perplexity.ai` | openai | bearer |
+| Ollama | `http://127.0.0.1:11434/v1` | openai | bearer (optional) |
+| LM Studio | `http://127.0.0.1:1234/v1` | openai | bearer (optional) |
+| Custom | *your endpoint* | any of the three | any of the four |
+
+Anything that is not on the list still works — pick **Custom** and choose the
+format and the credential style:
+
+```bash
+vero --provider custom \
+     --base-url https://my-gateway.internal/v1 \
+     --api-style anthropic --auth-style bearer \
+     --model my-model --configure
+```
+
+or inside the TUI:
+
+```
+/provider https://my-gateway.internal/v1 anthropic bearer
+```
+
+The format and the credential style are detected from the URL when they are not
+given, and a pasted URL that still contains the operation path
+(`…/v1/chat/completions`) is normalised. If the first endpoint shape answers
+with a 404, the client retries with `/v1` appended, so both `https://host` and
+`https://host/v1` work. A provider without a model catalogue is a warning, not
+an error — set the model id with `/model <id>`.
 
 Gemini's key is sent as a header, never as a query parameter, so it does not
 leak into access logs or `Referer` headers.
@@ -243,6 +343,8 @@ never be sent to a host you did not choose:
 vero --allow-host my-gateway.internal
 # or
 export VERONICA_ALLOW_HOST=my-gateway.internal
+# or inside the TUI
+/allowhost my-gateway.internal
 ```
 
 Loopback addresses (`127.0.0.1`, `localhost`) are trusted automatically, which
@@ -252,25 +354,40 @@ makes local models work with no extra ceremony.
 
 ```
 vero [options]                 start the terminal UI
+vero --configure               save the configuration without starting the UI
 vero --list-models             list the models the provider offers
+vero --list-providers          list every built-in provider preset
 vero --check                   verify the configuration and the connection
 
   -v, --version                 print the version
   -h, --help                    print the help
-      --provider <id>            openrouter | openai | anthropic | gemini | custom
+      --provider <id>            provider preset or "custom"
       --base-url <url>           provider endpoint
       --model <id>              model to use
+      --api-style <style>        wire format: openai | anthropic | gemini
+      --auth-style <style>       credential: bearer | x-api-key | api-key | query
       --workspace <dir>          directory the agents may touch (default: current)
       --allow-host <host>       acknowledge a host for credential delivery (repeatable)
+      --configure               persist provider, endpoint, model and key
       --save                    persist the values above to the local config
       --list-models             fetch and print the model catalogue
+      --list-providers          print the provider presets
       --check                   validate configuration and connectivity
       --verbose                 write a debug log to the local config directory
 ```
 
 There is deliberately **no `--api-key` flag**: a key on the command line ends up
-in the shell history and in the process list. Use the wizard or the environment
-variable.
+in the shell history and in the process list. Use the wizard, `/key`, or the
+environment variable:
+
+```bash
+VERONICA_API_KEY='…' vero --provider openrouter \
+  --base-url https://openrouter.ai/api/v1 \
+  --model openai/gpt-4o-mini --configure
+```
+
+`--configure` writes the key to the platform config file with mode `0600` and
+never prints it.
 
 ## 9. Configuration
 
@@ -329,8 +446,13 @@ src/
     fsTools.ts          read, atomic write, preview
     exec.ts             shell-free process execution
   ui/
-    App.tsx             the Ink application
-    components/         header, prompt, agent stream, output pane, modals
+    App.tsx             the Ink application: transcript, palette, modes, approvals
+    skills.ts           the slash-command registry (palette + /help + dispatcher)
+    theme.ts            colour palette and the Build / Ask / Plan modes
+    types.ts            transcript entry and agent row types
+    components/         top bar, pipeline strip, prompt card, palette, footer,
+                        sidebar, output pane, approval dialog, setup wizard
+  version.ts            the package version, read without importing the CLI
 scripts/
   clean.mjs             removes dist/
   run-tests.mjs         runs the compiled test files
@@ -346,7 +468,8 @@ npm test
 
 The suites cover the command policy, path containment and symlink escapes,
 sensitive-file refusal, endpoint trust, environment filtering, the agent JSON
-parser, the pipeline's forward-only transition, and every provider adapter.
+parser, the pipeline's forward-only transition, the provider adapters (all
+three wire formats and all four credential styles) and the skill registry.
 
 ---
 

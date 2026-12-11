@@ -50,6 +50,8 @@ export interface OrchestratorOptions {
   emit: (event: OrchestratorEvent) => void;
   signal?: AbortSignal;
   maxAgentTurns?: number;
+  /** How many turns the Planner may use to inspect the workspace. */
+  plannerTurns?: number;
   commandTimeoutMs?: number;
 }
 
@@ -63,6 +65,7 @@ export class Orchestrator {
   private readonly emitEvent: (event: OrchestratorEvent) => void;
   private readonly signal?: AbortSignal;
   private readonly maxAgentTurns: number;
+  private readonly plannerTurns: number;
   private readonly commandTimeoutMs: number;
 
   private phaseIndex = -1;
@@ -80,6 +83,7 @@ export class Orchestrator {
     this.emitEvent = options.emit;
     this.signal = options.signal;
     this.maxAgentTurns = options.maxAgentTurns ?? 8;
+    this.plannerTurns = options.plannerTurns ?? 3;
     this.commandTimeoutMs = options.commandTimeoutMs ?? 120_000;
   }
 
@@ -140,6 +144,36 @@ export class Orchestrator {
     this.emitEvent({type: 'done', summary});
   }
 
+  /**
+   * Run a single stage of the pipeline.
+   *
+   * This is what the `/plan` and `/review` skills use: the user gets the plan
+   * or the review without the Coder and the Executor getting a chance to
+   * change anything.
+   */
+  async runStage(agent: AgentName, task: string): Promise<void> {
+    if (!PIPELINE.includes(agent)) {
+      throw new Error(`Unknown stage: ${String(agent)}`);
+    }
+    this.phaseIndex = PIPELINE.indexOf(agent);
+    this.currentAgent = agent;
+    this.emitEvent({type: 'phase', agent, status: 'started'});
+    try {
+      const summary = await this.runAgent(agent, task);
+      this.emitEvent({type: 'phase', agent, status: 'completed', detail: summary});
+    } catch (error) {
+      if (error instanceof UserAbortError) {
+        this.emitEvent({type: 'phase', agent, status: 'failed', detail: 'cancelled'});
+        this.emitEvent({type: 'error', message: 'The stage was cancelled.'});
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      logger.error(`agent ${agent} failed`, message);
+      this.emitEvent({type: 'phase', agent, status: 'failed', detail: message});
+      this.emitEvent({type: 'error', message});
+    }
+  }
+
   private buildSummary(): string {
     const files = this.changes.map((change) => change.path).join(', ') || 'none';
     const commands = this.commands.length;
@@ -147,13 +181,14 @@ export class Orchestrator {
   }
 
   private async runAgent(agent: AgentName, task: string): Promise<string> {
-    const maxTurns = agent === 'planner' ? 1 : this.maxAgentTurns;
+    const maxTurns = agent === 'planner' ? this.plannerTurns : this.maxAgentTurns;
     const messages: ChatMessage[] = [
       {role: 'system', content: SYSTEM_PROMPTS[agent]},
       {role: 'user', content: this.buildUserPrompt(agent, task)},
     ];
 
     let summary = '';
+    let lastText = '';
     for (let turn = 0; turn < maxTurns; turn += 1) {
       if (this.signal?.aborted) throw new UserAbortError();
       const raw = await this.client.chat(messages, {
@@ -167,6 +202,9 @@ export class Orchestrator {
       });
 
       const parsed = parseAgentTurn(raw);
+      // Keep the last thing the model said: if the turn budget runs out, the
+      // stage still reports what it found instead of "no result".
+      lastText = (parsed.summary ?? parsed.final ?? parsed.thought ?? raw).trim();
       if (parsed.thought) this.emitEvent({type: 'message', agent, text: parsed.thought});
 
       if (parsed.actions.length === 0) {
@@ -185,8 +223,16 @@ export class Orchestrator {
       }
     }
 
-    this.emitEvent({type: 'message', agent, text: 'Turn budget reached for this stage; stopping here.'});
-    return summary || 'no result';
+    this.emitEvent({
+      type: 'message',
+      agent,
+      text: `Turn budget reached for this stage (${maxTurns} turn(s)); stopping here.`,
+    });
+    const fallback = lastText.length > 600 ? `${lastText.slice(0, 600)}…` : lastText;
+    summary = fallback || 'no result';
+    if (agent === 'planner') this.plan = summary;
+    if (agent === 'reviewer') this.review = summary;
+    return summary;
   }
 
   private buildUserPrompt(agent: AgentName, task: string): string {
