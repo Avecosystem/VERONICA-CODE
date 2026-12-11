@@ -78,10 +78,15 @@ jobs:
 
       - name: Build
         shell: bash
+        env:
+          # The matrix value is a multi-line list. Passing it through an
+          # environment variable keeps the YAML expression out of the shell
+          # script; the shell then splits it on whitespace.
+          TARGETS: ${{ matrix.targets }}
         run: |
           set -euo pipefail
           mkdir -p dist
-          for target in ${{ matrix.targets }}; do
+          for target in $TARGETS; do
             # Only the Linux ARM64 target needs a cross image; everything else
             # is built natively by the runner itself.
             if [ "$target" = "aarch64-unknown-linux-gnu" ]; then
@@ -134,7 +139,10 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           mkdir -p release
           find artifacts -type f -exec cp {} release/ \;
+          # Exclude the release directory itself so the archive being written
+          # is never included in its own contents.
           tar --exclude='./target' --exclude='./.git' --exclude='./dist' \
+            --exclude='./release' \
             -czf "release/veronica-code-${version}.tar.gz" .
 
       - name: Checksums
