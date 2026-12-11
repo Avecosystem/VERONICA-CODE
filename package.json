@@ -36,11 +36,12 @@
   ],
   "scripts": {
     "build": "npm run clean && tsc -p tsconfig.json && node scripts/postbuild.mjs",
-    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "clean": "node scripts/clean.mjs",
     "dev": "tsc -p tsconfig.json --watch",
     "start": "node dist/src/index.js",
     "setup": "npm run build && npm link",
-    "test": "npm run build && node --test \"dist/tests/*.test.js\"",
+    "test": "npm run build && node scripts/run-tests.mjs",
+    "test:only": "node scripts/run-tests.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

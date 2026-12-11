@@ -78,9 +78,6 @@ jobs:
     name: Publish to npm
     needs: [test]
     runs-on: ubuntu-latest
-    if: ${{ env.NPM_TOKEN != '' }}
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -90,7 +87,21 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npm publish --access public
+      - name: Check for an npm token
+        id: npm_token
+        shell: bash
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "NPM_TOKEN is not configured; skipping the npm publish."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish
+        if: steps.npm_token.outputs.available == 'true'
+        run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
