@@ -1,0 +1,8 @@
+src/
+tests/
+scripts/
+.github/
+tsconfig.json
+dist/tests/
+*.tgz
+node_modules/

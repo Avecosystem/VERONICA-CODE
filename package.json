@@ -1,0 +1,58 @@
+{
+  "name": "veronica-code",
+  "version": "0.1.0",
+  "description": "Veronica Code — a terminal AI coding agent with a linear 4-agent pipeline (Planner → Coder → Reviewer → Executor)",
+  "license": "MIT",
+  "author": "AV Ecosystem",
+  "homepage": "https://github.com/Avecosystem/VERONICA-CODE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Avecosystem/VERONICA-CODE.git"
+  },
+  "keywords": [
+    "ai",
+    "cli",
+    "tui",
+    "coding-agent",
+    "terminal",
+    "openrouter",
+    "anthropic",
+    "gemini"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "vero": "dist/src/index.js",
+    "veronica": "dist/src/index.js",
+    "veronika": "dist/src/index.js"
+  },
+  "files": [
+    "dist/src",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "npm run clean && tsc -p tsconfig.json && node scripts/postbuild.mjs",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "dev": "tsc -p tsconfig.json --watch",
+    "start": "node dist/src/index.js",
+    "setup": "npm run build && npm link",
+    "test": "npm run build && node --test \"dist/tests/*.test.js\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "cli-spinners": "^3.0.0",
+    "ink": "^6.0.0",
+    "ora": "^9.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

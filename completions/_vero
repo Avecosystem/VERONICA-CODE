@@ -1,26 +1,39 @@
 #compdef vero veronica veronika
 
-# Veronica Code - Zsh Completion
-# Place in ~/.zsh/completions/_vero or /usr/local/share/zsh/site-functions/_vero
-
 _veronica_code() {
-    local -a options
+  local -a commands providers flags
+  commands=(
+    '/help:show the command list'
+    '/status:show provider, model, endpoint and workspace'
+    '/models:fetch the model catalogue'
+    '/use:switch to a model'
+    '/model:set the model directly'
+    '/provider:switch provider'
+    '/save:save the settings locally'
+    '/clear:clear the output pane'
+    '/quit:leave Veronica Code'
+  )
+  providers=(openrouter openai anthropic gemini custom)
+  flags=(
+    '--version:print the version'
+    '--help:print the help'
+    '--check:validate configuration and connectivity'
+    '--list-models:list the models the provider offers'
+    '--provider[set the provider]:provider:(openrouter openai anthropic gemini custom)'
+    '--base-url[set the endpoint]:url:'
+    '--model[set the model]:model:'
+    '--workspace[set the workspace]:directory:_files -/'
+    '--allow-host[acknowledge a host]:host:'
+    '--save:persist the settings'
+    '--verbose:write a debug log'
+  )
 
-    options=(
-        '(-c --config)'{-c,--config}'[Config file path]:file:_files'
-        '--provider[API provider]:provider:(openrouter openai openai-compatible)'
-        '--model[Model to use]:model:'
-        '(-w --workspace)'{-w,--workspace}'[Workspace root]:directory:_directories'
-        '--allow-host[Trust an API endpoint host with the credential]:host:'
-        '--allow-insecure-endpoint[Allow a plain HTTP endpoint that is not loopback]'
-        '--check[Validate configuration and exit]'
-        '--list-models[List the provider models and exit]'
-        '--debug[Enable debug logging]'
-        '(-h --help)'{-h,--help}'[Show help]'
-        '(-V --version)'{-V,--version}'[Show version]'
-    )
+  if [[ ${words[2]} == / ]]; then
+    _describe -t commands 'veronica command' commands
+    return
+  fi
 
-    _arguments -C -s "${options[@]}"
+  _arguments -s : $flags
 }
 
 _veronica_code "$@"
