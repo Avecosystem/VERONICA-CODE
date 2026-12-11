@@ -301,7 +301,7 @@ Precedence: **command line → environment → config file → provider default.
 ```bash
 npm install
 npm run build       # tsc → dist/
-npm test            # build + node --test
+npm test            # build + unit tests
 npm run typecheck   # tsc --noEmit
 ```
 
@@ -331,6 +331,10 @@ src/
   ui/
     App.tsx             the Ink application
     components/         header, prompt, agent stream, output pane, modals
+scripts/
+  clean.mjs             removes dist/
+  run-tests.mjs         runs the compiled test files
+  postbuild.mjs         shebang + executable bit for the bin entry
 tests/                  node:test suites
 ```
 
