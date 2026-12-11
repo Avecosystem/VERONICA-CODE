@@ -255,6 +255,9 @@ pub struct AppState {
     pub message_history: VecDeque<ChatMessage>,
     pub is_processing: bool,
     pub error: Option<String>,
+    /// Human-readable summary of the provider connection, shown in the header
+    /// so the destination of the API credential is always visible.
+    pub connection: Option<String>,
 }
 
 impl Default for AppState {
@@ -265,6 +268,7 @@ impl Default for AppState {
             message_history: VecDeque::with_capacity(100),
             is_processing: false,
             error: None,
+            connection: None,
         }
     }
 }

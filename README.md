@@ -17,13 +17,34 @@ The workflow never writes files while planning:
 4. **Executor** proposes verification commands and waits for user approval.
 5. The user presses **A** to apply the reviewed files and run the allow-listed commands, or **Esc** to discard the proposal.
 
+The boundary is enforced by Rust code, not by the model. The model can only produce
+proposals; every proposal is re-checked before anything touches the filesystem.
+
 Additional protections:
 
 - Workspace-relative paths only; parent traversal and out-of-workspace targets are rejected.
-- Sensitive files such as `.env`, keys, credentials, and secrets are excluded from model context.
+- Sensitive files such as `.env`, keys, credentials, and secrets are excluded from model context — including files the Planner explicitly asks to read.
+- Symbolic links are never traversed, so a link inside the repository cannot pull in a file from outside it.
+- A deny list (`.git/**`, `.github/workflows/**`, `.env*`, `*.pem`, `*.key`, and user additions) blocks protected paths before a proposal is even shown.
 - Modified files must still match the content reviewed by the Reviewer.
+- Writes are atomic (temporary file plus rename), and the whole change set is validated before the first write.
 - Only non-destructive verification commands are allowed; shell chaining, redirection, network commands, installs, and deployments are rejected.
+- Verification commands run with a scrubbed environment: the API key and every other secret are absent.
+- The API credential is only sent to a host you acknowledged, over HTTPS, and redirects are refused.
 - API keys are read from `VERO_API_KEY`, provider-specific environment variables, or configuration and are redacted from debug output.
+
+There is no auto-approve mode and no configuration key that suppresses the approval prompt.
+
+The threat model, the findings, and the known limits — including the absence of an OS
+sandbox — are in [SECURITY.md](SECURITY.md).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [SECURITY.md](SECURITY.md) | Threat model, enforced controls, findings, hardening roadmap |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Failure modes, runbook, reliability roadmap |
+| [docs/COMPETITIVE-ANALYSIS.md](docs/COMPETITIVE-ANALYSIS.md) | Competitive position, moat, gap analysis |
 
 ## Features
 
@@ -45,8 +66,8 @@ Additional protections:
 ### From source
 
 ```bash
-git clone https://github.com/OWNER/veronica-code.git
-cd veronica-code
+git clone https://github.com/Avecosystem/VERONICA-CODE.git
+cd VERONICA-CODE
 cargo install --path .
 ```
 
@@ -63,11 +84,13 @@ Release artifacts are produced by `.github/workflows/release.yml` when a `v*` ta
 | `vero-macos-x86_64` | macOS Intel |
 | `vero-macos-aarch64` | macOS Apple Silicon |
 | `vero-windows-x86_64.exe` | Windows x86_64 |
+| `SHA256SUMS` | Checksums for every published asset |
+| `veronica-code-<version>.tar.gz` | Source archive |
 
 The included installer accepts the repository slug explicitly and picks the matching asset automatically:
 
 ```bash
-export VERONICA_CODE_REPO="OWNER/veronica-code"
+export VERONICA_CODE_REPO="Avecosystem/VERONICA-CODE"
 curl -fsSL "https://raw.githubusercontent.com/$VERONICA_CODE_REPO/main/install.sh" | bash
 ```
 
@@ -95,7 +118,10 @@ Veronica Code searches for the first available user configuration file:
 
 1. `~/.config/veronica-code/config.toml`
 2. `~/.veronica-code.toml`
-3. `./veronica-code.toml`
+
+A configuration file in the current working directory is **not** loaded: a cloned
+repository must not be able to ship a configuration that redirects your API credential.
+Pass a project-local file explicitly with `--config ./veronica-code.toml`.
 
 Configuration files are layered: omitted sections and fields use safe defaults.
 
@@ -107,6 +133,8 @@ model = "openai/gpt-4o-mini"
 temperature = 0.7
 max_tokens = 4096
 timeout_secs = 120
+# allow_insecure_endpoint = false
+# allowed_hosts = []  # Hosts explicitly trusted with the API credential
 
 [ui]
 theme = "tokyo-night" # dark, light, tokyo-night
@@ -126,6 +154,7 @@ max_tokens = 4096
 # root = "/path/to/project"
 ignore_patterns = [".git", "target", "node_modules", "dist", "build", "*.log"]
 watch_files = false
+# protected_paths = ["my-secrets"]  # Added to the built-in deny list
 ```
 
 ### Environment variables
@@ -140,6 +169,8 @@ watch_files = false
 | `VERO_BASE_URL` | Base URL for a custom OpenAI-compatible provider |
 | `VERO_WORKSPACE` | Workspace root |
 | `VERO_MAX_ITERATIONS` | Maximum coder/reviewer attempts, from 1 to 20 |
+| `VERO_ALLOW_HOST` | Comma-separated hosts trusted with the credential |
+| `VERO_ALLOW_INSECURE_ENDPOINT` | `1`/`true` permits plain HTTP outside loopback |
 
 For an `openai-compatible` provider, a base URL is required:
 
@@ -148,17 +179,24 @@ For an `openai-compatible` provider, a base URL is required:
 provider = "openai-compatible"
 model = "your-model-id"
 base_url = "https://your-endpoint.example/v1"
+allowed_hosts = ["your-endpoint.example"]
 ```
+
+The host must be acknowledged before the credential is sent to it — with `allowed_hosts`,
+`--allow-host`, or `VERO_ALLOW_HOST`. Plain HTTP is refused unless the host is on the
+loopback interface or `--allow-insecure-endpoint` is passed.
 
 ## CLI options
 
 ```text
--c, --config <PATH>       Load a TOML configuration file
-    --provider <NAME>     Override the configured provider
-    --model <ID>          Override the configured model
--w, --workspace <PATH>    Override the workspace root
-    --check               Validate configuration and exit
-    --debug               Write logs to veronica-code.log
+-c, --config <PATH>        Load a TOML configuration file
+    --provider <NAME>      Override the configured provider
+    --model <ID>           Override the configured model
+-w, --workspace <PATH>     Override the workspace root
+    --allow-host <HOST>    Trust an additional endpoint host with the credential
+    --allow-insecure-endpoint  Permit plain HTTP outside loopback
+    --check                Validate configuration and exit
+    --debug                Write logs to veronica-code.log
 ```
 
 ## TUI controls
@@ -219,6 +257,10 @@ src/
 ├── events.rs     # Crossterm event stream
 ├── tui.rs        # Terminal lifecycle
 └── ui.rs         # Ratatui rendering and input handling
+
+docs/
+├── OPERATIONS.md          # Failure modes, runbook, reliability roadmap
+└── COMPETITIVE-ANALYSIS.md # Competitive position and gap analysis
 ```
 
 ## License

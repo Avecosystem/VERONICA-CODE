@@ -39,6 +39,14 @@ struct Args {
     #[arg(short, long, value_name = "PATH")]
     workspace: Option<PathBuf>,
 
+    /// Trust an additional API endpoint host with the API credential.
+    #[arg(long = "allow-host", value_name = "HOST")]
+    allow_host: Vec<String>,
+
+    /// Allow a plain HTTP endpoint that is not on the loopback interface.
+    #[arg(long)]
+    allow_insecure_endpoint: bool,
+
     /// Validate configuration and exit without starting the TUI.
     #[arg(long)]
     check: bool,
@@ -64,6 +72,15 @@ async fn main() -> Result<()> {
     if let Some(workspace) = args.workspace {
         config.workspace.root = Some(workspace);
     }
+    for host in args.allow_host {
+        let host = host.trim().to_string();
+        if !host.is_empty() && !config.api.allowed_hosts.iter().any(|h| h == &host) {
+            config.api.allowed_hosts.push(host);
+        }
+    }
+    if args.allow_insecure_endpoint {
+        config.api.allow_insecure_endpoint = true;
+    }
 
     config.validate()?;
 
@@ -71,6 +88,7 @@ async fn main() -> Result<()> {
         println!("Veronica Code configuration is valid.");
         println!("Provider: {}", config.api.provider);
         println!("Model: {}", config.api.model);
+        println!("Endpoint host: {}", config.get_base_host()?);
         println!(
             "API key: {}",
             if config.get_api_key().is_some() {
@@ -88,6 +106,16 @@ async fn main() -> Result<()> {
                 .unwrap_or_else(|| std::path::Path::new("."))
                 .display()
         );
+        println!(
+            "Protected paths: {}",
+            config
+                .workspace
+                .protected_paths
+                .iter()
+                .map(|path| path.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         return Ok(());
     }
 
@@ -99,10 +127,19 @@ fn init_logging(debug: bool) -> Result<()> {
         .unwrap_or_else(|_| EnvFilter::new(if debug { "debug" } else { "info" }));
 
     if debug {
-        let log_file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open("veronica-code.log")?;
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let log_file = options.open("veronica-code.log")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions("veronica-code.log", std::fs::Permissions::from_mode(0o600))?;
+        }
         tracing_subscriber::fmt()
             .with_env_filter(filter)
             .with_ansi(false)

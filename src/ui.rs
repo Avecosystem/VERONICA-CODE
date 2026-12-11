@@ -162,7 +162,7 @@ impl Ui {
             " ● Ready".into()
         };
 
-        let header = Paragraph::new(Line::from(vec![
+        let mut spans = vec![
             Span::styled(
                 title,
                 Style::default()
@@ -181,8 +181,19 @@ impl Ui {
                     self.theme.success
                 }),
             ),
-        ]))
-        .block(
+        ];
+
+        // The provider, model, and destination host of the API credential stay
+        // on screen at all times.
+        if let Some(connection) = &state.connection {
+            spans.push(Span::raw(" "));
+            spans.push(Span::styled(
+                connection.clone(),
+                Style::default().fg(self.theme.muted),
+            ));
+        }
+
+        let header = Paragraph::new(Line::from(spans)).block(
             Block::default()
                 .borders(Borders::BOTTOM)
                 .border_style(Style::default().fg(self.theme.border))
@@ -193,19 +204,23 @@ impl Ui {
     }
 
     fn render_body(&mut self, frame: &mut Frame, area: Rect, state: &AppState) {
-        // Tab bar
+        // The tab widget draws a bottom border, so it needs two rows: one for
+        // the titles and one for the border. With a single row the border
+        // consumes the whole area and the titles never appear.
+        const TAB_BAR_HEIGHT: u16 = 2;
+
         let tab_area = Rect {
             x: area.x,
             y: area.y,
             width: area.width,
-            height: 1,
+            height: TAB_BAR_HEIGHT,
         };
 
         let content_area = Rect {
             x: area.x,
-            y: area.y + 1,
+            y: area.y + TAB_BAR_HEIGHT,
             width: area.width,
-            height: area.height.saturating_sub(1),
+            height: area.height.saturating_sub(TAB_BAR_HEIGHT),
         };
 
         // Render tabs
@@ -907,6 +922,29 @@ mod tests {
         terminal
             .draw(|frame| ui.render(frame, &mut state))
             .expect("approval state should render");
+    }
+
+    #[test]
+    fn renders_the_tab_bar_with_every_view() {
+        let mut ui = Ui::new(&Config::default()).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let mut state = AppState::default();
+
+        terminal
+            .draw(|frame| ui.render(frame, &mut state))
+            .expect("tab bar should render");
+
+        let buffer = terminal.backend().buffer();
+        let row: String = (0..40)
+            .map(|x| buffer[(x, 3)].symbol().to_string())
+            .collect();
+        assert!(
+            row.contains("Chat")
+                && row.contains("Agents")
+                && row.contains("Execution")
+                && row.contains("Files"),
+            "the tab bar must show every view, got: {row:?}"
+        );
     }
 
     #[test]

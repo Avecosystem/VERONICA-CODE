@@ -35,12 +35,23 @@ impl App {
             .clone()
             .unwrap_or_else(|| std::env::current_dir().expect("current directory must exist"));
         let llm_client = LlmClient::new(&config)?;
+        let connection = Some(format!(
+            "{} · {} · {}",
+            config.api.provider,
+            config.api.model,
+            llm_client.endpoint_host()
+        ));
         let orchestrator = AgentOrchestrator::new(llm_client, workspace_root, config.clone())?;
         let (pipeline_tx, pipeline_rx) = mpsc::unbounded_channel();
 
+        let state = AppState {
+            connection,
+            ..AppState::default()
+        };
+
         Ok(Self {
             config: config.clone(),
-            state: AppState::default(),
+            state,
             tui: Tui::new()?,
             ui: Ui::new(&config)?,
             event_handler: EventHandler::new(),
@@ -244,6 +255,9 @@ impl App {
                     .set_agent_output(agent_type, output.clone(), tokens);
                 self.state
                     .add_message(MessageRole::Assistant, output, Some(agent_type));
+            }
+            PipelineEvent::Notice(notice) => {
+                self.state.add_message(MessageRole::System, notice, None);
             }
             PipelineEvent::Prepared(task) => {
                 self.task_handle = None;
