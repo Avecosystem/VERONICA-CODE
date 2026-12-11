@@ -18,8 +18,11 @@ crossterm = { version = "0.28", features = ["event-stream"] }
 tokio = { version = "1.38", features = ["full"] }
 tokio-stream = "0.1"
 
-# HTTP Client for API calls
-reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"] }
+# HTTP Client for API calls.
+# default-features = false drops native-tls, which pulls in openssl-sys on
+# Linux. Without it, cross-compiling to aarch64-unknown-linux-gnu fails
+# because the cross image has no OpenSSL development package.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "charset"] }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
