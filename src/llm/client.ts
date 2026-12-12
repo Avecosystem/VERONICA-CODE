@@ -238,19 +238,24 @@ export class LlmClient {
   }
 
   /** Perform the request with retries. Returns the parsed JSON body. */
-  private async send(request: HttpRequest, options: {signal?: AbortSignal; onRetry?: (info: RetryInfo) => void}): Promise<unknown> {
+  private async send(
+    request: HttpRequest,
+    options: {signal?: AbortSignal; onRetry?: (info: RetryInfo) => void; timeoutMs?: number; retries?: number},
+  ): Promise<unknown> {
     const endpoint = validateEndpoint(request.url, this.allowedHosts);
     if (!endpoint.ok) {
       throw new LlmErrorClass(endpoint.reason ?? 'The endpoint is not trusted.', {providerId: this.providerId});
     }
 
+    const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+    const maxRetries = options.retries ?? this.retries;
     let attempt = 0;
     let lastError: LlmError | undefined;
 
-    while (attempt <= this.retries) {
+    while (attempt <= maxRetries) {
       if (options.signal?.aborted) throw new UserAbortErrorClass();
       try {
-        return await this.attempt(request, options.signal);
+        return await this.attempt(request, options.signal, timeoutMs);
       } catch (error) {
         if (error instanceof UserAbortErrorClass) throw error;
         const llmError =
@@ -258,7 +263,7 @@ export class LlmClient {
             ? error
             : new LlmErrorClass(error instanceof Error ? error.message : String(error), {providerId: this.providerId});
         lastError = llmError;
-        const canRetry = llmError.retryable && attempt < this.retries;
+        const canRetry = llmError.retryable && attempt < maxRetries;
         if (!canRetry) throw llmError;
 
         const retryAfter = llmError.retryAfterMs;
@@ -275,9 +280,9 @@ export class LlmClient {
     throw lastError ?? new LlmErrorClass('The request failed.', {providerId: this.providerId});
   }
 
-  private async attempt(request: HttpRequest, externalSignal?: AbortSignal): Promise<unknown> {
+  private async attempt(request: HttpRequest, externalSignal?: AbortSignal, timeoutMs = this.timeoutMs): Promise<unknown> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const onExternalAbort = () => controller.abort();
     externalSignal?.addEventListener('abort', onExternalAbort, {once: true});
 
@@ -316,7 +321,7 @@ export class LlmClient {
       const name = error instanceof Error ? error.name : '';
       if (name === 'AbortError' || name === 'TimeoutError') {
         throw new LlmErrorClass(
-          `The provider did not answer within ${Math.round(this.timeoutMs / 1000)}s. It may be overloaded or unreachable.`,
+          `The provider did not answer within ${Math.round(timeoutMs / 1000)}s. It may be overloaded or unreachable.`,
           {retryable: true, providerId: this.providerId},
         );
       }

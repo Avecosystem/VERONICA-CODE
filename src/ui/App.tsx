@@ -276,11 +276,15 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
               row.name === event.agent ? {...row, status, detail: event.detail ?? '', elapsedMs} : row,
             ),
           );
-          if (event.detail) setActivity(event.agent, event.detail);
+          // A skipped stage must not steal the activity line: the last thing
+          // that really happened is the Planner's answer.
+          if (event.detail && event.status !== 'skipped') setActivity(event.agent, event.detail);
           if (event.status === 'completed') {
             pushEntry('success', `${event.agent} finished${event.detail ? `: ${event.detail.slice(0, 200)}` : ''}`);
           } else if (event.status === 'failed') {
             pushEntry('error', `${event.agent} failed: ${event.detail ?? 'unknown error'}`);
+          } else if (event.status === 'skipped') {
+            pushEntry('system', `${event.agent} skipped — ${event.detail ?? 'not needed for this request'}`);
           }
           break;
         }
@@ -327,7 +331,8 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       } else {
         messages.push({role: 'user', content: question});
       }
-      return client.chat(messages, {maxTokens: 1600});
+      // A question should be answered quickly: one retry, a shorter fuse.
+      return client.chat(messages, {maxTokens: 1600, timeoutMs: 60_000, retries: 1});
     },
     [client],
   );

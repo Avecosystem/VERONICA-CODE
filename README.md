@@ -68,6 +68,43 @@ cannot re-plan. If a stage fails, the run stops and says why.
 Inside a stage the agent may use tools for a bounded number of turns, so a
 confused model cannot loop forever.
 
+### The Planner is the gate: only real work walks the pipeline
+
+Before anything happens, the Planner reads your message and decides what kind
+of request it is. It answers in the same turn, so there is no extra call:
+
+| Intent | What you sent | What happens |
+| --- | --- | --- |
+| `answer` | a question, a greeting, "explain this" | the **Planner answers** and the run ends — the Coder, Reviewer and Executor are marked *skipped* |
+| `clarify` | something too vague to plan ("make something") | the Planner asks **one** short question and stops |
+| `build` | "make a website", "fix this bug", "add a test" | the full pipeline runs: plan → code → review → verify |
+
+So a normal message costs **one** model call instead of four, and the work you
+asked for is never mixed with three agents repeating "please describe the
+task" back at you.
+
+```
+you        hi
+· planner started
+│ planner  This is a greeting, not a task.
+│ planner  Hi! I can build a BMW website for you — tell me which model and I will plan it.
+✓ planner finished: answered — no code change needed
+· coder skipped — not needed for this request
+· reviewer skipped — not needed for this request
+· executor skipped — not needed for this request
+✓ Answered by the Planner. Files changed: none. Verification commands run: 0.
+```
+
+For a build request the Planner also hands over a **structured plan** — the
+goal, one numbered step per file and the command that proves it works. That
+plan is what the Coder implements and what the Executor verifies, so the plan
+and the code cannot drift apart.
+
+The first Planner turn has a shorter fuse than the rest of the pipeline
+(60 seconds, one retry): a provider that cannot read one message that fast is
+overloaded or too slow to be useful, and you get a readable error instead of
+minutes of silence. `/model` opens the catalogue if you want a faster model.
+
 ## 3. The human approval gate
 
 The approval gate is the product. Everything else is convenience.
@@ -261,7 +298,7 @@ plain name on a narrow one.
 
 | Mode | What happens |
 | --- | --- |
-| **Build** | the full pipeline: plan → code → review → run the tests |
+| **Build** | the full pipeline: plan → code → review → run the tests — but only for a request that really asks for work; a question is answered by the Planner |
 | **Ask** | one answer, no tools, nothing written or run |
 | **Plan** | the Planner only — a plan, no writes and no commands |
 
@@ -561,7 +598,7 @@ src/
     modelPicker.ts      choosing and filtering a model from the provider's catalogue
     modelRef.ts         vendor/name model ids (adapted from opencode, MIT)
   agents/
-    types.ts            agent/action types, tolerant JSON parser
+    types.ts            agent/action types, the intent + plan protocol, tolerant JSON parser
     prompts.ts          one system prompt per stage
     orchestrator.ts     the linear state machine and the tool loop
   safety/
@@ -643,6 +680,8 @@ checks passed` and exits non-zero if anything is broken.
 | Add the API key (the easy way) | `/api` inside the TUI → paste the key → the model is picked for you |
 | Open the full setup wizard | `/setup` inside the TUI |
 | Change the model | `/model` opens the picker (search + enter), `/model <id>` sets it directly, `/use <n>` picks the nth model |
+| Ask a question without touching your files | just type it — the Planner answers and the Coder never starts |
+| Ask for something to be built | "make a BMW website in this folder" — the full pipeline runs, every write asks for approval |
 | Make sure the whole thing works | `npm run selftest` |
 | Check only the configuration and the connection | `vero --check` |
 | Switch to another provider | `vero --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
@@ -707,6 +746,10 @@ checks passed` and exits non-zero if anything is broken.
    `*.pem`, `*.key`, `.ssh/`, `.aws/`) are never read, written or shown.
 5. **The key never reaches a log, a child process or an unacknowledged host**,
    and it is never printed back to you.
+6. **Only a build request runs the Coder.** The Planner decides the intent in
+   its first turn; a question or a greeting is answered by the Planner and the
+   remaining stages are marked *skipped* — they are never silently skipped by
+   anything else.
 
 ### 11.5 The loop, in code
 

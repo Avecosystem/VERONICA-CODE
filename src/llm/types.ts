@@ -24,6 +24,10 @@ export interface LlmRequestOptions {
   maxTokens?: number;
   signal?: AbortSignal;
   onRetry?: (info: RetryInfo) => void;
+  /** Overrides the client timeout for this request only. */
+  timeoutMs?: number;
+  /** Overrides the number of retries for this request only. */
+  retries?: number;
 }
 
 export interface HttpRequest {

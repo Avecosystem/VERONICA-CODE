@@ -38,6 +38,9 @@ import {
   type CommandRun,
   type FileChange,
   type OrchestratorEvent,
+  type PlanDocument,
+  type TaskIntent,
+  formatPlan,
   parseAgentTurn,
 } from './types.js';
 
@@ -52,11 +55,32 @@ export interface OrchestratorOptions {
   maxAgentTurns?: number;
   /** How many turns the Planner may use to inspect the workspace. */
   plannerTurns?: number;
+  /**
+   * How long the Planner may take for its first turn.
+   *
+   * The first turn is the intent gate: it only has to read one message and
+   * decide what it is. A provider that cannot do that in this time is either
+   * overloaded or too slow to be useful, so we fail fast with a readable
+   * message instead of waiting minutes for the whole pipeline to die.
+   */
+  plannerTimeoutMs?: number;
+  /** How many times the first Planner turn is retried. */
+  plannerRetries?: number;
   commandTimeoutMs?: number;
 }
 
 const MAX_TOOL_OUTPUT_CHARS = 24_000;
 const MAX_WRITE_BYTES = 2_000_000;
+/** The plan is read by three other agents, so it may be long — but not endless. */
+const MAX_PLAN_CHARS = 4_000;
+
+/** What a stage produced. */
+interface StageResult {
+  summary: string;
+  intent: TaskIntent;
+  answer?: string;
+  plan?: PlanDocument;
+}
 
 export class Orchestrator {
   readonly workspace: string;
@@ -66,6 +90,8 @@ export class Orchestrator {
   private readonly signal?: AbortSignal;
   private readonly maxAgentTurns: number;
   private readonly plannerTurns: number;
+  private readonly plannerTimeoutMs: number;
+  private readonly plannerRetries: number;
   private readonly commandTimeoutMs: number;
 
   private phaseIndex = -1;
@@ -73,6 +99,7 @@ export class Orchestrator {
   private approvalCounter = 0;
   private plan = '';
   private review = '';
+  private answer = '';
   private readonly changes: FileChange[] = [];
   private readonly commands: CommandRun[] = [];
 
@@ -83,7 +110,9 @@ export class Orchestrator {
     this.emitEvent = options.emit;
     this.signal = options.signal;
     this.maxAgentTurns = options.maxAgentTurns ?? 8;
-    this.plannerTurns = options.plannerTurns ?? 3;
+    this.plannerTurns = options.plannerTurns ?? 2;
+    this.plannerTimeoutMs = options.plannerTimeoutMs ?? 60_000;
+    this.plannerRetries = options.plannerRetries ?? 1;
     this.commandTimeoutMs = options.commandTimeoutMs ?? 120_000;
   }
 
@@ -115,6 +144,10 @@ export class Orchestrator {
     this.commands.length = 0;
     this.plan = '';
     this.review = '';
+    this.answer = '';
+
+    // The Planner is the gate: only a build request walks the whole pipeline.
+    let skipRest = false;
 
     for (const agent of PIPELINE) {
       if (!this.canTransitionTo(agent)) {
@@ -122,10 +155,23 @@ export class Orchestrator {
       }
       this.phaseIndex += 1;
       this.currentAgent = agent;
+
+      if (skipRest) {
+        this.emitEvent({type: 'phase', agent, status: 'skipped', detail: 'not needed for this request'});
+        continue;
+      }
+
       this.emitEvent({type: 'phase', agent, status: 'started'});
       try {
-        const summary = await this.runAgent(agent, task);
-        this.emitEvent({type: 'phase', agent, status: 'completed', detail: summary});
+        const result = await this.runAgent(agent, task);
+        this.emitEvent({type: 'phase', agent, status: 'completed', detail: result.summary});
+
+        if (agent === 'planner' && result.intent !== 'build') {
+          // A question, a greeting or a request that needs one more detail:
+          // the Planner answers it and the Coder never starts.
+          this.answer = result.answer ?? result.summary;
+          skipRest = true;
+        }
       } catch (error) {
         if (error instanceof UserAbortError) {
           this.emitEvent({type: 'phase', agent, status: 'failed', detail: 'cancelled'});
@@ -140,7 +186,9 @@ export class Orchestrator {
       }
     }
 
-    const summary = this.buildSummary();
+    const summary = this.answer
+      ? 'Answered by the Planner. Files changed: none. Verification commands run: 0.'
+      : this.buildSummary();
     this.emitEvent({type: 'done', summary});
   }
 
@@ -159,8 +207,8 @@ export class Orchestrator {
     this.currentAgent = agent;
     this.emitEvent({type: 'phase', agent, status: 'started'});
     try {
-      const summary = await this.runAgent(agent, task);
-      this.emitEvent({type: 'phase', agent, status: 'completed', detail: summary});
+      const result = await this.runAgent(agent, task);
+      this.emitEvent({type: 'phase', agent, status: 'completed', detail: result.summary});
     } catch (error) {
       if (error instanceof UserAbortError) {
         this.emitEvent({type: 'phase', agent, status: 'failed', detail: 'cancelled'});
@@ -180,7 +228,7 @@ export class Orchestrator {
     return `Pipeline finished. Files changed: ${files}. Verification commands run: ${commands}.`;
   }
 
-  private async runAgent(agent: AgentName, task: string): Promise<string> {
+  private async runAgent(agent: AgentName, task: string): Promise<StageResult> {
     const maxTurns = agent === 'planner' ? this.plannerTurns : this.maxAgentTurns;
     const messages: ChatMessage[] = [
       {role: 'system', content: SYSTEM_PROMPTS[agent]},
@@ -189,10 +237,18 @@ export class Orchestrator {
 
     let summary = '';
     let lastText = '';
+    let intent: TaskIntent = 'build';
+    let answer: string | undefined;
+    let plan: PlanDocument | undefined;
+
     for (let turn = 0; turn < maxTurns; turn += 1) {
       if (this.signal?.aborted) throw new UserAbortError();
+      // The first Planner turn is the intent gate, so it gets a shorter fuse.
+      const isGate = agent === 'planner' && turn === 0;
       const raw = await this.client.chat(messages, {
         signal: this.signal,
+        timeoutMs: isGate ? this.plannerTimeoutMs : undefined,
+        retries: isGate ? this.plannerRetries : undefined,
         onRetry: (info) => {
           this.emitEvent({
             type: 'log',
@@ -206,14 +262,25 @@ export class Orchestrator {
       // stage still reports what it found instead of "no result".
       lastText = (parsed.summary ?? parsed.final ?? parsed.thought ?? raw).trim();
       if (parsed.thought) this.emitEvent({type: 'message', agent, text: parsed.thought});
+      if (parsed.intent) intent = parsed.intent;
+      if (parsed.answer) answer = parsed.answer;
+      if (parsed.plan) plan = parsed.plan;
 
       if (parsed.actions.length === 0) {
+        // The Planner either answers the request or hands over a plan.
+        if (agent === 'planner' && intent !== 'build') {
+          const reply = (parsed.answer ?? parsed.summary ?? parsed.final ?? raw).trim();
+          summary = intent === 'clarify' ? 'needs one detail before it can plan' : 'answered — no code change needed';
+          this.emitEvent({type: 'message', agent, text: reply});
+          return {summary, intent, answer: reply, plan};
+        }
+
         const finalText = (parsed.final ?? parsed.summary ?? raw).trim();
         summary = finalText.length > 600 ? `${finalText.slice(0, 600)}…` : finalText;
         this.emitEvent({type: 'message', agent, text: finalText});
-        if (agent === 'planner') this.plan = finalText;
+        if (agent === 'planner') this.plan = this.planText(plan, finalText);
         if (agent === 'reviewer') this.review = finalText;
-        return summary;
+        return {summary, intent, answer, plan};
       }
 
       for (const action of parsed.actions) {
@@ -230,9 +297,23 @@ export class Orchestrator {
     });
     const fallback = lastText.length > 600 ? `${lastText.slice(0, 600)}…` : lastText;
     summary = fallback || 'no result';
-    if (agent === 'planner') this.plan = summary;
+    if (agent === 'planner') this.plan = this.planText(plan, summary);
     if (agent === 'reviewer') this.review = summary;
-    return summary;
+    return {summary, intent, answer, plan};
+  }
+
+  /**
+   * The text the other agents read as "the plan".
+   *
+   * A structured plan is kept whole — a truncated plan is a plan the Coder
+   * cannot execute. Only a plan that the model wrote as plain prose is
+   * shortened.
+   */
+  private planText(plan: PlanDocument | undefined, fallback: string): string {
+    if (!plan) return fallback;
+    const text = formatPlan(plan);
+    if (!text.trim()) return fallback;
+    return text.length > MAX_PLAN_CHARS ? `${text.slice(0, MAX_PLAN_CHARS)}…` : text;
   }
 
   private buildUserPrompt(agent: AgentName, task: string): string {

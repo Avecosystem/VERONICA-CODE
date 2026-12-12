@@ -14,10 +14,45 @@ export interface AgentAction {
   reason?: string;
 }
 
+/**
+ * What the user actually wants.
+ *
+ * - `answer`: a question, a greeting, an explanation — nothing has to be built.
+ * - `clarify`: the request is too vague to plan, one question unblocks it.
+ * - `build`: something has to be made, changed or fixed.
+ *
+ * The Planner decides this in its first turn. Everything else in the pipeline
+ * only happens for `build`, so a normal chat message costs one model call
+ * instead of four.
+ */
+export type TaskIntent = 'answer' | 'clarify' | 'build';
+
+export interface PlanStep {
+  /** The file this step creates or changes. */
+  file?: string;
+  /** What happens: create, update, delete, check… */
+  action: string;
+  /** What the step contains, in one line. */
+  detail: string;
+}
+
+export interface PlanDocument {
+  goal: string;
+  steps: PlanStep[];
+  /** The command that proves the work is correct, e.g. `npm test`. */
+  verify?: string;
+}
+
 export interface AgentTurn {
   thought: string;
   summary?: string;
   final?: string;
+  /** Set by the Planner: what kind of request this is. */
+  intent?: TaskIntent;
+  /** The reply for an `answer` or `clarify` request. */
+  answer?: string;
+  /** The plan for a `build` request. */
+  plan?: PlanDocument;
   actions: AgentAction[];
 }
 
@@ -84,6 +119,9 @@ export function parseAgentTurn(raw: string): AgentTurn {
   const thought = typeof record.thought === 'string' ? record.thought : '';
   const summary = typeof record.summary === 'string' ? record.summary : undefined;
   const final = typeof record.final === 'string' ? record.final : undefined;
+  const intent = parseIntent(record.intent);
+  const answer = typeof record.answer === 'string' ? record.answer : undefined;
+  const plan = parsePlan(record.plan);
   const actions: AgentAction[] = [];
   if (Array.isArray(record.actions)) {
     for (const item of record.actions) {
@@ -99,7 +137,79 @@ export function parseAgentTurn(raw: string): AgentTurn {
       actions.push(normalised);
     }
   }
-  return {thought, summary, final, actions};
+  return {thought, summary, final, intent, answer, plan, actions};
+}
+
+function parseIntent(value: unknown): TaskIntent | undefined {
+  if (typeof value !== 'string') return undefined;
+  const intent = value.trim().toLowerCase();
+  if (intent === 'answer' || intent === 'clarify' || intent === 'build') return intent;
+  // Models like to write "build_task" or "question"; accept the obvious ones.
+  if (intent.startsWith('build') || intent.startsWith('code') || intent.startsWith('implement')) return 'build';
+  if (intent.startsWith('clarif')) return 'clarify';
+  if (intent.startsWith('answer') || intent.startsWith('question') || intent.startsWith('chat')) return 'answer';
+  return undefined;
+}
+
+/**
+ * Read the plan of a build request.
+ *
+ * The shape is forgiving on purpose: models write `plan` as an object with
+ * steps, as an object with only a goal, or as a plain string. All three are
+ * turned into the same structure so the Coder always gets something usable.
+ */
+export function parsePlan(value: unknown): PlanDocument | undefined {
+  if (typeof value === 'string') {
+    const goal = value.trim();
+    return goal ? {goal, steps: []} : undefined;
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const goal = typeof record.goal === 'string' ? record.goal.trim() : '';
+  const verify = typeof record.verify === 'string' && record.verify.trim() ? record.verify.trim() : undefined;
+  const steps: PlanStep[] = [];
+  if (Array.isArray(record.steps)) {
+    for (const item of record.steps) {
+      if (typeof item === 'string') {
+        const detail = item.trim();
+        if (detail) steps.push({action: 'do', detail});
+        continue;
+      }
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const step = item as Record<string, unknown>;
+      const detail =
+        typeof step.detail === 'string'
+          ? step.detail.trim()
+          : typeof step.description === 'string'
+            ? step.description.trim()
+            : typeof step.action === 'string'
+              ? step.action.trim()
+              : '';
+      if (!detail) continue;
+      const file = typeof step.file === 'string' && step.file.trim() ? step.file.trim() : undefined;
+      const action = typeof step.action === 'string' && step.action.trim() ? step.action.trim() : 'do';
+      steps.push({file, action, detail});
+    }
+  }
+  if (!goal && steps.length === 0) return undefined;
+  return {goal: goal || (steps[0]?.detail ?? ''), steps, verify};
+}
+
+/**
+ * Render a plan as the text the other agents read.
+ *
+ * One step is one line and every line names the file it touches, so the Coder
+ * can turn the plan into concrete writes instead of re-planning it.
+ */
+export function formatPlan(plan: PlanDocument): string {
+  const lines: string[] = [];
+  if (plan.goal) lines.push(`Goal: ${plan.goal}`);
+  plan.steps.forEach((step, index) => {
+    const file = step.file ? `${step.file} — ` : '';
+    lines.push(`${index + 1}. [${step.action}] ${file}${step.detail}`);
+  });
+  if (plan.verify) lines.push(`Verify with: ${plan.verify}`);
+  return lines.join('\n');
 }
 
 function extractJsonObject(text: string): string | null {

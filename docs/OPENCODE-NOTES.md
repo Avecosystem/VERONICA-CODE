@@ -51,6 +51,25 @@ source, so nothing was copied from it — only its behaviour was observed.
 | The command list keeps a fixed frame while you type | opencode / Claude Code command menus | `src/ui/components/CommandPalette.tsx` |
 | The newest output stays in sight | Codex and opencode scroll to the bottom | `src/ui/components/OutputPane.tsx` |
 | The agent that is running is always visible | Codex status line, opencode pipeline strip | `src/ui/components/PipelineBar.tsx` (live activity line) |
+| The first agent decides whether the other agents are needed at all | Claude Code decides per message whether it needs tools; opencode classifies the request before it acts | `src/agents/types.ts` (`intent`), `src/agents/orchestrator.ts` (the gate) |
+| A plan is a structured document, not prose | Codex plan/apply split, opencode task tool | `src/agents/types.ts` (`PlanDocument`), `src/agents/prompts.ts` |
+
+### The intent gate
+
+The four agents used to run for **every** message, so a "hi" woke up four
+models and produced four copies of "please describe the task". Now the Planner
+reads the message first and returns an intent in the same turn:
+
+| Intent | Meaning | What runs |
+| --- | --- | --- |
+| `answer` | a question, a greeting, an explanation | the Planner answers; Coder, Reviewer and Executor are marked *skipped* |
+| `clarify` | too vague to plan | the Planner asks one question; the pipeline stops |
+| `build` | real work | the full pipeline, with a structured plan |
+
+That is the same idea the reference CLIs use: Claude Code decides from the
+message whether it needs a tool at all, and opencode classifies the request
+before it starts acting. The pipeline is still strictly forward-only — a stage
+is only skipped when the Planner itself said the request needs no work.
 
 The two changes that matter most for the "the work is invisible" complaint:
 
