@@ -160,7 +160,8 @@ Planner → Coder → Reviewer → Executor  ·  openrouter · openai/gpt-4o-min
 ```
 
 There is **no blocking wizard**. Type `/api`, paste the key, and the tool
-picks a model for you:
+picks a model for you — then opens the catalogue of your API so you can pick
+another one:
 
 ```
 /api
@@ -168,7 +169,13 @@ picks a model for you:
    ▌ API key: ••••••••••••••••••••••••••
    ✓ API key stored locally (never printed).
    ✓ Model chosen for you: openai/gpt-4o-mini
-   Change it whenever you like: /models → /use <n>, or /model <id>.
+   · 431 model(s) available — search and pick one below, or press esc to keep this one.
+╭────────────────────────────────────────────────────────────────────────────╮
+│ models OpenRouter  431 total                                                 │
+│ search gpt▌                                                                  │
+│ ❯ gpt-4o-mini                          128k                                   │
+│   gpt-4.1-mini                         128k                                   │
+╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
 The key is stored in the platform-native config directory with **owner-only
@@ -184,8 +191,26 @@ key, endpoint, model and a connection test before anything is stored.
 | A specific provider | `/api anthropic` → paste the key → the model is picked for you |
 | The guided wizard | `/setup` → provider → key → endpoint → model → test |
 
-Change the model whenever you like: `/models` lists what the provider offers,
-`/use 3` picks one by number, `/model <id>` sets it directly.
+Change the model whenever you like: `/models` opens the catalogue of your API
+with a search field, `/use 3` picks one by number, `/model <id>` sets it
+directly.
+
+### The model picker
+
+`/models` (and `/model` without an argument) opens the catalogue of the API
+that is configured right now:
+
+- the headline shows **the name of the API and the total number of models**;
+- typing filters the list — the count of matches is shown next to the total;
+- `↑` / `↓` move, `Enter` selects, `Esc` closes the picker and keeps the
+  current model;
+- the picked model is written to the config file, so the next session starts
+  with it.
+
+The card under the input always shows the **real API** and the **model that is
+actually sent** — `Build · openai/gpt-4o-mini · OpenRouter`. For an endpoint
+that is not a known provider, its host is shown instead: `Build · my-model ·
+api.example.com`.
 
 ## 6. Using Veronica Code
 
@@ -193,8 +218,9 @@ The TUI is a single screen with four bands and a floating prompt:
 
 ```
 ▌ VERONICA CODE │ Build                                                      ● idle
-openrouter · openai/gpt-4o-mini                                    /private/your/project
+OpenRouter · openai/gpt-4o-mini                                 /private/your/project
 ● planner 0.0s › ● coder 1.4s › ○ reviewer › ○ executor
+coder │ wrote src/index.ts — 42 lines
 · ✓ planner finished: create the landing page
 · ⚠ approval requested: Create index.html
 ╭────────────────────────────────────────────────────────────────────────────╮
@@ -206,18 +232,21 @@ openrouter · openai/gpt-4o-mini                                    /private/you
 │ [y] approve [n] deny · Esc denies                                           │
 ╰────────────────────────────────────────────────────────────────────────────╯
   ❯ Describe a task, or type / for the command palette
-  Build · openai/gpt-4o-mini · openrouter · openai
+  Build · openai/gpt-4o-mini · OpenRouter
                                               enter sends · shift+tab mode · ctrl+p commands
 /private/your/project                                                     veronica-code v0.1.0
 ```
 
-- **Top bar** — name, mode, live status, provider, model and the workspace.
+- **Top bar** — name, mode, live status, API, model and the workspace.
 - **Pipeline strip** — `Planner › Coder › Reviewer › Executor`, the active stage
-  spins and the finished ones turn green.
+  spins and the finished ones turn green. The second line shows the **live
+  activity of the stage that is running**, so the work of the agents is
+  visible without scrolling.
 - **Transcript** — every line is tagged with its origin (`you`, `planner`,
-  `tool`, `▲` for an approval, `✓` for a success).
-- **Prompt card** — the input with its orange accent bar, plus the mode,
-  provider, model and wire format.
+  `tool`, `▲` for an approval, `✓` for a success). A long answer is shown
+  line by line and the pane keeps its end in sight.
+- **Prompt card** — the input with its orange accent bar, plus the mode, the
+  model and the name of the API.
 - **Hints and footer** — the keys for the current state, the workspace and the
   version.
 - **Sidebar** (wide terminals only) — session, pipeline, context and provider.
@@ -274,9 +303,9 @@ one-line description.
 | `/providers` | list every built-in provider preset |
 | `/provider <id\|url> [style] [auth]` | switch provider, endpoint, wire format and credential style |
 | `/endpoint [url]` | show or set the API endpoint |
-| `/models` | fetch the model catalogue from the provider |
+| `/models` | open the catalogue of the API — the total count, a search field and the list |
 | `/use <n\|id>` | switch to a model by number (from `/models`) or by id |
-| `/model <id>` | set the model directly |
+| `/model [id]` | open the catalogue, or set the model directly when an id is given |
 | `/api [provider]` | **the easy way** — ask for the key, store it and pick a model |
 | `/key` | set the API key (masked, stored locally, never printed) |
 | `/setup` | open the full setup wizard (provider, key, endpoint, model, test) |
@@ -304,7 +333,7 @@ or download one, and it becomes a command you can run by its name.
 
 ```
 /skill new deploy
-✓ created …/veronica-code/skills/deploy.md
+created …/veronica-code/skills/deploy.md
 Edit the file, then run it with /deploy.
 ```
 
@@ -414,15 +443,23 @@ an error — set the model id with `/model <id>`.
 Gemini's key is sent as a header, never as a query parameter, so it does not
 leak into access logs or `Referer` headers.
 
-Switching provider or model is instant and does not require a restart:
+Switching provider or model is instant and does not require a restart. The
+catalogue of the API is fetched from the API itself, so it always shows the
+models *your* account can use:
 
 ```
 /models
-  1. anthropic/claude-sonnet-4.5  (200000 ctx)
-  2. openai/gpt-4o-mini           (128000 ctx)
-  3. qwen/qwen-2.5-coder-32b
-/use 3
+╭────────────────────────────────────────────────────────────────────────────╮
+│ models OpenRouter  431 total                                                 │
+│ search gpt▌                                                                  │
+│ ❯ gpt-4o-mini                          128k                                   │
+│   gpt-4.1-mini                         128k                                   │
+╰────────────────────────────────────────────────────────────────────────────╯
 ```
+
+Type to search, `↑` / `↓` to move, `Enter` to use the model, `Esc` to keep the
+current one. The old numbered list still works: `/use 3` picks the third model
+of the catalogue.
 
 A **custom** endpoint has to be acknowledged once, because a credential should
 never be sent to a host you did not choose:
@@ -521,7 +558,8 @@ src/
     types.ts            chat + error types
     providers.ts        OpenAI-compatible, Anthropic and Gemini adapters
     client.ts           timeout, retry with backoff, redirect refusal
-    modelPicker.ts      choosing a sensible model from the provider's catalogue
+    modelPicker.ts      choosing and filtering a model from the provider's catalogue
+    modelRef.ts         vendor/name model ids (adapted from opencode, MIT)
   agents/
     types.ts            agent/action types, tolerant JSON parser
     prompts.ts          one system prompt per stage
@@ -540,10 +578,12 @@ src/
     userSkills.ts       loading, creating and installing the user's own skills
     logo.ts             the block wordmark and its colour ramp
     fit.ts              cutting text to a width so no band ever wraps
+    providerName.ts     the real API name (preset label or endpoint host)
     theme.ts            colour palette and the Build / Ask / Plan modes
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
-                        sidebar, output pane, approval dialog, splash, setup wizard
+                        sidebar, output pane, model picker, approval dialog,
+                        splash, setup wizard
   version.ts            the package version, read without importing the CLI
 scripts/
   clean.mjs             removes dist/
@@ -564,6 +604,16 @@ parser, the pipeline's forward-only transition, the provider adapters (all
 three wire formats and all four credential styles), the skill registry, your
 own skills, the wordmark, the model picker and the text fitting that keeps the
 layout from wrapping.
+
+The interface itself is verified against a real terminal, not a mock: a PTY
+harness drives the built CLI against a local fake provider and asserts on the
+raw byte stream. It covers the approval gate in both directions (approve writes
+the file and runs the command, deny writes nothing), the `/api` flow with a
+masked key, the searchable model picker (open, count, search, select, persist,
+re-open), the splash at 130×40 and the narrow 40×24 layout. A separate
+measurement types into the command palette and compares the rendered rows
+before and after each keystroke, which is how the palette flicker was caught
+and proved fixed.
 
 ### The live self-test
 
@@ -592,12 +642,12 @@ checks passed` and exits non-zero if anything is broken.
 | Start the UI | `vero` |
 | Add the API key (the easy way) | `/api` inside the TUI → paste the key → the model is picked for you |
 | Open the full setup wizard | `/setup` inside the TUI |
-| Change the model | `/models` → `/use 3`, or `/model <id>` |
+| Change the model | `/model` opens the picker (search + enter), `/model <id>` sets it directly, `/use <n>` picks the nth model |
 | Make sure the whole thing works | `npm run selftest` |
 | Check only the configuration and the connection | `vero --check` |
 | Switch to another provider | `vero --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
 | Store a key | `VERONICA_API_KEY='…' vero --provider openrouter --configure`, or `/api` inside the TUI |
-| See which models exist | `vero --list-models`, or `/models` then `/use 3` |
+| See which models exist | `vero --list-models`, or `/models` to search the catalogue in the TUI |
 | See which providers exist | `vero --list-providers`, or `/providers` |
 | Write a skill of your own | `/skill new deploy` → edit the file → run `/deploy` |
 | Download a skill | `/skill install https://example.com/skill.md` → run it by name |

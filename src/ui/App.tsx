@@ -10,7 +10,7 @@ import {
   type OrchestratorEvent,
 } from '../agents/types.js';
 import {LlmClient} from '../llm/client.js';
-import {pickDefaultModel} from '../llm/modelPicker.js';
+import {filterModels, pickDefaultModel} from '../llm/modelPicker.js';
 import type {ChatMessage, ModelEntry} from '../llm/types.js';
 import {saveStoredConfig, type ResolvedConfig} from '../config.js';
 import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
@@ -19,6 +19,7 @@ import {readVersion} from '../version.js';
 import {ApprovalModal, approvalModalRows} from './components/ApprovalModal.js';
 import {CommandPalette} from './components/CommandPalette.js';
 import {Footer, Hints} from './components/Footer.js';
+import {ModelPicker, modelPickerRows} from './components/ModelPicker.js';
 import {OutputPane} from './components/OutputPane.js';
 import {PipelineBar} from './components/PipelineBar.js';
 import {PromptCard} from './components/PromptCard.js';
@@ -35,6 +36,7 @@ import {
   type SkillContext,
 } from './skills.js';
 import {loadUserSkills, type UserSkillDefinition} from './userSkills.js';
+import {providerDisplayName} from './providerName.js';
 import {MODES, type UiMode} from './theme.js';
 import type {AgentRow, EntryKind, TranscriptEntry} from './types.js';
 
@@ -57,15 +59,17 @@ const VERSION = readVersion();
  * longer scrollback.
  */
 const TOP_ROWS = 2;
-const PIPELINE_ROWS = 1;
+const PIPELINE_ROWS = 2;
 const PROMPT_ROWS = 2;
 const HINTS_ROWS = 1;
 const FOOTER_ROWS = 1;
 const PALETTE_CHROME_ROWS = 4;
 const MIN_TRANSCRIPT_ROWS = 3;
+/** How many models the picker shows at once. */
+const MODEL_PICKER_ROWS = 10;
 
 function initialRows(): AgentRow[] {
-  return AGENT_NAMES.map((name) => ({name, status: 'idle', detail: '', elapsedMs: 0}));
+  return AGENT_NAMES.map((name) => ({name, status: 'idle', detail: '', activity: '', elapsedMs: 0}));
 }
 
 function nextMode(mode: UiMode): UiMode {
@@ -79,7 +83,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   const terminalRows = stdout?.rows ?? 24;
   const terminalColumns = stdout?.columns ?? 100;
 
-  const [mode, setMode] = useState<'setup' | 'main'>('main');
+  const [mode, setMode] = useState<'setup' | 'main' | 'models'>('main');
   const [uiMode, setUiMode] = useState<UiMode>('build');
   const [settings, setSettings] = useState({
     provider: config.provider,
@@ -110,6 +114,12 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   });
   const [userSkills, setUserSkills] = useState<UserSkillDefinition[]>([]);
   const [approvals, setApprovals] = useState(0);
+  // The model picker.
+  const [modelQuery, setModelQuery] = useState('');
+  const [modelCursor, setModelCursor] = useState(0);
+  const [modelIndex, setModelIndex] = useState(0);
+  const [modelLoading, setModelLoading] = useState(false);
+  const [modelError, setModelError] = useState('');
 
   // Keyboard plumbing.
   //
@@ -134,6 +144,11 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   const settingsRef = useRef(settings);
   const submitRef = useRef<(override?: string) => void>(() => undefined);
   const onExitRef = useRef(onExit);
+  const modelsRef = useRef<ModelEntry[]>([]);
+  const modelQueryRef = useRef(modelQuery);
+  const modelCursorRef = useRef(modelCursor);
+  const modelIndexRef = useRef(modelIndex);
+  const activeAgentRef = useRef<AgentName | ''>('');
 
   inputRef.current = input;
   cursorRef.current = cursor;
@@ -145,6 +160,10 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   uiModeRef.current = uiMode;
   settingsRef.current = settings;
   onExitRef.current = onExit;
+  modelsRef.current = models;
+  modelQueryRef.current = modelQuery;
+  modelCursorRef.current = modelCursor;
+  modelIndexRef.current = modelIndex;
 
   const resolverRef = useRef<((approved: boolean) => void) | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -165,10 +184,23 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
     [settings],
   );
 
+  /**
+   * Add lines to the transcript.
+   *
+   * A message with several lines is stored line by line, so the transcript
+   * can always show the end of a long answer instead of dropping it whole.
+   * The label is only repeated on the first line of a message.
+   */
   const pushEntry = useCallback((kind: EntryKind, text: string, label?: string) => {
+    const parts = text.split(/\r?\n/);
     setEntries((current) => {
-      const entry: TranscriptEntry = {id: ++entryId.current, kind, text, ...(label ? {label} : {})};
-      const next = [...current, entry];
+      const added: TranscriptEntry[] = parts.map((part, index) => ({
+        id: ++entryId.current,
+        kind,
+        text: part,
+        ...(label && index === 0 ? {label} : {}),
+      }));
+      const next = [...current, ...added];
       return next.length > MAX_TRANSCRIPT_ENTRIES ? next.slice(next.length - MAX_TRANSCRIPT_ENTRIES) : next;
     });
   }, []);
@@ -202,16 +234,34 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
     resolver?.(approved);
   }, []);
 
+  /**
+   * Remember what an agent is doing right now.
+   *
+   * The pipeline strip shows this line while the pipeline runs, so the work
+   * of the agents is visible without scrolling the transcript.
+   */
+  const setActivity = useCallback((agent: AgentName | '', text: string) => {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    if (!clean || !agent) return;
+    const short = clean.length > 140 ? `${clean.slice(0, 139)}…` : clean;
+    setRows((current) =>
+      current.map((row) => (row.name === agent ? {...row, activity: short} : row)),
+    );
+  }, []);
+
   const handleEvent = useCallback(
     (event: OrchestratorEvent) => {
       switch (event.type) {
         case 'phase': {
           setPhase(event.agent);
+          activeAgentRef.current = event.agent;
           if (event.status === 'started') {
             phaseStart.current[event.agent] = Date.now();
             setRows((current) =>
               current.map((row) =>
-                row.name === event.agent ? {...row, status: 'active', detail: '', elapsedMs: 0} : row,
+                row.name === event.agent
+                  ? {...row, status: 'active', detail: '', activity: 'thinking…', elapsedMs: 0}
+                  : row,
               ),
             );
             pushEntry('system', `${event.agent} started`);
@@ -226,6 +276,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
               row.name === event.agent ? {...row, status, detail: event.detail ?? '', elapsedMs} : row,
             ),
           );
+          if (event.detail) setActivity(event.agent, event.detail);
           if (event.status === 'completed') {
             pushEntry('success', `${event.agent} finished${event.detail ? `: ${event.detail.slice(0, 200)}` : ''}`);
           } else if (event.status === 'failed') {
@@ -235,12 +286,15 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         }
         case 'message':
           pushEntry('agent', event.text, event.agent);
+          if (event.agent !== 'system') setActivity(event.agent, event.text);
           break;
         case 'log':
           pushEntry('tool', event.text);
+          setActivity(activeAgentRef.current, event.text);
           break;
         case 'approval':
           pushEntry('approval', `approval requested: ${event.request.title}`);
+          setActivity(activeAgentRef.current, `waiting for approval: ${event.request.title}`);
           break;
         case 'approval-resolved':
           pushEntry(
@@ -256,7 +310,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
           break;
       }
     },
-    [pushEntry, rows],
+    [pushEntry, rows, setActivity],
   );
 
   const askModel = useCallback(
@@ -356,22 +410,83 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
 
   const saveConfig = useCallback(
     (includeKey: boolean, allowedHosts?: string[]) => {
-      const hosts = allowedHosts ?? settings.allowedHosts;
+      // The ref is read instead of the state, so a change that was just made
+      // by a skill is written to the file as well.
+      const current = settingsRef.current;
+      const hosts = allowedHosts ?? current.allowedHosts;
       try {
         saveStoredConfig({
-          provider: settings.provider,
-          baseUrl: settings.baseUrl,
-          model: settings.model,
-          ...(includeKey && settings.apiKey ? {apiKey: settings.apiKey} : {}),
-          apiStyle: settings.apiStyle,
-          authStyle: settings.authStyle,
+          provider: current.provider,
+          baseUrl: current.baseUrl,
+          model: current.model,
+          ...(includeKey && current.apiKey ? {apiKey: current.apiKey} : {}),
+          apiStyle: current.apiStyle,
+          authStyle: current.authStyle,
           ...(hosts.length > 0 ? {allowedHosts: hosts} : {}),
         });
       } catch (error) {
         pushEntry('error', `could not save the settings: ${error instanceof Error ? error.message : String(error)}`);
       }
     },
-    [pushEntry, settings],
+    [pushEntry],
+  );
+
+  /**
+   * Open the model picker.
+   *
+   * The catalogue of the API is fetched when it is not known yet. The user
+   * can then search inside it and pick the model that should be used.
+   */
+  const openModelPicker = useCallback(async () => {
+    setModelQuery('');
+    setModelCursor(0);
+    setModelIndex(0);
+    setModelError('');
+    setModelLoading(true);
+    setMode('models');
+    if (modelsRef.current.length > 0) {
+      setModelLoading(false);
+      return;
+    }
+    try {
+      const list = await client.listModels();
+      setModels(list);
+      modelsRef.current = list;
+    } catch (error) {
+      const code = (error as {code?: string}).code;
+      setModelError(
+        code === 'no-catalogue'
+          ? 'This endpoint does not publish a model catalogue — press esc to go back.'
+          : `Could not fetch the model list: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      setModelLoading(false);
+    }
+  }, [client]);
+
+  /** Use a model and remember it for the next session. */
+  const selectModel = useCallback(
+    (model: ModelEntry) => {
+      const next = {...settingsRef.current, model: model.id};
+      settingsRef.current = next;
+      setSettings(next);
+      try {
+        saveStoredConfig({
+          provider: next.provider,
+          baseUrl: next.baseUrl,
+          model: next.model,
+          ...(next.apiKey ? {apiKey: next.apiKey} : {}),
+          apiStyle: next.apiStyle,
+          authStyle: next.authStyle,
+          ...(next.allowedHosts.length > 0 ? {allowedHosts: next.allowedHosts} : {}),
+        });
+      } catch (error) {
+        pushEntry('error', `could not save the model: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      pushEntry('success', `model set to ${model.id}`);
+      setMode('main');
+    },
+    [pushEntry],
   );
 
   /**
@@ -413,6 +528,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       try {
         const models = await probe.listModels();
         setModels(models);
+        modelsRef.current = models;
         const picked = pickDefaultModel(models, {provider: next.provider, current: next.model});
         if (!picked) {
           pushEntry('system', 'The provider does not publish a model list — set one with /model <id>.');
@@ -435,7 +551,11 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
           // The key is already stored; a failed model write is not fatal.
         }
         pushEntry('success', `Model chosen for you: ${picked}`);
-        pushEntry('system', 'Change it whenever you like: /models → /use <n>, or /model <id>.');
+        pushEntry(
+          'system',
+          `${models.length} model(s) available — search and pick one below, or press esc to keep this one.`,
+        );
+        void openModelPicker();
       } catch (error) {
         const code = (error as {code?: string}).code;
         pushEntry(
@@ -446,7 +566,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         );
       }
     },
-    [pushEntry],
+    [pushEntry, openModelPicker],
   );
 
   /** Re-read the skills the user wrote or installed. */
@@ -530,7 +650,15 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       version: VERSION,
       transcriptChars: () => entries.reduce((total, entry) => total + entry.text.length, 0),
       emit: pushEntry,
-      setSettings: (patch) => setSettings((current) => ({...current, ...patch})),
+      setSettings: (patch) => {
+        setSettings((current) => {
+          const next = {...current, ...patch};
+          // The ref is updated right away, so a skill can save the new value
+          // without waiting for the next render.
+          settingsRef.current = next;
+          return next;
+        });
+      },
       setMode: setUiMode,
       openPalette: () => {
         setInput('/');
@@ -541,6 +669,9 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         setKeyPrompt({active: true, value: '', autoModel: Boolean(options?.autoModel)});
       },
       openSetup: () => setMode('setup'),
+      openModelPicker: () => {
+        void openModelPicker();
+      },
       refreshUserSkills,
       clear: () => setEntries([]),
       exit: () => onExitRef.current(),
@@ -561,6 +692,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       listModels,
       listWorkspaceDir,
       models,
+      openModelPicker,
       pushEntry,
       readWorkspaceFile,
       refreshUserSkills,
@@ -819,6 +951,72 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
 
   useInput(handleKey, {isActive: mode === 'main'});
 
+  /**
+   * The keyboard of the model picker.
+   *
+   * It is a second handler instead of a branch of the main one, so the prompt
+   * can never receive a key while the picker is open.
+   */
+  const handleModelKey = useCallback(
+    (typed: string, key: Key) => {
+      if (key.ctrl && typed === 'c') {
+        onExitRef.current();
+        return;
+      }
+      if (key.escape) {
+        setMode('main');
+        return;
+      }
+      if (key.return) {
+        const list = filterModels(modelsRef.current, modelQueryRef.current);
+        const model = list[modelIndexRef.current] ?? list[0];
+        if (!model) {
+          pushEntry('error', 'No model matches the search.');
+          return;
+        }
+        selectModel(model);
+        return;
+      }
+      if (key.upArrow || key.downArrow) {
+        const list = filterModels(modelsRef.current, modelQueryRef.current);
+        if (list.length === 0) return;
+        const delta = key.upArrow ? -1 : 1;
+        const next = (modelIndexRef.current + delta + list.length) % list.length;
+        modelIndexRef.current = next;
+        setModelIndex(next);
+        return;
+      }
+      if (key.leftArrow) {
+        setModelCursor((value) => Math.max(0, value - 1));
+        return;
+      }
+      if (key.rightArrow) {
+        setModelCursor((value) => Math.min(modelQueryRef.current.length, value + 1));
+        return;
+      }
+      if (key.backspace || key.delete) {
+        const current = modelQueryRef.current;
+        const position = Math.min(modelCursorRef.current, current.length);
+        const next = current.slice(0, Math.max(0, position - 1)) + current.slice(position);
+        setModelQuery(next);
+        setModelCursor(Math.max(0, position - 1));
+        setModelIndex(0);
+        return;
+      }
+      if (typed && !key.ctrl && !key.meta) {
+        const cleaned = typed.replace(/[\x00-\x1f\x7f]/g, '');
+        if (!cleaned) return;
+        const next = modelQueryRef.current + cleaned;
+        setModelQuery(next);
+        setModelCursor(next.length);
+        setModelIndex(0);
+      }
+    },
+    [pushEntry, selectModel],
+  );
+
+  useInput(handleModelKey, {isActive: mode === 'models'});
+
   if (mode === 'setup') {
     return (
       <SetupWizard
@@ -857,27 +1055,40 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
     description: skill.description,
     category: skill.category,
   }));
-  const paletteOpen = input.startsWith('/') && !pending && !keyPrompt.active;
+  const paletteOpen = mode === 'main' && input.startsWith('/') && !pending && !keyPrompt.active;
   const showSidebar = terminalColumns >= 100;
+  const pickerOpen = mode === 'models';
+  // The real name of the API, not the wire format.
+  const providerName = providerDisplayName(settings.provider, settings.baseUrl);
+  // The command column is measured from the whole registry, so the palette
+  // keeps its shape while the user types.
+  const paletteNameWidth = Math.min(
+    18,
+    Math.max(8, ...allSkills().map((skill) => skill.name.length + 2)),
+  );
 
   // Work out how many rows every part of the screen gets before anything is
   // rendered, so the total always fits the terminal.
-  const fixedRows = TOP_ROWS + PIPELINE_ROWS + PROMPT_ROWS + HINTS_ROWS + FOOTER_ROWS;
+  const promptRows = pickerOpen ? 0 : PROMPT_ROWS;
+  const fixedRows = TOP_ROWS + PIPELINE_ROWS + promptRows + HINTS_ROWS + FOOTER_ROWS;
   const modalRows = pending ? approvalModalRows(pending) : 0;
   const paletteBudget = Math.max(0, terminalRows - fixedRows - modalRows - MIN_TRANSCRIPT_ROWS);
   const paletteVisible = paletteOpen
     ? Math.min(12, Math.max(3, paletteBudget - PALETTE_CHROME_ROWS))
     : 0;
-  const paletteRows = paletteOpen
-    ? (paletteItems.length === 0 ? PALETTE_CHROME_ROWS + 1 : paletteVisible + PALETTE_CHROME_ROWS)
-    : 0;
+  // The palette always keeps the same height, also when nothing matches.
+  const paletteRows = paletteOpen ? paletteVisible + PALETTE_CHROME_ROWS : 0;
+  const pickerBudget = Math.max(0, terminalRows - fixedRows - modalRows - MIN_TRANSCRIPT_ROWS);
+  const pickerVisible = pickerOpen ? Math.max(1, Math.min(MODEL_PICKER_ROWS, pickerBudget - 5)) : 0;
+  const pickerRows = pickerOpen ? modelPickerRows(pickerVisible) : 0;
   const outputHeight = Math.max(
     MIN_TRANSCRIPT_ROWS,
-    terminalRows - fixedRows - modalRows - paletteRows,
+    terminalRows - fixedRows - modalRows - paletteRows - pickerRows,
   );
   const transcriptWidth = Math.max(40, terminalColumns - (showSidebar ? 30 : 0));
   const modeLabel = MODES.find((entry) => entry.id === uiMode);
   const lastTask = [...entries].reverse().find((entry) => entry.kind === 'user')?.text ?? '';
+  const filteredModels = filterModels(models, modelQuery);
 
   return (
     <Box flexDirection="column" width={terminalColumns} height={terminalRows} overflow="hidden">
@@ -888,7 +1099,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
           status={busy ? 'working' : 'idle'}
           phase={phase}
           workspace={workspace}
-          provider={settings.provider}
+          providerName={providerName}
           model={settings.model}
           width={terminalColumns}
         />
@@ -903,7 +1114,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
               version={VERSION}
               width={transcriptWidth}
               height={outputHeight}
-              status={settings.apiKey ? `${settings.provider} · ${settings.model}` : 'no API key yet — type /api'}
+              status={settings.apiKey ? `${providerName} · ${settings.model}` : 'no API key yet — type /api'}
             />
           ) : (
             <OutputPane
@@ -919,7 +1130,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
             rows={rows}
             task={lastTask}
             mode={modeLabel?.label ?? uiMode}
-            provider={settings.provider}
+            provider={providerName}
             model={settings.model}
             endpoint={settings.baseUrl}
             transcriptChars={entries.reduce((total, entry) => total + entry.text.length, 0)}
@@ -935,21 +1146,37 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
             query={input.slice(1)}
             width={terminalColumns}
             maxVisible={paletteVisible}
+            nameWidth={paletteNameWidth}
+          />
+        </Box>
+      ) : null}
+      {pickerOpen ? (
+        <Box flexShrink={0}>
+          <ModelPicker
+            models={models}
+            query={modelQuery}
+            cursor={modelCursor}
+            selected={Math.min(modelIndex, Math.max(0, filteredModels.length - 1))}
+            providerName={providerName}
+            currentModel={settings.model}
+            width={terminalColumns}
+            maxVisible={pickerVisible}
+            loading={modelLoading}
+            error={modelError}
           />
         </Box>
       ) : null}
       <Box flexShrink={0}>
         {pending ? (
           <ApprovalModal request={pending} />
-        ) : (
+        ) : pickerOpen ? null : (
           <PromptCard
             value={input}
             cursor={cursor}
             busy={busy}
             mode={uiMode}
-            provider={settings.provider}
+            providerName={providerName}
             model={settings.model}
-            apiStyle={settings.apiStyle}
             placeholder="Describe a task, or type / for the command palette"
             width={transcriptWidth}
             {...(keyPrompt.active
@@ -962,9 +1189,11 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         <Hints
           width={terminalColumns}
           hints={
-            busy
-              ? 'ctrl+c cancels · pageup/pagedown scroll · y/n approve'
-              : 'enter sends · shift+tab mode · ctrl+p commands · /api adds a key'
+            pickerOpen
+              ? 'type to search · ↑↓ move · enter select · esc cancel'
+              : busy
+                ? 'ctrl+c cancels · pageup/pagedown scroll · y/n approve'
+                : 'enter sends · shift+tab mode · ctrl+p commands · /api adds a key'
           }
         />
       </Box>

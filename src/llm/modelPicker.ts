@@ -37,6 +37,22 @@ export interface PickModelOptions {
 }
 
 /**
+ * Search the catalogue.
+ *
+ * The query is matched against the full id and the label, so both
+ * `gpt-4o` and `openai/gpt-4o` find the same model.
+ */
+export function filterModels(models: readonly ModelEntry[], query: string): ModelEntry[] {
+  const value = query.trim().toLowerCase();
+  if (!value) return [...models];
+  return models.filter(
+    (model) =>
+      model.id.toLowerCase().includes(value) ||
+      (model.label ?? '').toLowerCase().includes(value),
+  );
+}
+
+/**
  * Pick the model that should be used by default.
  *
  * The order is:

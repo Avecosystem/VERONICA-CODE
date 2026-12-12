@@ -15,5 +15,7 @@ export interface AgentRow {
   name: AgentName;
   status: 'idle' | 'active' | 'done' | 'failed' | 'blocked' | 'skipped';
   detail: string;
+  /** The last thing this agent said or did — shown in the pipeline strip. */
+  activity: string;
   elapsedMs: number;
 }

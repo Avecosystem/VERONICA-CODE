@@ -8,9 +8,10 @@ export interface PromptCardProps {
   cursor: number;
   busy: boolean;
   mode: UiMode;
-  provider: string;
+  /** The real name of the API in use, e.g. "OpenRouter". */
+  providerName: string;
+  /** The model that is actually sent to the API. */
   model: string;
-  apiStyle: string;
   placeholder: string;
   /** The terminal width, so nothing wraps. */
   width: number;
@@ -33,9 +34,8 @@ export function PromptCard({
   cursor,
   busy,
   mode,
-  provider,
+  providerName,
   model,
-  apiStyle,
   placeholder,
   width,
   secret,
@@ -53,7 +53,9 @@ export function PromptCard({
   const current = windowed.slice(cursorInWindow, cursorInWindow + 1) || ' ';
   const after = windowed.slice(cursorInWindow + 1);
 
-  const detail = `${model || 'no model set'} · ${provider} · ${apiStyle}`;
+  // The card shows the real API and the model that is actually sent to it —
+  // not the wire format, which is an internal detail.
+  const detail = `${model || 'no model set'} · ${providerName}`;
 
   return (
     <Box flexDirection="row" width="100%">

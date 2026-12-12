@@ -28,35 +28,66 @@ const STYLES: Record<EntryKind, Style> = {
   result: {bar: '✓', label: '', colour: theme.info},
 };
 
+/** One rendered line of the transcript. */
+interface Line {
+  text: string;
+  style: Style;
+  label?: string;
+}
+
+/**
+ * Flatten the transcript into lines.
+ *
+ * A message with several lines becomes several lines, so the pane can show
+ * the end of a long answer instead of dropping the whole thing.
+ */
+function flatten(entries: TranscriptEntry[]): Line[] {
+  const lines: Line[] = [];
+  for (const entry of entries) {
+    const style = STYLES[entry.kind];
+    const parts = entry.text.split(/\r?\n/);
+    parts.forEach((part, index) => {
+      lines.push({text: part, style, ...(index === 0 && entry.label ? {label: entry.label} : {})});
+    });
+  }
+  return lines;
+}
+
 /**
  * The conversation transcript. Every line is tagged with its origin, so the
  * user can always tell an agent answer from a tool result or an error.
  *
  * The pane never grows past the height it was given: the rows are measured
- * from the newest entry backwards, so the bottom of the conversation (the part
+ * from the newest line backwards, so the bottom of the conversation (the part
  * the user is looking at) always stays visible and the prompt card below it
- * is never pushed off the screen.
+ * is never pushed off the screen. A line that is wider than the pane shows
+ * its end, because that is where the result of the work is.
  */
 export function OutputPane({entries, offset, height, width}: OutputPaneProps): React.ReactElement {
   const visible = Math.max(1, height);
   const usable = Math.max(24, width - 6);
+  const lines = flatten(entries);
 
-  const rowsFor = (entry: TranscriptEntry): number => {
-    const prefix = 2 + (entry.label ? entry.label.padEnd(9, ' ').length : 0);
-    return Math.max(1, Math.ceil((prefix + entry.text.length) / usable));
+  const prefixOf = (line: Line): number => 2 + (line.label ? line.label.padEnd(9, ' ').length : 0);
+  const shownText = (line: Line): string => {
+    const room = Math.max(8, usable - prefixOf(line));
+    if (line.text.length <= room) return line.text;
+    return `…${line.text.slice(-(room - 1))}`;
   };
+  const rowsFor = (line: Line): number =>
+    Math.max(1, Math.ceil((prefixOf(line) + shownText(line).length) / usable));
 
-  // Walk backwards from the newest entry and keep what fits.
-  const lastIndex = entries.length - 1 - offset;
-  const chosen: TranscriptEntry[] = [];
+  // Walk backwards from the newest line and keep what fits.
+  const lastIndex = lines.length - 1 - offset;
+  const chosen: Line[] = [];
   let used = 0;
   for (let index = lastIndex; index >= 0; index -= 1) {
-    const entry = entries[index];
-    if (!entry) break;
-    const rows = rowsFor(entry);
+    const line = lines[index];
+    if (!line) break;
+    const rows = rowsFor(line);
     if (used + rows > visible) break;
     used += rows;
-    chosen.unshift(entry);
+    chosen.unshift(line);
   }
 
   return (
@@ -85,20 +116,17 @@ export function OutputPane({entries, offset, height, width}: OutputPaneProps): R
           </Box>
         </Box>
       ) : (
-        chosen.map((entry) => {
-          const style = STYLES[entry.kind];
-          return (
-            <Box key={entry.id}>
-              <Text color={style.colour}>{style.bar} </Text>
-              {entry.label ? (
-                <Text color={style.colour} bold>
-                  {entry.label.padEnd(9, ' ')}
-                </Text>
-              ) : null}
-              <Text color={style.colour}>{entry.text}</Text>
-            </Box>
-          );
-        })
+        chosen.map((line, index) => (
+          <Box key={`${index}-${line.text.slice(0, 12)}`}>
+            <Text color={line.style.colour}>{line.style.bar} </Text>
+            {line.label ? (
+              <Text color={line.style.colour} bold>
+                {line.label.padEnd(9, ' ')}
+              </Text>
+            ) : null}
+            <Text color={line.style.colour}>{shownText(line)}</Text>
+          </Box>
+        ))
       )}
       {offset > 0 ? <Text color={theme.warn}>— scrolled up ({offset} lines hidden) · PageDown to follow</Text> : null}
     </Box>

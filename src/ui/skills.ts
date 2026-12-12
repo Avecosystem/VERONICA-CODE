@@ -39,6 +39,7 @@ import {
   loadUserSkills,
   removeUserSkill,
 } from './userSkills.js';
+import {providerDisplayName} from './providerName.js';
 import type {EntryKind} from './types.js';
 import type {UiMode} from './theme.js';
 
@@ -76,6 +77,8 @@ export interface SkillContext {
   requestKey(options?: {autoModel?: boolean}): void;
   /** Open the full setup wizard (provider, key, endpoint, model, test). */
   openSetup(): void;
+  /** Open the model picker: search the catalogue of the API and pick one. */
+  openModelPicker(): void;
   /** Re-read the user's own skills from disk. */
   refreshUserSkills(): void;
   clear(): void;
@@ -195,7 +198,10 @@ export const SKILLS: Skill[] = [
     description: 'Show provider, model, endpoint and workspace',
     category: 'session',
     run(context) {
-      line(context, `provider : ${context.settings.provider} (${PROVIDER_DEFAULTS[context.settings.provider]?.label ?? ''})`);
+      line(
+        context,
+        `provider : ${providerDisplayName(context.settings.provider, context.settings.baseUrl)} (${context.settings.provider})`,
+      );
       line(context, `model    : ${context.settings.model || '(not set)'}`);
       line(context, `endpoint : ${context.settings.baseUrl || '(not set)'}`);
       line(context, `style    : ${context.settings.apiStyle} · auth ${context.settings.authStyle}`);
@@ -213,6 +219,7 @@ export const SKILLS: Skill[] = [
       line(context, '── Veronica Code doctor ──');
       line(context, `config file : ${configPath()}`);
       line(context, `api key     : ${context.settings.apiKey ? `configured (${context.settings.apiKey.length} chars, hidden)` : 'missing'}`);
+      line(context, `provider    : ${providerDisplayName(context.settings.provider, context.settings.baseUrl)} (${context.settings.provider})`);
       line(context, `endpoint    : ${context.settings.baseUrl || '(not set)'}`);
       const trust = validateEndpoint(context.settings.baseUrl, []);
       line(context, `host trust  : ${trust.ok ? `ok (${trust.host})` : trust.reason ?? 'not trusted'}`);
@@ -325,7 +332,7 @@ export const SKILLS: Skill[] = [
           apiStyle: style ? (style.toLowerCase() as ApiStyle) : preset.style,
           authStyle: auth ? (auth.toLowerCase() as AuthStyle) : preset.auth,
         });
-        line(context, `✓ provider set to ${preset.label}${preset.baseUrl ? ` (${preset.baseUrl})` : ''}`);
+        line(context, `provider set to ${preset.label}${preset.baseUrl ? ` (${preset.baseUrl})` : ''}`);
         return;
       }
 
@@ -338,7 +345,7 @@ export const SKILLS: Skill[] = [
           apiStyle: style ? (style.toLowerCase() as ApiStyle) : detected,
           authStyle: auth ? (auth.toLowerCase() as AuthStyle) : 'bearer',
         });
-        line(context, `✓ endpoint set to ${head} (${style ? style.toLowerCase() : detected} style)`);
+        line(context, `endpoint set to ${head} (${style ? style.toLowerCase() : detected} style)`);
         line(context, 'If the host is not a known provider, acknowledge it once: /allowhost <host>');
         return;
       }
@@ -363,12 +370,12 @@ export const SKILLS: Skill[] = [
         baseUrl: url,
         apiStyle: detectApiStyle(url),
       });
-      line(context, `✓ endpoint set to ${url} (${context.settings.apiStyle} style)`);
+      line(context, `endpoint set to ${url} (${context.settings.apiStyle} style)`);
     },
   },
   {
     name: 'models',
-    description: 'Fetch the model list from the provider',
+    description: 'Search the model catalogue of the API and pick one',
     category: 'provider',
     async run(context) {
       try {
@@ -377,14 +384,11 @@ export const SKILLS: Skill[] = [
           line(context, 'The provider returned an empty model list.');
           return;
         }
-        models.slice(0, 60).forEach((model, index) => {
-          line(
-            context,
-            `${String(index + 1).padStart(3, ' ')}. ${model.id}${model.contextLength ? `  (${model.contextLength} ctx)` : ''}`,
-          );
-        });
-        if (models.length > 60) line(context, `… and ${models.length - 60} more`);
-        line(context, 'Use /use <number> to switch model.');
+        line(
+          context,
+          `${models.length} model(s) available — search and pick one below.`,
+        );
+        context.openModelPicker();
       } catch (error) {
         const code = (error as {code?: string}).code;
         line(
@@ -417,22 +421,26 @@ export const SKILLS: Skill[] = [
         return;
       }
       context.setSettings({model: selected.id});
-      line(context, `✓ model set to ${selected.id}`);
+      context.saveConfig(true);
+      line(context, `model set to ${selected.id}`);
     },
   },
   {
     name: 'model',
-    description: 'Set the model id directly',
-    usage: '<id>',
+    description: 'Change the model — pick one from the catalogue or type an id',
+    usage: '[id]',
     category: 'provider',
     run(context, argument) {
       const value = argument.trim();
       if (!value) {
         line(context, `model: ${context.settings.model || '(not set)'}`);
+        line(context, 'Opening the catalogue — type to search, enter to select.');
+        context.openModelPicker();
         return;
       }
       context.setSettings({model: value});
-      line(context, `✓ model set to ${value}`);
+      context.saveConfig(true);
+      line(context, `model set to ${value}`);
     },
   },
   {
@@ -466,7 +474,7 @@ export const SKILLS: Skill[] = [
           apiStyle: preset.style,
           authStyle: preset.auth,
         });
-        line(context, `✓ provider set to ${preset.label} (${preset.baseUrl || 'your endpoint'})`);
+        line(context, `provider set to ${preset.label} (${preset.baseUrl || 'your endpoint'})`);
       } else if (requested && !requested.startsWith('http')) {
         line(context, `Unknown provider "${requested}" — the key prompt still opens, the provider is unchanged.`);
       }
@@ -491,7 +499,7 @@ export const SKILLS: Skill[] = [
         try {
           const created = createUserSkill(value, context.workspace);
           context.refreshUserSkills();
-          line(context, `✓ created ${created.source}`);
+          line(context, `created ${created.source}`);
           line(context, `Edit the file, then run it with /${created.name}.`);
         } catch (error) {
           line(context, `ERROR: ${error instanceof Error ? error.message : String(error)}`);
@@ -507,7 +515,7 @@ export const SKILLS: Skill[] = [
         try {
           const installed = await installUserSkill(value, context.workspace);
           context.refreshUserSkills();
-          line(context, `✓ installed /${installed.name} from ${installed.source}`);
+          line(context, `installed /${installed.name} from ${installed.source}`);
           line(context, `Run it with /${installed.name}.`);
         } catch (error) {
           line(context, `ERROR: ${error instanceof Error ? error.message : String(error)}`);
@@ -524,7 +532,7 @@ export const SKILLS: Skill[] = [
         context.refreshUserSkills();
         line(
           context,
-          result.removed ? `✓ removed /${value}` : `ERROR: ${result.reason ?? 'no such skill'}`,
+          result.removed ? `removed /${value}` : `ERROR: ${result.reason ?? 'no such skill'}`,
         );
         return;
       }
@@ -547,7 +555,7 @@ export const SKILLS: Skill[] = [
     category: 'provider',
     run(context) {
       context.saveConfig(true);
-      line(context, `✓ settings saved to ${configPath()}`);
+      line(context, `settings saved to ${configPath()}`);
     },
   },
   {
@@ -565,7 +573,7 @@ export const SKILLS: Skill[] = [
       const allowed = [...new Set([...context.settings.allowedHosts, host])];
       context.setSettings({allowedHosts: allowed});
       context.saveConfig(true, allowed);
-      line(context, `✓ ${host} acknowledged — the key may be sent to it`);
+      line(context, `${host} acknowledged — the key may be sent to it`);
     },
   },
   {

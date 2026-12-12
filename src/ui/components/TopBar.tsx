@@ -9,7 +9,8 @@ export interface TopBarProps {
   status: 'idle' | 'working' | 'error';
   phase?: string;
   workspace: string;
-  provider: string;
+  /** The real name of the API in use, e.g. "OpenRouter". */
+  providerName: string;
   model: string;
   /** The terminal width, so nothing wraps. */
   width: number;
@@ -34,7 +35,7 @@ export function TopBar({
   status,
   phase,
   workspace,
-  provider,
+  providerName,
   model,
   width,
 }: TopBarProps): React.ReactElement {
@@ -49,7 +50,7 @@ export function TopBar({
   const titleBudget = Math.max(8, width - statusText.length - 4);
   const pathBudget = Math.min(42, Math.max(8, Math.floor(width * 0.4)));
   const path = shortPath(workspace, pathBudget);
-  const detail = `${provider} · ${model || 'no model set'}`;
+  const detail = `${providerName} · ${model || 'no model set'}`;
   const detailBudget = Math.max(8, width - path.length - 3);
 
   return (
