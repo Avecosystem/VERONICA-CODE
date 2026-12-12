@@ -10,6 +10,8 @@ export interface PipelineBarProps {
   frame: number;
   /** The terminal width, so nothing wraps. */
   width: number;
+  /** Render only the stage line (no live activity line). */
+  compact?: boolean;
 }
 
 const SPINNER_FRAMES = spinners.dots.frames;
@@ -42,7 +44,7 @@ function glyph(status: AgentRow['status'], frame: number): React.ReactElement {
  * On a narrow terminal the coloured line would not fit, so the stages are
  * listed as plain text instead — two rows either way.
  */
-export function PipelineBar({rows, frame, width}: PipelineBarProps): React.ReactElement {
+export function PipelineBar({rows, frame, width, compact = false}: PipelineBarProps): React.ReactElement {
   const plain = rows.map((row) => row.name).join(' › ');
   const decorated = rows.map((row) => row.name.length + 2).reduce((sum, size) => sum + size, 0) + 9;
 
@@ -68,7 +70,7 @@ export function PipelineBar({rows, frame, width}: PipelineBarProps): React.React
     return (
       <Box flexDirection="column" width="100%">
         <Text color={theme.faint}>{fitText(plain, width)}</Text>
-        {activityLine(width)}
+        {compact ? null : activityLine(width)}
       </Box>
     );
   }
@@ -92,7 +94,7 @@ export function PipelineBar({rows, frame, width}: PipelineBarProps): React.React
           </React.Fragment>
         ))}
       </Box>
-      {activityLine(width)}
+      {compact ? null : activityLine(width)}
     </Box>
   );
 }

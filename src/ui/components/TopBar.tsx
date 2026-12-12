@@ -14,6 +14,8 @@ export interface TopBarProps {
   model: string;
   /** The terminal width, so nothing wraps. */
   width: number;
+  /** Render one line when the terminal is short. */
+  compact?: boolean;
 }
 
 function shortPath(value: string, max = 42): string {
@@ -38,6 +40,7 @@ export function TopBar({
   providerName,
   model,
   width,
+  compact = false,
 }: TopBarProps): React.ReactElement {
   const statusText =
     status === 'working'
@@ -80,10 +83,12 @@ export function TopBar({
           )}
         </Box>
       </Box>
-      <Box justifyContent="space-between" width="100%">
-        <Text color={theme.faint}>{fitText(detail, detailBudget)}</Text>
-        <Text color={theme.faint}>{path}</Text>
-      </Box>
+      {compact ? null : (
+        <Box justifyContent="space-between" width="100%">
+          <Text color={theme.faint}>{fitText(detail, detailBudget)}</Text>
+          <Text color={theme.faint}>{path}</Text>
+        </Box>
+      )}
     </Box>
   );
 }

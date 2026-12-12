@@ -1,6 +1,8 @@
 import React from 'react';
+import path from 'node:path';
 import {Box, Text} from 'ink';
 import type {AgentRow} from '../types.js';
+import type {FileChange} from '../../agents/types.js';
 import {theme} from '../theme.js';
 
 export interface SidebarProps {
@@ -12,6 +14,10 @@ export interface SidebarProps {
   endpoint: string;
   transcriptChars: number;
   approvals: number;
+  /** The files the last run created or updated. */
+  files: readonly FileChange[];
+  /** Rows reserved for the sidebar (the same band as the transcript). */
+  height?: number;
 }
 
 function row(status: AgentRow['status']): {glyph: string; colour: string} {
@@ -45,10 +51,21 @@ export function Sidebar({
   endpoint,
   transcriptChars,
   approvals,
+  files,
+  height,
 }: SidebarProps): React.ReactElement {
   const estimatedTokens = Math.round(transcriptChars / 4);
   return (
-    <Box flexDirection="column" alignSelf="flex-start" borderStyle="round" borderColor={theme.borderDim} paddingX={1} width={28} flexShrink={0}>
+    <Box
+      flexDirection="column"
+      alignSelf="flex-start"
+      borderStyle="round"
+      borderColor={theme.borderDim}
+      paddingX={1}
+      width={28}
+      flexShrink={0}
+      {...(height ? {height, overflow: 'hidden' as const} : {})}
+    >
       <Text color={theme.faint}>SESSION</Text>
       <Text color={theme.text}>
         {mode}
@@ -72,6 +89,20 @@ export function Sidebar({
         {estimatedTokens.toLocaleString()} est. tokens
         <Text color={theme.faint}> · {approvals > 0 ? `${approvals} approval(s)` : 'none'}</Text>
       </Text>
+
+      <Text color={theme.faint}>FILES</Text>
+      {files.length === 0 ? (
+        <Text color={theme.faint}>none yet</Text>
+      ) : (
+        files.slice(-3).map((file) => (
+          <Box key={`${file.status}-${file.path}`}>
+            <Text color={file.status === 'created' ? theme.success : theme.info}>
+              {file.status === 'created' ? '+' : '~'}{' '}
+            </Text>
+            <Text color={theme.text}>{path.basename(file.path).slice(0, 22)}</Text>
+          </Box>
+        ))
+      )}
 
       <Text color={theme.faint}>PROVIDER</Text>
       <Text color={theme.text}>

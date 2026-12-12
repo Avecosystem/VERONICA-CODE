@@ -21,6 +21,13 @@
   <a href="#11-cheat-sheet">Cheat sheet</a>
 </p>
 
+<p align="center">
+  <a href="README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.pt-BR.md">Português (Brasil)</a> ·
+  <a href="README.bn.md">বাংলা</a>
+</p>
+
 <hr>
 
 ## 1. What is Veronica Code?
@@ -180,6 +187,29 @@ anywhere on your `PATH`.
 
 ## 5. First run
 
+### Where should I work?
+
+If you start `vero` without `--workspace`, the first screen asks which folder
+the agents may touch:
+
+```
+Where should I work?
+Every file the agents create stays inside this folder.
+
+❯ 1. Use this folder
+     /Users/you/project
+     the agent creates new files and folders here
+
+  2. I will give you the path
+     type or paste a folder, then press enter
+```
+
+Choose **1** to work in the folder you launched from. Choose **2** to type a
+path (a missing folder is created after one confirmation). The chosen folder is
+shown in the top bar, the footer **and the prompt card**, so the input box
+always says which folder the next task will touch. Switch later with
+`/workspace`, or pass `--workspace <dir>` to skip the question entirely.
+
 Start the tool and the banner comes up — the name is drawn as a block wordmark
 that fades from orange to rose, and it adapts to the width of the terminal:
 
@@ -244,10 +274,10 @@ that is configured right now:
 - the picked model is written to the config file, so the next session starts
   with it.
 
-The card under the input always shows the **real API** and the **model that is
-actually sent** — `Build · openai/gpt-4o-mini · OpenRouter`. For an endpoint
-that is not a known provider, its host is shown instead: `Build · my-model ·
-api.example.com`.
+The card under the input always shows the **real API**, the **model that is
+actually sent** and the **folder the task will touch** — `Build · project ·
+openai/gpt-4o-mini · OpenRouter`. For an endpoint that is not a known provider,
+its host is shown instead: `Build · project · my-model · api.example.com`.
 
 ## 6. Using Veronica Code
 
@@ -281,12 +311,15 @@ coder │ wrote src/index.ts — 42 lines
   visible without scrolling.
 - **Transcript** — every line is tagged with its origin (`you`, `planner`,
   `tool`, `▲` for an approval, `✓` for a success). A long answer is shown
-  line by line and the pane keeps its end in sight.
+  line by line and the pane keeps its end in sight. Every file write is printed
+  with its **absolute path** and the final summary repeats the list, so a
+  created file can always be found.
 - **Prompt card** — the input with its orange accent bar, plus the mode, the
-  model and the name of the API.
+  folder, the model and the name of the API.
 - **Hints and footer** — the keys for the current state, the workspace and the
   version.
-- **Sidebar** (wide terminals only) — session, pipeline, context and provider.
+- **Sidebar** (wide terminals only) — session, pipeline, context, the files
+  changed by the run and the provider.
 
 The layout is measured before it is drawn, so the prompt card and the approval
 dialog can never be pushed off the bottom of the terminal. Every band cuts its
@@ -329,8 +362,9 @@ one-line description.
 | --- | --- |
 | **Session** | `/help` `/skills` `/status` `/doctor` `/context` `/history` `/clear` `/quit` `/version` `/setup` `/skill` |
 | **Provider** | `/providers` `/provider` `/endpoint` `/models` `/use` `/model` `/key` `/api` `/save` `/allowhost` |
-| **Workspace** | `/files` `/read` `/diff` `/git` `/run` `/test` |
+| **Workspace** | `/workspace` `/files` `/read` `/diff` `/git` `/run` `/test` |
 | **Agents** | `/plan` `/ask` `/review` `/explain` |
+| **Build skills** | `/web` `/site` `/app` `/uiux` `/integrate` `/fix` `/init` |
 | **Your own** | every skill you wrote or installed, by its name |
 
 | Command | What it does |
@@ -348,6 +382,14 @@ one-line description.
 | `/setup` | open the full setup wizard (provider, key, endpoint, model, test) |
 | `/save` | save provider, endpoint and model locally |
 | `/allowhost <host>` | acknowledge a host so the key may be sent to it |
+| `/workspace [path]` | show or switch the folder the agents work in (no argument opens the chooser) |
+| `/web <what>` | pre-installed brief: build a complete responsive website |
+| `/site <what>` | alias of `/web` |
+| `/app <what>` | build a complete working web application |
+| `/uiux <what>` | audit and improve the UI/UX of the current project |
+| `/integrate <api>` | connect an external API with the key kept on the server |
+| `/fix <what>` | reproduce and fix a bug in the current project |
+| `/init` | analyse the repository and write an `AGENTS.md` for the agents |
 | `/files [dir]` | list the files of the workspace |
 | `/read <path>` | show a file from the workspace |
 | `/diff` | show the uncommitted changes (read-only git) |
@@ -411,6 +453,42 @@ restricted to `https://`, the file may not be larger than 256 KB and the name
 has to be a plain lowercase word — so a downloaded skill cannot smuggle in
 something unexpected. Your skills are registered into the same registry as the
 built-in ones: they show up in the palette, in `/help` and they run by name.
+
+### Pre-installed build skills
+
+These ship with every install, so a fresh session can build something real
+without a long explanation:
+
+| Skill | The brief it gives the pipeline |
+| --- | --- |
+| `/web <idea>` | one complete responsive site: semantic HTML, modern CSS, accessible JS, real content, no placeholders |
+| `/app <idea>` | a complete web app: loading/empty/error states, validated forms, persistent data, server-side secrets |
+| `/uiux <focus>` | read the existing UI, name the real problems, then implement the fixes |
+| `/integrate <api>` | a server-side proxy for the key, validated requests, timeouts, fallback states |
+| `/fix <bug>` | reproduce from the code, make the smallest correct change, verify |
+| `/init` | read the repository and write an `AGENTS.md` with the real commands and conventions |
+
+They run through the normal four-agent pipeline, so the approval gate still
+applies to every write. The briefs ask for the **whole** first version in one
+run; refinement comes after it works.
+
+### Project instructions and `@file` mentions
+
+Before the first turn, every agent reads the project's own instruction file, in
+this order:
+
+1. `AGENTS.md`
+2. `VERONICA.md`
+3. `.veronica/instructions.md`
+
+Use them for the build command, the test command and the conventions the model
+should follow. `/init` writes the first one for you. The text is read through
+the same workspace guard as every other file, so a symlink cannot pull in a
+file from outside the folder.
+
+Type `@src/App.tsx` anywhere in a prompt to attach that file's content to the
+task. Up to five files are attached, each cut to 12,000 characters; the same
+path rules apply (no secrets, no escape from the workspace).
 
 ## 7. Providers and models
 
@@ -611,7 +689,10 @@ src/
     exec.ts             shell-free process execution
   ui/
     App.tsx             the Ink application: transcript, palette, modes, approvals
+    layout.ts           every band measured so the screen never scrolls
+    useTerminalSize.ts  live rows/columns, so resize and minimise are safe
     skills.ts           the slash-command registry (palette + /help + dispatcher)
+    skillPacks.ts       the pre-installed web / app / uiux / api / fix briefs
     userSkills.ts       loading, creating and installing the user's own skills
     logo.ts             the block wordmark and its colour ramp
     fit.ts              cutting text to a width so no band ever wraps
@@ -620,12 +701,13 @@ src/
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
                         sidebar, output pane, model picker, approval dialog,
-                        splash, setup wizard
+                        workspace picker, splash, setup wizard
   version.ts            the package version, read without importing the CLI
 scripts/
   clean.mjs             removes dist/
   run-tests.mjs         runs the compiled test files
   postbuild.mjs         shebang + executable bit for the bin entry
+  translate-readme.mjs  translates README.md into another language
 tests/                  node:test suites
 ```
 
@@ -639,8 +721,9 @@ The suites cover the command policy, path containment and symlink escapes,
 sensitive-file refusal, endpoint trust, environment filtering, the agent JSON
 parser, the pipeline's forward-only transition, the provider adapters (all
 three wire formats and all four credential styles), the skill registry, your
-own skills, the wordmark, the model picker and the text fitting that keeps the
-layout from wrapping.
+own skills, the pre-installed build briefs, the workspace picker rules, the
+wordmark, the model picker, the measured layout (every band fits, even at 20×8
+and during a resize) and the text fitting that keeps the layout from wrapping.
 
 The interface itself is verified against a real terminal, not a mock: a PTY
 harness drives the built CLI against a local fake provider and asserts on the
@@ -651,6 +734,57 @@ re-open), the splash at 130×40 and the narrow 40×24 layout. A separate
 measurement types into the command palette and compares the rendered rows
 before and after each keystroke, which is how the palette flicker was caught
 and proved fixed.
+
+### Translations
+
+The English README is the source of truth. Translation files sit next to it:
+
+| Language | File |
+| --- | --- |
+| English | [`README.md`](README.md) |
+| Simplified Chinese | [`README.zh-CN.md`](README.zh-CN.md) |
+| Brazilian Portuguese | [`README.pt-BR.md`](README.pt-BR.md) |
+| Bengali | [`README.bn.md`](README.bn.md) |
+
+To add another language, use the configured model:
+
+```bash
+npm run translate-readme -- --lang zh-CN
+npm run translate-readme -- --lang pt-BR --force
+npm run translate-readme -- --all
+```
+
+The script splits the README at top-level headings (never inside a code fence),
+translates each chunk, verifies that the number of code fences and headings did
+not change, and writes the result atomically. It never prints the API key. The
+known language codes live at the top of `scripts/translate-readme.mjs`.
+
+### Why this shape
+
+[`docs/HYBRID-NOTES.md`](docs/HYBRID-NOTES.md) records what was studied in
+[opencode](https://github.com/anomalyco/opencode),
+[Kimi Code](https://github.com/MoonshotAI/kimi-code) and
+[DeepSeek Coder](https://github.com/deepseek-ai/deepseek-coder), which ideas
+were adopted and which were deliberately left out. [`SECURITY.md`](SECURITY.md)
+is the threat model behind the workspace choice, the approval gate and the
+endpoint rules.
+
+### The interactive smoke test
+
+The unit tests cannot press keys. On macOS or Linux with `expect` installed,
+this drives the built UI in a real pseudo-terminal:
+
+```bash
+npm run build
+work=$(mktemp -d)
+expect scripts/smoke-tui.exp "$work" "$PWD/dist/src/index.js" current
+expect scripts/smoke-tui.exp "$work" "$PWD/dist/src/index.js" skip
+expect scripts/smoke-tui.exp "$work" "$PWD/dist/src/index.js" typed "$work/project"
+```
+
+It proves the picker appears without `--workspace`, that "use this folder"
+reaches the prompt, that a typed path is shown in the prompt card, that
+`--workspace` skips the question, and that `ctrl+c` exits cleanly.
 
 ### The live self-test
 

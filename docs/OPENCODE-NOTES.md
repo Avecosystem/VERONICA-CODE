@@ -1,5 +1,9 @@
 # What we took from opencode, Codex and Claude Code
 
+> This is the first research round. The second round — the workspace picker,
+> the live terminal layout, file-change visibility and the Kimi/DeepSeek ideas —
+> is recorded in [`HYBRID-NOTES.md`](HYBRID-NOTES.md).
+
 A short record of the research that shaped this round of work: what the three
 reference CLIs are built with, which of their ideas are now in Veronica Code,
 and which ones we deliberately did not take.

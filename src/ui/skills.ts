@@ -40,6 +40,8 @@ import {
   removeUserSkill,
 } from './userSkills.js';
 import {providerDisplayName} from './providerName.js';
+import {PRESET_SKILLS} from './skillPacks.js';
+import {inspectWorkspace} from './workspacePath.js';
 import type {EntryKind} from './types.js';
 import type {UiMode} from './theme.js';
 
@@ -81,6 +83,10 @@ export interface SkillContext {
   openModelPicker(): void;
   /** Re-read the user's own skills from disk. */
   refreshUserSkills(): void;
+  /** Switch the folder every new task will work inside. */
+  setWorkspace(workspace: string): void;
+  /** Open the folder chooser. */
+  openWorkspacePicker(): void;
   clear(): void;
   exit(): void;
   listModels(): Promise<ModelEntry[]>;
@@ -209,6 +215,32 @@ export const SKILLS: Skill[] = [
       line(context, `mode     : ${context.mode}`);
       line(context, `workspace: ${context.workspace}`);
       line(context, `config   : ${configPath()}`);
+    },
+  },
+  {
+    name: 'workspace',
+    description: 'Show or switch the folder the agents work in',
+    usage: '/workspace [path]',
+    category: 'workspace',
+    run(context, argument) {
+      const wanted = argument.trim();
+      if (!wanted) {
+        context.openWorkspacePicker();
+        return;
+      }
+      const checked = inspectWorkspace(wanted);
+      if (checked.ok) {
+        context.setWorkspace(checked.absolute);
+        return;
+      }
+      if (checked.missing) {
+        context.emit(
+          'error',
+          `${checked.absolute} does not exist. Use /workspace to create it with the picker.`,
+        );
+        return;
+      }
+      context.emit('error', checked.reason ?? `${checked.absolute} cannot be used as a workspace.`);
     },
   },
   {
@@ -749,7 +781,7 @@ export function registerUserSkills(skills: readonly Skill[]): void {
 
 /** Every skill that can be run right now. */
 export function allSkills(): Skill[] {
-  return [...SKILLS, ...userSkills];
+  return [...SKILLS, ...PRESET_SKILLS, ...userSkills];
 }
 
 /** Names the user may type that mean another command. */

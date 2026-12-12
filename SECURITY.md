@@ -33,7 +33,30 @@ continues with the rest of the plan.
 There is **no auto-approve mode and no "yes to everything" flag.** The gate is
 the product.
 
-## 3. File-system controls
+## 3. Choosing the workspace
+
+The workspace is the whole security boundary, so it is chosen explicitly:
+
+- on the first run the TUI asks: use the launch folder, or type a path;
+- a path that does not exist is only created after a second confirmation;
+- the chosen folder is printed in the top bar, the footer and the prompt card,
+  so the screen always says which folder the next task may touch;
+- `/workspace` changes it, `--workspace <dir>` skips the question, and the
+  launchers pass an explicit folder.
+
+The folder is resolved with `realpath` before it becomes the root. Every later
+path check is relative to that resolved root, so switching workspaces cannot
+leave a check pointing at the old one.
+
+### Project instructions and `@file` mentions
+
+Before the first turn an agent reads `AGENTS.md`, `VERONICA.md` or
+`.veronica/instructions.md` if present, in that order. A prompt may attach up to
+five files with `@relative/path`; each is cut to 12,000 characters. Both use the
+same path guard as every other read, so a symlink, an absolute path outside the
+root or a sensitive file is refused and simply left out of the prompt.
+
+## 4. File-system controls
 
 | Control | Implementation |
 | --- | --- |
@@ -43,7 +66,7 @@ the product.
 | Atomic writes | a temporary file in the same directory is written and then renamed, so an interrupted run cannot leave a half-written file |
 | Write size limit | a single write is capped at 2 MB |
 
-## 4. Command controls
+## 5. Command controls
 
 Commands are checked **before** you are asked to approve them, and are executed
 **without a shell**.
@@ -63,7 +86,7 @@ Commands are checked **before** you are asked to approve them, and are executed
   refused.
 - **Timeout** — a command that runs longer than the configured limit is killed.
 
-## 5. Credential handling
+## 6. Credential handling
 
 | Control | Implementation |
 | --- | --- |
@@ -74,7 +97,7 @@ Commands are checked **before** you are asked to approve them, and are executed
 | No model exposure | credential files are never read, so they never enter the model context |
 | No redirects | the HTTP client refuses to follow redirects, so a trusted host cannot bounce the credential to another host |
 
-## 6. Endpoint trust
+## 7. Endpoint trust
 
 The credential is only sent to a host you know about.
 
@@ -88,7 +111,7 @@ The credential is only sent to a host you know about.
   `VERONICA_ALLOW_HOST` or the saved configuration.
 - **Plain HTTP is refused** for anything except loopback.
 
-## 7. Provider traffic
+## 8. Provider traffic
 
 - Gemini's key travels in the `x-goog-api-key` header, never as a query
   parameter, so it does not end up in access logs or `Referer` headers.
@@ -98,7 +121,7 @@ The credential is only sent to a host you know about.
   exponential backoff and jitter, honouring `Retry-After`. A failure never
   crashes the CLI; it is reported in the UI and the run stops cleanly.
 
-## 8. Known limitations
+## 9. Known limitations
 
 Honest list of what this release does **not** do:
 
@@ -114,7 +137,7 @@ Honest list of what this release does **not** do:
 - The provider still sees the code you ask it to read. Sensitive files are
   filtered locally, but the model provider is outside this boundary.
 
-## 9. Reporting a vulnerability
+## 10. Reporting a vulnerability
 
 Please open a security advisory on the repository rather than a public issue.
 Include the version, the platform, and a reproduction if you have one.

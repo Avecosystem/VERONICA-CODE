@@ -126,8 +126,9 @@ Options
 Slash commands inside the UI
   /help  /skills  /status  /doctor  /context  /history  /clear  /quit
   /api  /key  /setup  /providers  /provider <id|url>  /models  /use <n|id>  /model <id>
-  /endpoint  /save  /allowhost <host>
+  /endpoint  /save  /allowhost <host>  /workspace [path]
   /skill new <name>  /skill install <path|url>  /skill list  /skill remove <name>
+  /web <idea>  /app <idea>  /uiux <focus>  /integrate <api>  /fix <bug>  /init
   /files  /read <path>  /diff  /git <args>  /run <command>  /test
   /plan <task>  /ask <question>  /review  /explain <path>
 
@@ -311,6 +312,23 @@ async function runInteractive(options: CliOptions): Promise<number> {
     console.error(`The workspace directory does not exist: ${workspace}`);
     return 1;
   }
+  // Ink needs raw mode for the interactive UI. Without a terminal (a pipe, a
+  // CI job, some IDE run configurations) the honest answer is a readable
+  // message, not "Raw mode is not supported" from deep inside Ink.
+  if (!process.stdin.isTTY) {
+    console.error(
+      [
+        'Veronica Code needs an interactive terminal (stdin is not a TTY).',
+        '',
+        'Start it from Terminal.app, iTerm2, Windows Terminal or a real shell tab.',
+        'For scripts and CI use the non-interactive commands instead:',
+        '  vero --check          verify the configuration and the connection',
+        '  vero --list-models    print the model catalogue',
+        '  vero --configure      save the settings and exit',
+      ].join('\n'),
+    );
+    return 1;
+  }
   const config = resolveConfig({workspace, overrides: resolveOverrides(options)});
 
   if (options.save) {
@@ -333,6 +351,7 @@ async function runInteractive(options: CliOptions): Promise<number> {
   const app = React.createElement(App, {
     config,
     workspace,
+    showWorkspacePicker: !options.workspace,
     onExit: () => {
       instance?.unmount();
     },

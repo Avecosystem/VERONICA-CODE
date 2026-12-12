@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Box, useInput, useStdout, type Key} from 'ink';
+import path from 'node:path';
+import {Box, useInput, type Key} from 'ink';
 import spinners from 'cli-spinners';
 import {Orchestrator} from '../agents/orchestrator.js';
 import {
@@ -7,6 +8,7 @@ import {
   type AgentName,
   type ApprovalGate,
   type ApprovalRequest,
+  type FileChange,
   type OrchestratorEvent,
 } from '../agents/types.js';
 import {LlmClient} from '../llm/client.js';
@@ -19,7 +21,7 @@ import {readVersion} from '../version.js';
 import {ApprovalModal, approvalModalRows} from './components/ApprovalModal.js';
 import {CommandPalette} from './components/CommandPalette.js';
 import {Footer, Hints} from './components/Footer.js';
-import {ModelPicker, modelPickerRows} from './components/ModelPicker.js';
+import {ModelPicker} from './components/ModelPicker.js';
 import {OutputPane} from './components/OutputPane.js';
 import {PipelineBar} from './components/PipelineBar.js';
 import {PromptCard} from './components/PromptCard.js';
@@ -27,6 +29,9 @@ import {SetupWizard} from './components/SetupWizard.js';
 import {Sidebar} from './components/Sidebar.js';
 import {Splash} from './components/Splash.js';
 import {TopBar} from './components/TopBar.js';
+import {WorkspacePicker} from './components/WorkspacePicker.js';
+import {approvalPreviewRows, computeLayout} from './layout.js';
+import {useTerminalSize} from './useTerminalSize.js';
 import {
   allSkills,
   filterSkills,
@@ -44,27 +49,13 @@ export interface AppProps {
   config: ResolvedConfig;
   workspace: string;
   onExit: () => void;
+  /** Open the "where should I work?" panel on the first screen. */
+  showWorkspacePicker?: boolean;
 }
 
 const SPINNER_FRAMES = spinners.dots.frames;
 const MAX_TRANSCRIPT_ENTRIES = 400;
 const VERSION = readVersion();
-
-/**
- * The fixed chrome of the layout, measured in terminal rows.
- *
- * The transcript gets whatever is left over. Measuring it instead of letting
- * the transcript push the prompt card and the approval dialog off the bottom
- * of the screen keeps the safety gate visible, which matters more than a
- * longer scrollback.
- */
-const TOP_ROWS = 2;
-const PIPELINE_ROWS = 2;
-const PROMPT_ROWS = 2;
-const HINTS_ROWS = 1;
-const FOOTER_ROWS = 1;
-const PALETTE_CHROME_ROWS = 4;
-const MIN_TRANSCRIPT_ROWS = 3;
 /** How many models the picker shows at once. */
 const MODEL_PICKER_ROWS = 10;
 
@@ -78,12 +69,13 @@ function nextMode(mode: UiMode): UiMode {
   return next?.id ?? 'build';
 }
 
-export function App({config, workspace, onExit}: AppProps): React.ReactElement {
-  const {stdout} = useStdout();
-  const terminalRows = stdout?.rows ?? 24;
-  const terminalColumns = stdout?.columns ?? 100;
+export function App({config, workspace, onExit, showWorkspacePicker = false}: AppProps): React.ReactElement {
+  const {rows: terminalRows, columns: terminalColumns} = useTerminalSize();
 
-  const [mode, setMode] = useState<'setup' | 'main' | 'models'>('main');
+  const [mode, setMode] = useState<'setup' | 'main' | 'models' | 'workspace'>(
+    showWorkspacePicker ? 'workspace' : 'main',
+  );
+  const [workspacePath, setWorkspacePath] = useState(workspace);
   const [uiMode, setUiMode] = useState<UiMode>('build');
   const [settings, setSettings] = useState({
     provider: config.provider,
@@ -114,6 +106,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   });
   const [userSkills, setUserSkills] = useState<UserSkillDefinition[]>([]);
   const [approvals, setApprovals] = useState(0);
+  const [fileChanges, setFileChanges] = useState<FileChange[]>([]);
   // The model picker.
   const [modelQuery, setModelQuery] = useState('');
   const [modelCursor, setModelCursor] = useState(0);
@@ -295,6 +288,21 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         case 'log':
           pushEntry('tool', event.text);
           setActivity(activeAgentRef.current, event.text);
+          {
+            const written = /^(Created|Updated) (.+) \((\d+) bytes\)$/.exec(event.text);
+            if (written) {
+              const absolute = written[2] ?? '';
+              const relative = path.relative(workspacePath, absolute) || absolute;
+              setFileChanges((current) => [
+                ...current.filter((change) => change.path !== relative),
+                {
+                  path: relative,
+                  bytes: Number(written[3] ?? 0),
+                  status: written[1] === 'Created' ? 'created' : 'updated',
+                },
+              ]);
+            }
+          }
           break;
         case 'approval':
           pushEntry('approval', `approval requested: ${event.request.title}`);
@@ -314,7 +322,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
           break;
       }
     },
-    [pushEntry, rows, setActivity],
+    [pushEntry, rows, setActivity, workspacePath],
   );
 
   const askModel = useCallback(
@@ -351,11 +359,12 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       setPhase('planner');
       setScrollOffset(0);
       setRows(initialRows());
+      setFileChanges([]);
       const controller = new AbortController();
       abortRef.current = controller;
       const orchestrator = new Orchestrator({
         client,
-        workspace,
+        workspace: workspacePath,
         gate,
         emit: handleEvent,
         signal: controller.signal,
@@ -369,12 +378,20 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       } catch (error) {
         pushEntry('error', error instanceof Error ? error.message : String(error));
       } finally {
+        const changes = [...orchestrator.changedFiles];
+        setFileChanges(changes);
+        for (const change of changes) {
+          pushEntry(
+            'result',
+            `${change.status === 'created' ? 'created' : 'updated'} ${path.join(workspacePath, change.path)} (${change.bytes} bytes)`,
+          );
+        }
         setBusy(false);
         setPhase('');
         abortRef.current = null;
       }
     },
-    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.baseUrl, settings.provider, workspace],
+    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.baseUrl, settings.provider, workspacePath],
   );
 
   const runStage = useCallback(
@@ -389,7 +406,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       abortRef.current = controller;
       const orchestrator = new Orchestrator({
         client,
-        workspace,
+        workspace: workspacePath,
         gate,
         emit: handleEvent,
         signal: controller.signal,
@@ -399,12 +416,20 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       } catch (error) {
         pushEntry('error', error instanceof Error ? error.message : String(error));
       } finally {
+        const changes = [...orchestrator.changedFiles];
+        if (changes.length > 0) setFileChanges(changes);
+        for (const change of changes) {
+          pushEntry(
+            'result',
+            `${change.status === 'created' ? 'created' : 'updated'} ${path.join(workspacePath, change.path)} (${change.bytes} bytes)`,
+          );
+        }
         setBusy(false);
         setPhase('');
         abortRef.current = null;
       }
     },
-    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.provider, workspace],
+    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.provider, workspacePath],
   );
 
   const listModels = useCallback(async (): Promise<ModelEntry[]> => {
@@ -576,8 +601,8 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
 
   /** Re-read the skills the user wrote or installed. */
   const refreshUserSkills = useCallback(() => {
-    setUserSkills(loadUserSkills(workspace));
-  }, [workspace]);
+    setUserSkills(loadUserSkills(workspacePath));
+  }, [workspacePath]);
 
   useEffect(() => {
     refreshUserSkills();
@@ -618,7 +643,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
 
   const readWorkspaceFile = useCallback(
     (relative: string): {ok: boolean; text?: string; reason?: string} => {
-      const resolution = resolveWorkspacePath(workspace, relative);
+      const resolution = resolveWorkspacePath(workspacePath, relative);
       if (!resolution.ok || !resolution.absolute) {
         return {ok: false, reason: resolution.reason ?? 'the path could not be resolved'};
       }
@@ -628,24 +653,24 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       }
       return {ok: true, text: result.content};
     },
-    [workspace],
+    [workspacePath],
   );
 
   const listWorkspaceDir = useCallback(
     (relative: string) => {
-      const result = listWorkspace(workspace, relative);
+      const result = listWorkspace(workspacePath, relative);
       return {
         ok: result.ok,
         entries: result.entries,
         reason: result.reason,
       };
     },
-    [workspace],
+    [workspacePath],
   );
 
   const skillContext = useMemo<SkillContext>(
     () => ({
-      workspace,
+      workspace: workspacePath,
       settings,
       models,
       history,
@@ -678,6 +703,12 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         void openModelPicker();
       },
       refreshUserSkills,
+      setWorkspace: (next) => {
+        setWorkspacePath(next);
+        setFileChanges([]);
+        pushEntry('success', `workspace: ${next}`);
+      },
+      openWorkspacePicker: () => setMode('workspace'),
       clear: () => setEntries([]),
       exit: () => onExitRef.current(),
       listModels,
@@ -706,7 +737,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       saveConfig,
       settings,
       uiMode,
-      workspace,
+      workspacePath,
     ],
   );
 
@@ -1022,6 +1053,23 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
 
   useInput(handleModelKey, {isActive: mode === 'models'});
 
+  if (mode === 'workspace') {
+    return (
+      <WorkspacePicker
+        current={workspacePath}
+        width={terminalColumns}
+        rows={terminalRows}
+        onSelect={(next) => {
+          setWorkspacePath(next);
+          setMode('main');
+          pushEntry('success', `workspace: ${next}`);
+          pushEntry('system', 'Every new file the agents create will stay inside this folder.');
+        }}
+        onCancel={() => setMode('main')}
+      />
+    );
+  }
+
   if (mode === 'setup') {
     return (
       <SetupWizard
@@ -1061,7 +1109,6 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
     category: skill.category,
   }));
   const paletteOpen = mode === 'main' && input.startsWith('/') && !pending && !keyPrompt.active;
-  const showSidebar = terminalColumns >= 100;
   const pickerOpen = mode === 'models';
   // The real name of the API, not the wire format.
   const providerName = providerDisplayName(settings.provider, settings.baseUrl);
@@ -1073,45 +1120,56 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   );
 
   // Work out how many rows every part of the screen gets before anything is
-  // rendered, so the total always fits the terminal.
-  const promptRows = pickerOpen ? 0 : PROMPT_ROWS;
-  const fixedRows = TOP_ROWS + PIPELINE_ROWS + promptRows + HINTS_ROWS + FOOTER_ROWS;
-  const modalRows = pending ? approvalModalRows(pending) : 0;
-  const paletteBudget = Math.max(0, terminalRows - fixedRows - modalRows - MIN_TRANSCRIPT_ROWS);
-  const paletteVisible = paletteOpen
-    ? Math.min(12, Math.max(3, paletteBudget - PALETTE_CHROME_ROWS))
-    : 0;
-  // The palette always keeps the same height, also when nothing matches.
-  const paletteRows = paletteOpen ? paletteVisible + PALETTE_CHROME_ROWS : 0;
-  const pickerBudget = Math.max(0, terminalRows - fixedRows - modalRows - MIN_TRANSCRIPT_ROWS);
-  const pickerVisible = pickerOpen ? Math.max(1, Math.min(MODEL_PICKER_ROWS, pickerBudget - 5)) : 0;
-  const pickerRows = pickerOpen ? modelPickerRows(pickerVisible) : 0;
-  const outputHeight = Math.max(
-    MIN_TRANSCRIPT_ROWS,
-    terminalRows - fixedRows - modalRows - paletteRows - pickerRows,
-  );
-  const transcriptWidth = Math.max(40, terminalColumns - (showSidebar ? 30 : 0));
+  // rendered, so the total always fits the terminal. This is also what keeps
+  // the input and the approval dialog visible when the window is resized or
+  // minimised: there is no band that can grow past the terminal.
+  const previewRows = approvalPreviewRows(terminalRows);
+  const modalRows = pending ? approvalModalRows(pending, previewRows) : 0;
+  const layout = computeLayout({
+    rows: terminalRows,
+    columns: terminalColumns,
+    paletteOpen,
+    pickerOpen,
+    approvalRows: modalRows,
+    paletteMax: 12,
+    pickerMax: MODEL_PICKER_ROWS,
+  });
+  const paletteVisible = layout.paletteVisible;
+  const pickerVisible = layout.pickerVisible;
+  const showSidebar = layout.sidebar;
+  const outputHeight = layout.transcriptRows;
+  const transcriptWidth = Math.max(20, terminalColumns - (showSidebar ? 30 : 0));
   const modeLabel = MODES.find((entry) => entry.id === uiMode);
   const lastTask = [...entries].reverse().find((entry) => entry.kind === 'user')?.text ?? '';
   const filteredModels = filterModels(models, modelQuery);
 
   return (
     <Box flexDirection="column" width={terminalColumns} height={terminalRows} overflow="hidden">
-      <Box flexShrink={0}>
-        <TopBar
-          version={VERSION}
-          mode={modeLabel?.label ?? uiMode}
-          status={busy ? 'working' : 'idle'}
-          phase={phase}
-          workspace={workspace}
-          providerName={providerName}
-          model={settings.model}
-          width={terminalColumns}
-        />
-      </Box>
-      <Box flexShrink={0}>
-        <PipelineBar rows={rows} frame={frame} width={terminalColumns} />
-      </Box>
+      {layout.topRows > 0 ? (
+        <Box flexShrink={0} height={layout.topRows} overflow="hidden">
+          <TopBar
+            version={VERSION}
+            mode={modeLabel?.label ?? uiMode}
+            status={busy ? 'working' : 'idle'}
+            phase={phase}
+            workspace={workspacePath}
+            providerName={providerName}
+            model={settings.model}
+            width={terminalColumns}
+            compact={layout.compactTop}
+          />
+        </Box>
+      ) : null}
+      {layout.pipelineRows > 0 ? (
+        <Box flexShrink={0} height={layout.pipelineRows} overflow="hidden">
+          <PipelineBar
+            rows={rows}
+            frame={frame}
+            width={terminalColumns}
+            compact={layout.compactPipeline}
+          />
+        </Box>
+      ) : null}
       <Box flexDirection="row" flexGrow={1} height={outputHeight} overflow="hidden">
         <Box flexDirection="column" flexGrow={1} overflow="hidden">
           {entries.length === 0 ? (
@@ -1140,11 +1198,13 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
             endpoint={settings.baseUrl}
             transcriptChars={entries.reduce((total, entry) => total + entry.text.length, 0)}
             approvals={approvals}
+            files={fileChanges}
+            height={outputHeight}
           />
         ) : null}
       </Box>
-      {paletteOpen ? (
-        <Box flexShrink={0}>
+      {paletteOpen && layout.paletteRows > 0 ? (
+        <Box flexShrink={0} height={layout.paletteRows} overflow="hidden">
           <CommandPalette
             items={paletteItems}
             selected={Math.min(paletteIndex, Math.max(0, paletteItems.length - 1))}
@@ -1155,8 +1215,8 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
           />
         </Box>
       ) : null}
-      {pickerOpen ? (
-        <Box flexShrink={0}>
+      {pickerOpen && layout.pickerRows > 0 ? (
+        <Box flexShrink={0} height={layout.pickerRows} overflow="hidden">
           <ModelPicker
             models={models}
             query={modelQuery}
@@ -1171,10 +1231,13 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
           />
         </Box>
       ) : null}
-      <Box flexShrink={0}>
-        {pending ? (
-          <ApprovalModal request={pending} />
-        ) : pickerOpen ? null : (
+      {pending && layout.approvalRows > 0 ? (
+        <Box flexShrink={0} height={layout.approvalRows} overflow="hidden">
+          <ApprovalModal request={pending} maxPreview={previewRows} />
+        </Box>
+      ) : null}
+      {!pending && !pickerOpen && layout.promptRows > 0 ? (
+        <Box flexShrink={0} height={layout.promptRows} overflow="hidden">
           <PromptCard
             value={input}
             cursor={cursor}
@@ -1182,29 +1245,34 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
             mode={uiMode}
             providerName={providerName}
             model={settings.model}
+            workspace={workspacePath}
             placeholder="Describe a task, or type / for the command palette"
             width={transcriptWidth}
             {...(keyPrompt.active
               ? {secret: {label: 'API key: ', value: keyPrompt.value}}
               : {})}
           />
-        )}
-      </Box>
-      <Box flexShrink={0}>
-        <Hints
-          width={terminalColumns}
-          hints={
-            pickerOpen
-              ? 'type to search · ↑↓ move · enter select · esc cancel'
-              : busy
-                ? 'ctrl+c cancels · pageup/pagedown scroll · y/n approve'
-                : 'enter sends · shift+tab mode · ctrl+p commands · /api adds a key'
-          }
-        />
-      </Box>
-      <Box flexShrink={0}>
-        <Footer left={workspace} right={`veronica-code v${VERSION}`} width={terminalColumns} />
-      </Box>
+        </Box>
+      ) : null}
+      {layout.hintsRows > 0 ? (
+        <Box flexShrink={0} height={layout.hintsRows} overflow="hidden">
+          <Hints
+            width={terminalColumns}
+            hints={
+              pickerOpen
+                ? 'type to search · ↑↓ move · enter select · esc cancel'
+                : busy
+                  ? 'ctrl+c cancels · pageup/pagedown scroll · y/n approve'
+                  : 'enter sends · shift+tab mode · ctrl+p commands · /api adds a key'
+            }
+          />
+        </Box>
+      ) : null}
+      {layout.footerRows > 0 ? (
+        <Box flexShrink={0} height={layout.footerRows} overflow="hidden">
+          <Footer left={workspacePath} right={`veronica-code v${VERSION}`} width={terminalColumns} />
+        </Box>
+      ) : null}
     </Box>
   );
 }

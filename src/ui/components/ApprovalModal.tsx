@@ -5,6 +5,8 @@ import {theme} from '../theme.js';
 
 export interface ApprovalModalProps {
   request: ApprovalRequest;
+  /** How many preview lines to show. The shell lowers it on short terminals. */
+  maxPreview?: number;
 }
 
 /** How many preview lines the dialog shows before it truncates. */
@@ -17,14 +19,14 @@ export const APPROVAL_PREVIEW_LIMIT = 5;
  * transcript is shortened instead of pushing the dialog off the screen. A
  * safety prompt that the user cannot see is a broken safety prompt.
  */
-export function approvalModalRows(request: ApprovalRequest): number {
+export function approvalModalRows(request: ApprovalRequest, maxPreview = APPROVAL_PREVIEW_LIMIT): number {
   let rows = 2; // the round border, top and bottom
   rows += 1; // the header line
   rows += 1; // the title
   if (request.detail) rows += 1;
   if (request.path) rows += 1;
   if (request.command) rows += 1;
-  const preview = Math.min(request.preview?.length ?? 0, APPROVAL_PREVIEW_LIMIT);
+  const preview = Math.min(request.preview?.length ?? 0, Math.max(0, maxPreview));
   if (preview > 0) rows += 1 + preview; // the blank line plus the preview
   rows += 2; // the blank line plus the key hints
   return rows;
@@ -38,8 +40,8 @@ export function approvalModalRows(request: ApprovalRequest): number {
  * the single keyboard listener and routes y/n to this request, so the keys
  * cannot be lost in a race between two input subscriptions.
  */
-export function ApprovalModal({request}: ApprovalModalProps): React.ReactElement {
-  const preview = (request.preview ?? []).slice(0, APPROVAL_PREVIEW_LIMIT);
+export function ApprovalModal({request, maxPreview = APPROVAL_PREVIEW_LIMIT}: ApprovalModalProps): React.ReactElement {
+  const preview = (request.preview ?? []).slice(0, Math.max(0, maxPreview));
   const hidden = (request.preview?.length ?? 0) - preview.length;
 
   return (

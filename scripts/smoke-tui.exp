@@ -1,0 +1,81 @@
+#!/usr/bin/expect -f
+#
+# Interactive smoke test for the built TUI.
+#
+#   expect scripts/smoke-tui.exp <workspace> <dist/src/index.js> [mode] [path]
+#
+# mode "current"  chooses "use this folder" and quits with ctrl+c
+# mode "typed"    opens the path editor, types [path], then quits
+# mode "skip"     starts with --workspace and checks the picker is skipped
+#
+# It needs a real pseudo-terminal and the `expect` tool (macOS/Linux). The app
+# must be built first: npm run build.
+set timeout 20
+set ws [lindex $argv 0]
+set app [lindex $argv 1]
+set mode [lindex $argv 2]
+set other [lindex $argv 3]
+if {$ws eq "" || $app eq ""} {
+  puts "usage: expect scripts/smoke-tui.exp <workspace> <app> \[current|typed|skip\] \[path\]"
+  exit 2
+}
+cd $ws
+if {$mode eq "skip"} {
+  spawn env TERM=xterm-256color node $app --workspace $ws
+} else {
+  spawn env TERM=xterm-256color node $app
+}
+stty rows 40 columns 120
+after 500
+if {$mode eq "skip"} {
+  expect {
+    -re "Where should I work" { puts "FAIL: the picker appeared with --workspace"; exit 1 }
+    -re "Describe a task" { }
+    timeout { puts "FAIL: the prompt card never appeared"; exit 1 }
+  }
+} elseif {$mode eq "typed"} {
+  expect {
+    -re "Where should I work" { }
+    timeout { puts "FAIL: the workspace picker never appeared"; exit 1 }
+  }
+  send "\033\[B"
+  after 300
+  send "\r"
+  expect {
+    -re "enter uses the folder" { }
+    timeout { puts "FAIL: the path editor never opened"; exit 1 }
+  }
+  after 300
+  send "$other"
+  expect {
+    -re [file tail $other] { }
+    timeout { puts "FAIL: the typed path was not echoed"; exit 1 }
+  }
+  send "\r"
+  expect {
+    -re "Describe a task" { }
+    timeout { puts "FAIL: the typed workspace did not reach the prompt"; exit 1 }
+  }
+  expect {
+    -re [file tail $other] { }
+    timeout { puts "FAIL: the chosen folder is not shown in the prompt card"; exit 1 }
+  }
+} else {
+  expect {
+    -re "Where should I work" { }
+    timeout { puts "FAIL: the workspace picker never appeared"; exit 1 }
+  }
+  send "\r"
+  expect {
+    -re "Describe a task" { }
+    timeout { puts "FAIL: the prompt card never appeared"; exit 1 }
+  }
+}
+# Give React a moment to leave raw mode, then quit like a user.
+after 1500
+send "\003"
+expect {
+  eof { }
+  timeout { puts "FAIL: ctrl+c did not exit"; exit 1 }
+}
+puts "PASS: $mode"

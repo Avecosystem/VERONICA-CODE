@@ -1,4 +1,6 @@
 import React from 'react';
+import os from 'node:os';
+import path from 'node:path';
 import {Box, Text} from 'ink';
 import {MODES, theme, type UiMode} from '../theme.js';
 import {fitText, windowAround} from '../fit.js';
@@ -12,6 +14,8 @@ export interface PromptCardProps {
   providerName: string;
   /** The model that is actually sent to the API. */
   model: string;
+  /** The folder the task will touch. */
+  workspace: string;
   placeholder: string;
   /** The terminal width, so nothing wraps. */
   width: number;
@@ -36,6 +40,7 @@ export function PromptCard({
   mode,
   providerName,
   model,
+  workspace,
   placeholder,
   width,
   secret,
@@ -54,8 +59,20 @@ export function PromptCard({
   const after = windowed.slice(cursorInWindow + 1);
 
   // The card shows the real API and the model that is actually sent to it —
-  // not the wire format, which is an internal detail.
-  const detail = `${model || 'no model set'} · ${providerName}`;
+  // not the wire format, which is an internal detail. The workspace is part of
+  // the line, because the user must know which folder a task will touch.
+  const folderWidth = Math.max(6, Math.floor(content / 3));
+  const home = os.homedir();
+  const displayWorkspace =
+    workspace === home
+      ? '~'
+      : workspace.startsWith(`${home}${path.sep}`)
+        ? `~${workspace.slice(home.length)}`
+        : workspace;
+  const folder =
+    displayWorkspace.length <= folderWidth
+      ? displayWorkspace
+      : `…/${displayWorkspace.split(/[\\/]/).filter(Boolean).slice(-2).join('/')}`;
 
   return (
     <Box flexDirection="row" width="100%">
@@ -85,7 +102,14 @@ export function PromptCard({
             {modeLabel}
           </Text>
           <Text color={theme.faint}> · </Text>
-          <Text color={theme.text}>{fitText(detail, Math.max(4, content - modeLabel.length - 3))}</Text>
+          <Text color={theme.orangeBright}>{fitText(folder, folderWidth)}</Text>
+          <Text color={theme.faint}> · </Text>
+          <Text color={theme.text}>
+            {fitText(
+              `${model || 'no model set'} · ${providerName}`,
+              Math.max(4, content - modeLabel.length - Math.min(folder.length, folderWidth) - 9),
+            )}
+          </Text>
         </Box>
       </Box>
     </Box>

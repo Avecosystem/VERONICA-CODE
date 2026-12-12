@@ -31,6 +31,7 @@
   "files": [
     "dist/src",
     "README.md",
+    "README.*.md",
     "SECURITY.md",
     "LICENSE"
   ],
@@ -42,6 +43,7 @@
     "setup": "npm run build && npm link",
     "test": "npm run build && node scripts/run-tests.mjs",
     "test:only": "node scripts/run-tests.mjs",
+    "translate-readme": "npm run build && node scripts/translate-readme.mjs",
     "selftest": "npm run build && node scripts/selftest.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

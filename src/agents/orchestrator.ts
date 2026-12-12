@@ -73,6 +73,11 @@ const MAX_TOOL_OUTPUT_CHARS = 24_000;
 const MAX_WRITE_BYTES = 2_000_000;
 /** The plan is read by three other agents, so it may be long — but not endless. */
 const MAX_PLAN_CHARS = 4_000;
+/** Project instruction files the agents read before their first turn. */
+const INSTRUCTION_FILES = ['AGENTS.md', 'VERONICA.md', path.join('.veronica', 'instructions.md')];
+const MAX_INSTRUCTIONS_CHARS = 12_000;
+const MAX_MENTION_FILES = 5;
+const MAX_MENTION_CHARS = 12_000;
 
 /** What a stage produced. */
 interface StageResult {
@@ -102,6 +107,7 @@ export class Orchestrator {
   private answer = '';
   private readonly changes: FileChange[] = [];
   private readonly commands: CommandRun[] = [];
+  private instructions: string | null = null;
 
   constructor(options: OrchestratorOptions) {
     this.client = options.client;
@@ -145,6 +151,7 @@ export class Orchestrator {
     this.plan = '';
     this.review = '';
     this.answer = '';
+    const expandedTask = this.expandMentions(task);
 
     // The Planner is the gate: only a build request walks the whole pipeline.
     let skipRest = false;
@@ -163,7 +170,7 @@ export class Orchestrator {
 
       this.emitEvent({type: 'phase', agent, status: 'started'});
       try {
-        const result = await this.runAgent(agent, task);
+        const result = await this.runAgent(agent, expandedTask);
         this.emitEvent({type: 'phase', agent, status: 'completed', detail: result.summary});
 
         if (agent === 'planner' && result.intent !== 'build') {
@@ -207,7 +214,7 @@ export class Orchestrator {
     this.currentAgent = agent;
     this.emitEvent({type: 'phase', agent, status: 'started'});
     try {
-      const result = await this.runAgent(agent, task);
+      const result = await this.runAgent(agent, this.expandMentions(task));
       this.emitEvent({type: 'phase', agent, status: 'completed', detail: result.summary});
     } catch (error) {
       if (error instanceof UserAbortError) {
@@ -317,16 +324,76 @@ export class Orchestrator {
   }
 
   private buildUserPrompt(agent: AgentName, task: string): string {
+    const instructions = this.readProjectInstructions();
+    const context = instructions
+      ? `Project instructions (${INSTRUCTION_FILES.join(' / ')}):\n${instructions}\n\n`
+      : '';
     switch (agent) {
       case 'planner':
-        return plannerUserPrompt(task, this.workspace);
+        return `${context}${plannerUserPrompt(task, this.workspace)}`;
       case 'coder':
-        return coderUserPrompt(task, this.plan);
+        return `${context}${coderUserPrompt(task, this.plan)}`;
       case 'reviewer':
-        return reviewerUserPrompt(task, this.plan, this.changes.map((change) => change.path));
+        return `${context}${reviewerUserPrompt(task, this.plan, this.changes.map((change) => change.path))}`;
       case 'executor':
-        return executorUserPrompt(task, this.plan, this.changes.map((change) => change.path), this.review);
+        return `${context}${executorUserPrompt(task, this.plan, this.changes.map((change) => change.path), this.review)}`;
     }
+  }
+
+  /**
+   * Read the project's own instruction file once.
+   *
+   * This is the AGENTS.md convention: a repository can tell the agents how it
+   * is built, which commands are safe and what style it uses. The file is read
+   * through the same workspace guard as every other read, so a symlink cannot
+   * pull in a file from outside the workspace.
+   */
+  private readProjectInstructions(): string {
+    if (this.instructions !== null) return this.instructions;
+    const parts: string[] = [];
+    for (const relative of INSTRUCTION_FILES) {
+      const resolution = resolveWorkspacePath(this.workspace, relative);
+      if (!resolution.ok || !resolution.absolute) continue;
+      const result = readTextFile(resolution.absolute, MAX_INSTRUCTIONS_CHARS + 1);
+      if (!result.ok || !result.content) continue;
+      const content =
+        result.content.length > MAX_INSTRUCTIONS_CHARS
+          ? `${result.content.slice(0, MAX_INSTRUCTIONS_CHARS)}\n[truncated]`
+          : result.content;
+      parts.push(`--- ${relative} ---\n${content.trim()}`);
+    }
+    this.instructions = parts.join('\n\n');
+    return this.instructions;
+  }
+
+  /**
+   * Expand `@path` mentions in the task into real file contents.
+   *
+   * Users type `@src/App.tsx` to point at a file without retyping its content.
+   * The expansion is bounded (five files, 12k characters each) and refuses
+   * anything the normal read tool would refuse.
+   */
+  private expandMentions(task: string): string {
+    const mentions = [...task.matchAll(/(^|\s)@([^\s,;]+)/g)]
+      .map((match) => (match[2] ?? '').replace(/[.,:;!?]+$/, ''))
+      .filter((value, index, list) => value && list.indexOf(value) === index)
+      .slice(0, MAX_MENTION_FILES);
+    if (mentions.length === 0) return task;
+
+    const blocks: string[] = [];
+    for (const relative of mentions) {
+      const resolution = resolveWorkspacePath(this.workspace, relative);
+      if (!resolution.ok || !resolution.absolute || !resolution.relative) continue;
+      const result = readTextFile(resolution.absolute, MAX_MENTION_CHARS + 1);
+      if (!result.ok || result.content === undefined) continue;
+      const content =
+        result.content.length > MAX_MENTION_CHARS
+          ? `${result.content.slice(0, MAX_MENTION_CHARS)}\n[truncated]`
+          : result.content;
+      blocks.push(`FILE ${resolution.relative}:\n${content}`);
+    }
+    if (blocks.length === 0) return task;
+    return `${task}\n\nReferenced files:\n\n${blocks.join('\n\n')}`;
   }
 
   private async performAction(agent: AgentName, action: AgentAction): Promise<string> {
@@ -407,7 +474,8 @@ export class Orchestrator {
       bytes: result.bytes ?? 0,
       status: exists ? 'updated' : 'created',
     });
-    this.emitEvent({type: 'log', text: `${exists ? 'Updated' : 'Created'} ${resolution.relative} (${result.bytes ?? 0} bytes)`});
+    const absolute = path.join(this.workspace, resolution.relative);
+    this.emitEvent({type: 'log', text: `${exists ? 'Updated' : 'Created'} ${absolute} (${result.bytes ?? 0} bytes)`});
     return `OK: ${exists ? 'updated' : 'created'} ${resolution.relative}`;
   }
 

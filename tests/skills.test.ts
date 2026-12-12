@@ -40,12 +40,19 @@ test('the skill set covers the workflow the user asked for', () => {
     'ask',
     'review',
     'explain',
+    'workspace',
+    'web',
+    'app',
+    'uiux',
+    'integrate',
+    'fix',
+    'init',
     'clear',
     'quit',
   ]) {
     assert.ok(names.includes(expected), `the /${expected} skill is missing`);
   }
-  assert.ok(names.length >= 27, `expected at least 27 skills, found ${names.length}`);
+  assert.ok(names.length >= 34, `expected at least 34 skills, found ${names.length}`);
 });
 
 test('the api skill is reachable under the names people type', () => {
