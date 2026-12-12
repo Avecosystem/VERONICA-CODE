@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+
+const {pickDefaultModel} = await import('../src/llm/modelPicker.js');
+
+test('the model that is already configured is kept', () => {
+  const models = [
+    {id: 'anthropic/claude-sonnet-4.5', contextLength: 200000},
+    {id: 'openai/gpt-4o-mini', contextLength: 128000},
+  ];
+  assert.equal(pickDefaultModel(models, {current: 'openai/gpt-4o-mini'}), 'openai/gpt-4o-mini');
+});
+
+test('a known coding model is chosen when nothing is configured', () => {
+  const models = [
+    {id: 'some/unknown-model', contextLength: 8000},
+    {id: 'openai/gpt-4o-mini', contextLength: 128000},
+  ];
+  assert.equal(pickDefaultModel(models), 'openai/gpt-4o-mini');
+});
+
+test('a configured model that the provider dropped is replaced', () => {
+  const models = [{id: 'openai/gpt-4o-mini', contextLength: 128000}];
+  assert.equal(pickDefaultModel(models, {current: 'openai/gpt-3.5-turbo'}), 'openai/gpt-4o-mini');
+});
+
+test('a model with a context window beats an unknown one', () => {
+  const models = [
+    {id: 'vendor/mystery'},
+    {id: 'vendor/other', contextLength: 32000},
+  ];
+  assert.equal(pickDefaultModel(models), 'vendor/other');
+});
+
+test('an empty catalogue has no default', () => {
+  assert.equal(pickDefaultModel([]), null);
+});

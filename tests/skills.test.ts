@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-const {SKILLS, filterSkills, findSkill, skillNames} = await import('../src/ui/skills.js');
+const {SKILLS, allSkills, filterSkills, findSkill, skillNames} = await import('../src/ui/skills.js');
 const {parseCliArgs, helpText} = await import('../src/cli.js');
 
 test('every skill has a name, a description and a category', () => {
@@ -10,7 +10,7 @@ test('every skill has a name, a description and a category', () => {
     assert.ok(skill.name.length > 0);
     assert.ok(skill.description.length > 0, `${skill.name} has no description`);
     assert.ok(
-      ['session', 'provider', 'workspace', 'agent'].includes(skill.category),
+      ['session', 'provider', 'workspace', 'agent', 'user'].includes(skill.category),
       `${skill.name} has an unknown category`,
     );
     assert.equal(names.has(skill.name), false, `${skill.name} is registered twice`);
@@ -29,6 +29,8 @@ test('the skill set covers the workflow the user asked for', () => {
     'provider',
     'model',
     'key',
+    'api',
+    'skill',
     'files',
     'read',
     'diff',
@@ -43,7 +45,14 @@ test('the skill set covers the workflow the user asked for', () => {
   ]) {
     assert.ok(names.includes(expected), `the /${expected} skill is missing`);
   }
-  assert.ok(names.length >= 25, `expected at least 25 skills, found ${names.length}`);
+  assert.ok(names.length >= 27, `expected at least 27 skills, found ${names.length}`);
+});
+
+test('the api skill is reachable under the names people type', () => {
+  assert.equal(findSkill('api')?.name, 'api');
+  assert.equal(findSkill('apikey')?.name, 'api');
+  assert.equal(findSkill('api-key')?.name, 'api');
+  assert.equal(findSkill('API')?.name, 'api');
 });
 
 test('skills are found by name and filtered for the palette', () => {
@@ -55,7 +64,7 @@ test('skills are found by name and filtered for the palette', () => {
   assert.ok(filtered.some((skill) => skill.name === 'model'));
   assert.ok(filtered.some((skill) => skill.name === 'models'));
   assert.ok(filtered.every((skill) => skill.name.includes('mo') || skill.description.toLowerCase().includes('mo')));
-  assert.equal(filterSkills('').length, SKILLS.length);
+  assert.equal(filterSkills('').length, allSkills().length);
 });
 
 test('the CLI understands the new flags', () => {

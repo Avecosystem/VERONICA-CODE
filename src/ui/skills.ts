@@ -33,6 +33,12 @@ import {validateEndpoint} from '../safety/endpoint.js';
 import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
 import {runCommand} from '../tools/exec.js';
 import {readTextFile} from '../tools/fsTools.js';
+import {
+  createUserSkill,
+  installUserSkill,
+  loadUserSkills,
+  removeUserSkill,
+} from './userSkills.js';
 import type {EntryKind} from './types.js';
 import type {UiMode} from './theme.js';
 
@@ -66,7 +72,12 @@ export interface SkillContext {
   setSettings(patch: Partial<SkillSettings>): void;
   setMode(mode: UiMode): void;
   openPalette(): void;
-  requestKey(): void;
+  /** Open the masked key prompt. `autoModel` picks a model right after. */
+  requestKey(options?: {autoModel?: boolean}): void;
+  /** Open the full setup wizard (provider, key, endpoint, model, test). */
+  openSetup(): void;
+  /** Re-read the user's own skills from disk. */
+  refreshUserSkills(): void;
   clear(): void;
   exit(): void;
   listModels(): Promise<ModelEntry[]>;
@@ -78,7 +89,7 @@ export interface SkillContext {
   listWorkspaceDir(relative: string): {ok: boolean; entries?: SkillFileEntry[]; reason?: string};
 }
 
-export type SkillCategory = 'session' | 'provider' | 'workspace' | 'agent';
+export type SkillCategory = 'session' | 'provider' | 'workspace' | 'agent' | 'user';
 
 export interface Skill {
   name: string;
@@ -158,10 +169,13 @@ export const SKILLS: Skill[] = [
         ['Provider', 'provider'],
         ['Workspace', 'workspace'],
         ['Agents', 'agent'],
+        ['Your skills', 'user'],
       ];
       for (const [title, category] of groups) {
+        const skills = allSkills().filter((entry) => entry.category === category);
+        if (skills.length === 0) continue;
         line(context, `── ${title} ──`);
-        for (const skill of SKILLS.filter((entry) => entry.category === category)) {
+        for (const skill of skills) {
           line(context, `  /${skill.name.padEnd(10, ' ')} ${skill.description}${skill.usage ? `  (${skill.usage})` : ''}`);
         }
       }
@@ -430,6 +444,104 @@ export const SKILLS: Skill[] = [
     },
   },
   {
+    name: 'setup',
+    description: 'Open the setup wizard — provider, key, endpoint, model, test',
+    category: 'provider',
+    run(context) {
+      context.openSetup();
+    },
+  },
+  {
+    name: 'api',
+    description: 'Add or replace the API key — a model is picked for you',
+    usage: '[provider]',
+    category: 'provider',
+    run(context, argument) {
+      const requested = argument.trim().toLowerCase();
+      if (requested && isProviderId(requested)) {
+        const preset = PROVIDER_DEFAULTS[requested];
+        context.setSettings({
+          provider: preset.id,
+          baseUrl: preset.baseUrl,
+          apiStyle: preset.style,
+          authStyle: preset.auth,
+        });
+        line(context, `✓ provider set to ${preset.label} (${preset.baseUrl || 'your endpoint'})`);
+      } else if (requested && !requested.startsWith('http')) {
+        line(context, `Unknown provider "${requested}" — the key prompt still opens, the provider is unchanged.`);
+      }
+      line(context, 'Paste your API key. It is masked while you type, stored locally and never printed.');
+      context.requestKey({autoModel: true});
+    },
+  },
+  {
+    name: 'skill',
+    description: 'Create, install or remove your own skills',
+    usage: 'new <name> | install <path|url> | list | remove <name>',
+    category: 'session',
+    async run(context, argument) {
+      const [verb = 'list', ...rest] = argument.trim().split(/\s+/);
+      const value = rest.join(' ').trim();
+
+      if (verb === 'new') {
+        if (!value) {
+          line(context, 'Usage: /skill new <name>');
+          return;
+        }
+        try {
+          const created = createUserSkill(value, context.workspace);
+          context.refreshUserSkills();
+          line(context, `✓ created ${created.source}`);
+          line(context, `Edit the file, then run it with /${created.name}.`);
+        } catch (error) {
+          line(context, `ERROR: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        return;
+      }
+
+      if (verb === 'install') {
+        if (!value) {
+          line(context, 'Usage: /skill install <path-to-file | https-url>');
+          return;
+        }
+        try {
+          const installed = await installUserSkill(value, context.workspace);
+          context.refreshUserSkills();
+          line(context, `✓ installed /${installed.name} from ${installed.source}`);
+          line(context, `Run it with /${installed.name}.`);
+        } catch (error) {
+          line(context, `ERROR: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        return;
+      }
+
+      if (verb === 'remove') {
+        if (!value) {
+          line(context, 'Usage: /skill remove <name>');
+          return;
+        }
+        const result = removeUserSkill(value, context.workspace);
+        context.refreshUserSkills();
+        line(
+          context,
+          result.removed ? `✓ removed /${value}` : `ERROR: ${result.reason ?? 'no such skill'}`,
+        );
+        return;
+      }
+
+      const skills = loadUserSkills(context.workspace);
+      if (skills.length === 0) {
+        line(context, 'You have no skills of your own yet.');
+        line(context, 'Create one: /skill new my-skill   ·   install one: /skill install <path|url>');
+        return;
+      }
+      for (const skill of skills) {
+        line(context, `  /${skill.name.padEnd(14)} ${skill.description || '(no description)'}`);
+        line(context, `  ${' '.repeat(16)}${skill.source}`);
+      }
+    },
+  },
+  {
     name: 'save',
     description: 'Save provider, endpoint and model locally',
     category: 'provider',
@@ -613,16 +725,45 @@ export const SKILLS: Skill[] = [
   },
 ];
 
+/**
+ * Skills the user wrote or installed.
+ *
+ * They are read from disk at startup and registered here, so they appear in
+ * the palette, in `/help` and can be run by their name — exactly like the
+ * built-in ones.
+ */
+let userSkills: Skill[] = [];
+
+/** Replace the registered user skills (called whenever the files change). */
+export function registerUserSkills(skills: readonly Skill[]): void {
+  userSkills = [...skills];
+}
+
+/** Every skill that can be run right now. */
+export function allSkills(): Skill[] {
+  return [...SKILLS, ...userSkills];
+}
+
+/** Names the user may type that mean another command. */
+const ALIASES: Record<string, string> = {
+  api: 'api',
+  apikey: 'api',
+  'api-key': 'api',
+  apikeys: 'api',
+  keys: 'key',
+};
+
 export function findSkill(name: string): Skill | undefined {
   const key = name.trim().toLowerCase();
-  return SKILLS.find((skill) => skill.name === key);
+  const target = ALIASES[key] ?? key;
+  return allSkills().find((skill) => skill.name === target);
 }
 
 /** Filter the palette by the text typed after the slash. */
 export function filterSkills(query: string): Skill[] {
   const value = query.trim().toLowerCase();
-  if (!value) return SKILLS;
-  return SKILLS.filter(
+  if (!value) return allSkills();
+  return allSkills().filter(
     (skill) =>
       skill.name.startsWith(value) ||
       skill.name.includes(value) ||
@@ -632,7 +773,7 @@ export function filterSkills(query: string): Skill[] {
 
 /** The names of every skill, for the help text and the tests. */
 export function skillNames(): string[] {
-  return SKILLS.map((skill) => skill.name);
+  return allSkills().map((skill) => skill.name);
 }
 
 export {executeCommand};

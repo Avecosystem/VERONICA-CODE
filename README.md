@@ -143,56 +143,90 @@ anywhere on your `PATH`.
 
 ## 5. First run
 
-Start the tool and the setup wizard appears:
+Start the tool and the banner comes up — the name is drawn as a block wordmark
+that fades from orange to rose, and it adapts to the width of the terminal:
 
 ```
-╭─ Veronica Code · first-run setup ────────────────────────────────╮
-│ Step 1 of 4                                                    │
-│ ❯ OpenRouter                 One key, hundreds of models. …      │
-│   OpenAI                     Direct OpenAI Chat Completions API.  │
-│   Anthropic                  Claude models through the Messages… │
-│   Google Gemini              Google Gemini through the Generat…  │
-│   Custom / OpenAI-compatible Any endpoint that speaks the Open…  │
-│ Use ↑/↓ and Enter.                                              │
-╰──────────────────────────────────────────────────────────────────╯
+              █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████
+              █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █
+              █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████
+               █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █
+                █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████
+Planner → Coder → Reviewer → Executor  ·  openrouter · openai/gpt-4o-mini
+• Describe a task — the pipeline plans, codes, reviews and runs it.
+• Nothing is written or executed without your approval.
+• Press / for the command palette, shift+tab to switch mode.
+• Type /api to add an API key — /setup opens the full wizard.
 ```
 
-You pick the provider, paste the key, confirm the endpoint and the model. The
-answer is stored in the platform-native config directory with **owner-only
-permissions (0600)**. The key is never printed, never logged and never sent to
-a host you did not acknowledge.
+There is **no blocking wizard**. Type `/api`, paste the key, and the tool
+picks a model for you:
+
+```
+/api
+└─ Paste your API key. It is masked while you type, stored locally and never printed.
+   ▌ API key: ••••••••••••••••••••••••••
+   ✓ API key stored locally (never printed).
+   ✓ Model chosen for you: openai/gpt-4o-mini
+   Change it whenever you like: /models → /use <n>, or /model <id>.
+```
+
+The key is stored in the platform-native config directory with **owner-only
+permissions (0600)**. It is never printed, never logged and never sent to a
+host you did not acknowledge.
+
+Want the guided version instead? `/setup` opens the full wizard — provider,
+key, endpoint, model and a connection test before anything is stored.
+
+| First run | What to type |
+| --- | --- |
+| The quick way (recommended) | `/api` → paste the key → the model is picked for you |
+| A specific provider | `/api anthropic` → paste the key → the model is picked for you |
+| The guided wizard | `/setup` → provider → key → endpoint → model → test |
+
+Change the model whenever you like: `/models` lists what the provider offers,
+`/use 3` picks one by number, `/model <id>` sets it directly.
 
 ## 6. Using Veronica Code
 
 The TUI is a single screen with four bands and a floating prompt:
 
 ```
-Veronica Code v0.1.0 │ Build                                    ● idle
-/private/your/project                                            darwin
-○ planner › ○ coder › ○ reviewer › ○ executor
-Veronica Code is ready.                          ╭──────────────────────────╮
-Planner → Coder → Reviewer → Executor. Every …   │ SESSION                  │
-Build  full pipeline — plan, code, review, …     │ Build                    │
-Ask    answer only — nothing is written or run    │ PIPELINE … CONTEXT … PROVIDER │
-Plan   a plan only — nothing is written or run    ╰──────────────────────────╯
-╭────────────────────────────────────────────────────────────╮
-│ ▌ Describe a task, or type / for the command palette        │
-│ Build · openrouter · openai/gpt-4o-mini · openai            │
-╰────────────────────────────────────────────────────────────╯
-Enter sends · ↑↓ history · shift+tab mode · ctrl+p commands   veronica-code v0.1.0
+▌ VERONICA CODE │ Build                                                      ● idle
+openrouter · openai/gpt-4o-mini                                    /private/your/project
+● planner 0.0s › ● coder 1.4s › ○ reviewer › ○ executor
+· ✓ planner finished: create the landing page
+· ⚠ approval requested: Create index.html
+╭────────────────────────────────────────────────────────────────────────────╮
+│ ▲ APPROVAL REQUIRED · FILE CHANGE                                           │
+│ Create index.html                                                            │
+│ The Coder agent proposes this change.                                       │
+│ path: index.html                                                             │
+│ │ <!doctype html>                                                            │
+│ [y] approve [n] deny · Esc denies                                           │
+╰────────────────────────────────────────────────────────────────────────────╯
+  ❯ Describe a task, or type / for the command palette
+  Build · openai/gpt-4o-mini · openrouter · openai
+                                              enter sends · shift+tab mode · ctrl+p commands
+/private/your/project                                                     veronica-code v0.1.0
 ```
 
-- **Top bar** — name, version, mode, live status and the workspace.
+- **Top bar** — name, mode, live status, provider, model and the workspace.
 - **Pipeline strip** — `Planner › Coder › Reviewer › Executor`, the active stage
   spins and the finished ones turn green.
 - **Transcript** — every line is tagged with its origin (`you`, `planner`,
   `tool`, `▲` for an approval, `✓` for a success).
-- **Prompt card** — the input plus the mode, provider, model and wire format.
-- **Footer** — the key hints for the current state.
+- **Prompt card** — the input with its orange accent bar, plus the mode,
+  provider, model and wire format.
+- **Hints and footer** — the keys for the current state, the workspace and the
+  version.
 - **Sidebar** (wide terminals only) — session, pipeline, context and provider.
 
 The layout is measured before it is drawn, so the prompt card and the approval
-dialog can never be pushed off the bottom of the terminal.
+dialog can never be pushed off the bottom of the terminal. Every band cuts its
+text to the width it has instead of wrapping it, and the splash adapts: one
+big banner on a wide screen, the two words stacked in the middle, and the
+plain name on a narrow one.
 
 ### Modes
 
@@ -227,10 +261,11 @@ one-line description.
 
 | Group | Commands |
 | --- | --- |
-| **Session** | `/help` `/skills` `/status` `/doctor` `/context` `/history` `/clear` `/quit` `/version` |
-| **Provider** | `/providers` `/provider` `/endpoint` `/models` `/use` `/model` `/key` `/save` `/allowhost` |
+| **Session** | `/help` `/skills` `/status` `/doctor` `/context` `/history` `/clear` `/quit` `/version` `/setup` `/skill` |
+| **Provider** | `/providers` `/provider` `/endpoint` `/models` `/use` `/model` `/key` `/api` `/save` `/allowhost` |
 | **Workspace** | `/files` `/read` `/diff` `/git` `/run` `/test` |
 | **Agents** | `/plan` `/ask` `/review` `/explain` |
+| **Your own** | every skill you wrote or installed, by its name |
 
 | Command | What it does |
 | --- | --- |
@@ -242,7 +277,9 @@ one-line description.
 | `/models` | fetch the model catalogue from the provider |
 | `/use <n\|id>` | switch to a model by number (from `/models`) or by id |
 | `/model <id>` | set the model directly |
+| `/api [provider]` | **the easy way** — ask for the key, store it and pick a model |
 | `/key` | set the API key (masked, stored locally, never printed) |
+| `/setup` | open the full setup wizard (provider, key, endpoint, model, test) |
 | `/save` | save provider, endpoint and model locally |
 | `/allowhost <host>` | acknowledge a host so the key may be sent to it |
 | `/files [dir]` | list the files of the workspace |
@@ -255,9 +292,59 @@ one-line description.
 | `/ask <question>` | ask the model a question — no tools, no changes |
 | `/review [task]` | run the Reviewer agent over the current workspace |
 | `/explain <path>` | explain a file in the workspace |
+| `/skill new\|install\|list\|remove` | manage your own skills (see below) |
 
 The skills that touch the filesystem or run a command go through the same
 policy and the same approval gate as the agents.
+
+### Your own skills
+
+A skill is a small markdown file with a name and an instruction. You write one,
+or download one, and it becomes a command you can run by its name.
+
+```
+/skill new deploy
+✓ created …/veronica-code/skills/deploy.md
+Edit the file, then run it with /deploy.
+```
+
+Two formats are accepted — markdown with front matter, or plain JSON:
+
+```markdown
+---
+name: deploy
+description: Ship the current build
+---
+Run the build, then tell me what changed.
+```
+
+```json
+{
+  "name": "deploy",
+  "description": "Ship the current build",
+  "instructions": "Run the build, then tell me what changed."
+}
+```
+
+| Command | What it does |
+| --- | --- |
+| `/skill new <name>` | create a template in your global skills folder |
+| `/skill install <path\|https-url>` | copy a skill from a file or a download |
+| `/skill list` | show your own skills |
+| `/skill remove <name>` | delete one of them |
+
+Where they live:
+
+| Scope | Location |
+| --- | --- |
+| Global (all projects) | `<config dir>/skills/` |
+| Project (this folder only) | `<workspace>/.veronica/skills/` |
+
+A project skill wins over a global one with the same name. Downloads are
+restricted to `https://`, the file may not be larger than 256 KB and the name
+has to be a plain lowercase word — so a downloaded skill cannot smuggle in
+something unexpected. Your skills are registered into the same registry as the
+built-in ones: they show up in the palette, in `/help` and they run by name.
 
 ## 7. Providers and models
 
@@ -434,6 +521,7 @@ src/
     types.ts            chat + error types
     providers.ts        OpenAI-compatible, Anthropic and Gemini adapters
     client.ts           timeout, retry with backoff, redirect refusal
+    modelPicker.ts      choosing a sensible model from the provider's catalogue
   agents/
     types.ts            agent/action types, tolerant JSON parser
     prompts.ts          one system prompt per stage
@@ -449,10 +537,13 @@ src/
   ui/
     App.tsx             the Ink application: transcript, palette, modes, approvals
     skills.ts           the slash-command registry (palette + /help + dispatcher)
+    userSkills.ts       loading, creating and installing the user's own skills
+    logo.ts             the block wordmark and its colour ramp
+    fit.ts              cutting text to a width so no band ever wraps
     theme.ts            colour palette and the Build / Ask / Plan modes
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
-                        sidebar, output pane, approval dialog, setup wizard
+                        sidebar, output pane, approval dialog, splash, setup wizard
   version.ts            the package version, read without importing the CLI
 scripts/
   clean.mjs             removes dist/
@@ -470,7 +561,9 @@ npm test
 The suites cover the command policy, path containment and symlink escapes,
 sensitive-file refusal, endpoint trust, environment filtering, the agent JSON
 parser, the pipeline's forward-only transition, the provider adapters (all
-three wire formats and all four credential styles) and the skill registry.
+three wire formats and all four credential styles), the skill registry, your
+own skills, the wordmark, the model picker and the text fitting that keeps the
+layout from wrapping.
 
 ### The live self-test
 
@@ -497,12 +590,17 @@ checks passed` and exits non-zero if anything is broken.
 | Install it globally | `npm install -g veronica-code` |
 | Install it from this repository | `npm install && npm run setup` |
 | Start the UI | `vero` |
+| Add the API key (the easy way) | `/api` inside the TUI → paste the key → the model is picked for you |
+| Open the full setup wizard | `/setup` inside the TUI |
+| Change the model | `/models` → `/use 3`, or `/model <id>` |
 | Make sure the whole thing works | `npm run selftest` |
 | Check only the configuration and the connection | `vero --check` |
 | Switch to another provider | `vero --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
-| Store a key | `VERONICA_API_KEY='…' vero --provider openrouter --configure`, or `/key` inside the TUI |
+| Store a key | `VERONICA_API_KEY='…' vero --provider openrouter --configure`, or `/api` inside the TUI |
 | See which models exist | `vero --list-models`, or `/models` then `/use 3` |
 | See which providers exist | `vero --list-providers`, or `/providers` |
+| Write a skill of your own | `/skill new deploy` → edit the file → run `/deploy` |
+| Download a skill | `/skill install https://example.com/skill.md` → run it by name |
 | Plan without changing anything | `/plan add a health endpoint` (or `Shift+Tab` → **Plan**) |
 | Ask a question without tools | `/ask how does the retry work?` |
 | Review the workspace | `/review` |
@@ -539,6 +637,9 @@ checks passed` and exits non-zero if anything is broken.
 | `src/config.ts` | Provider presets, the precedence rules and the `0600` config file. |
 | `src/ui/App.tsx` | The single input owner of the TUI; the layout is measured before it is drawn. |
 | `src/ui/skills.ts` | One registry that feeds the palette, `/help` and the dispatcher — a new command goes in one place. |
+| `src/ui/userSkills.ts` | Your own skills: loading, creating, installing and removing them safely. |
+| `src/ui/logo.ts` | The block wordmark and the orange-to-rose colour ramp. |
+| `src/llm/modelPicker.ts` | Choosing the model for you when the key arrives. |
 | `src/ui/components/ApprovalModal.tsx` | The approval dialog; `approvalModalRows()` keeps it inside the screen. |
 | `src/tools/exec.ts` | Shell-free execution: the command is spawned directly, so chaining and redirection do not exist. |
 | `src/tools/fsTools.ts` | Atomic writes (temp file + rename). |
@@ -589,7 +690,7 @@ for (const agent of PIPELINE) {
 | "the endpoint is not trusted" | `vero --allow-host <host>` or `/allowhost <host>` |
 | "no model catalogue" | the provider has no `/models` endpoint — set the id with `/model <id>` |
 | 404 on the first call | the client already retries with `/v1`; if it still fails, check the URL |
-| 401 / 403 | wrong key for that endpoint — replace it with `/key` |
+| 401 / 403 | wrong key for that endpoint — replace it with `/api` |
 | the approval dialog is not visible | resize the terminal: the layout is measured, not guessed |
 | the model seems to loop | every stage has a turn budget; the stage stops and reports what it found |
 | a command is refused | it is not on the allow-list — run it yourself |

@@ -11,6 +11,7 @@ import {
   type ProviderId,
 } from '../../config.js';
 import {LlmClient} from '../../llm/client.js';
+import {pickDefaultModel} from '../../llm/modelPicker.js';
 import {APP_NAME, theme} from '../theme.js';
 
 export interface SetupResult {
@@ -98,6 +99,10 @@ export function SetupWizard({initialProvider, onComplete, onCancel}: SetupWizard
     try {
       try {
         const models = await client.listModels();
+        // The model is chosen for the user — they can change it later with
+        // /models and /use.
+        const picked = pickDefaultModel(models, {provider, current: model});
+        if (picked && picked !== model) setModel(picked);
         setTestState('ok');
         setTestMessage(`Connected — ${models.length} model(s) available.`);
       } catch (listError) {
@@ -257,8 +262,9 @@ export function SetupWizard({initialProvider, onComplete, onCancel}: SetupWizard
           <Text color={theme.text}>Model</Text>
           <Text color={theme.orangeBright}>{model || '(type it here)'}</Text>
           <Text color={theme.muted}>
-            Default: {defaults.model || 'none'}. You can change it later with /models and /use.
+            Default: {defaults.model || 'none'} — the connection test picks a model for you.
           </Text>
+          <Text color={theme.faint}>Change it later with /models and /use, or /model [id].</Text>
         </Box>
       ) : null}
 

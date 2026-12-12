@@ -10,6 +10,7 @@ import {
   type OrchestratorEvent,
 } from '../agents/types.js';
 import {LlmClient} from '../llm/client.js';
+import {pickDefaultModel} from '../llm/modelPicker.js';
 import type {ChatMessage, ModelEntry} from '../llm/types.js';
 import {saveStoredConfig, type ResolvedConfig} from '../config.js';
 import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
@@ -17,21 +18,29 @@ import {readTextFile} from '../tools/fsTools.js';
 import {readVersion} from '../version.js';
 import {ApprovalModal, approvalModalRows} from './components/ApprovalModal.js';
 import {CommandPalette} from './components/CommandPalette.js';
-import {Footer} from './components/Footer.js';
+import {Footer, Hints} from './components/Footer.js';
 import {OutputPane} from './components/OutputPane.js';
 import {PipelineBar} from './components/PipelineBar.js';
 import {PromptCard} from './components/PromptCard.js';
 import {SetupWizard} from './components/SetupWizard.js';
 import {Sidebar} from './components/Sidebar.js';
+import {Splash} from './components/Splash.js';
 import {TopBar} from './components/TopBar.js';
-import {SKILLS, filterSkills, findSkill, type SkillContext} from './skills.js';
+import {
+  allSkills,
+  filterSkills,
+  findSkill,
+  registerUserSkills,
+  type Skill,
+  type SkillContext,
+} from './skills.js';
+import {loadUserSkills, type UserSkillDefinition} from './userSkills.js';
 import {MODES, type UiMode} from './theme.js';
 import type {AgentRow, EntryKind, TranscriptEntry} from './types.js';
 
 export interface AppProps {
   config: ResolvedConfig;
   workspace: string;
-  needsSetup: boolean;
   onExit: () => void;
 }
 
@@ -49,7 +58,8 @@ const VERSION = readVersion();
  */
 const TOP_ROWS = 2;
 const PIPELINE_ROWS = 1;
-const PROMPT_ROWS = 4;
+const PROMPT_ROWS = 2;
+const HINTS_ROWS = 1;
 const FOOTER_ROWS = 1;
 const PALETTE_CHROME_ROWS = 4;
 const MIN_TRANSCRIPT_ROWS = 3;
@@ -64,12 +74,12 @@ function nextMode(mode: UiMode): UiMode {
   return next?.id ?? 'build';
 }
 
-export function App({config, workspace, needsSetup, onExit}: AppProps): React.ReactElement {
+export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   const {stdout} = useStdout();
   const terminalRows = stdout?.rows ?? 24;
   const terminalColumns = stdout?.columns ?? 100;
 
-  const [mode, setMode] = useState<'setup' | 'main'>(needsSetup ? 'setup' : 'main');
+  const [mode, setMode] = useState<'setup' | 'main'>('main');
   const [uiMode, setUiMode] = useState<UiMode>('build');
   const [settings, setSettings] = useState({
     provider: config.provider,
@@ -93,7 +103,12 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [paletteIndex, setPaletteIndex] = useState(0);
-  const [keyPrompt, setKeyPrompt] = useState<{active: boolean; value: string}>({active: false, value: ''});
+  const [keyPrompt, setKeyPrompt] = useState<{active: boolean; value: string; autoModel: boolean}>({
+    active: false,
+    value: '',
+    autoModel: false,
+  });
+  const [userSkills, setUserSkills] = useState<UserSkillDefinition[]>([]);
   const [approvals, setApprovals] = useState(0);
 
   // Keyboard plumbing.
@@ -116,6 +131,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
   const paletteIndexRef = useRef(paletteIndex);
   const keyPromptRef = useRef(keyPrompt);
   const uiModeRef = useRef(uiMode);
+  const settingsRef = useRef(settings);
   const submitRef = useRef<(override?: string) => void>(() => undefined);
   const onExitRef = useRef(onExit);
 
@@ -127,6 +143,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
   paletteIndexRef.current = paletteIndex;
   keyPromptRef.current = keyPrompt;
   uiModeRef.current = uiMode;
+  settingsRef.current = settings;
   onExitRef.current = onExit;
 
   const resolverRef = useRef<((approved: boolean) => void) | null>(null);
@@ -264,7 +281,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
   const runPipeline = useCallback(
     async (task: string) => {
       if (!settings.apiKey && settings.provider !== 'ollama' && settings.provider !== 'lmstudio') {
-        pushEntry('error', 'No API key is configured. Run /key to set one, or set VERONICA_API_KEY.');
+        pushEntry('error', 'No API key is configured. Type /api to add one — the model is picked for you.');
         return;
       }
       if (!settings.baseUrl) {
@@ -304,7 +321,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
   const runStage = useCallback(
     async (agent: AgentName, task: string) => {
       if (!settings.apiKey && settings.provider !== 'ollama' && settings.provider !== 'lmstudio') {
-        pushEntry('error', 'No API key is configured. Run /key to set one.');
+        pushEntry('error', 'No API key is configured. Type /api to add one — the model is picked for you.');
         return;
       }
       setBusy(true);
@@ -357,6 +374,123 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
     [pushEntry, settings],
   );
 
+  /**
+   * Store the API key and — when the user asked for it — pick a model for
+   * them, so the tool is ready to work right after the key is pasted.
+   */
+  const applyApiKey = useCallback(
+    async (value: string, autoModel: boolean) => {
+      const next = {...settingsRef.current, apiKey: value};
+      settingsRef.current = next;
+      setSettings(next);
+      try {
+        saveStoredConfig({
+          provider: next.provider,
+          baseUrl: next.baseUrl,
+          model: next.model,
+          apiKey: value,
+          apiStyle: next.apiStyle,
+          authStyle: next.authStyle,
+          ...(next.allowedHosts.length > 0 ? {allowedHosts: next.allowedHosts} : {}),
+        });
+      } catch (error) {
+        pushEntry('error', `could not store the key: ${error instanceof Error ? error.message : String(error)}`);
+        return;
+      }
+      pushEntry('success', 'API key stored locally (never printed).');
+      if (!autoModel) return;
+
+      // Fetch the catalogue with the new key and choose a sensible model.
+      const probe = new LlmClient({
+        providerId: next.provider,
+        baseUrl: next.baseUrl,
+        apiKey: value,
+        model: next.model,
+        style: next.apiStyle,
+        auth: next.authStyle,
+        allowedHosts: next.allowedHosts,
+      });
+      try {
+        const models = await probe.listModels();
+        setModels(models);
+        const picked = pickDefaultModel(models, {provider: next.provider, current: next.model});
+        if (!picked) {
+          pushEntry('system', 'The provider does not publish a model list — set one with /model <id>.');
+          return;
+        }
+        const withModel = {...next, model: picked};
+        settingsRef.current = withModel;
+        setSettings(withModel);
+        try {
+          saveStoredConfig({
+            provider: withModel.provider,
+            baseUrl: withModel.baseUrl,
+            model: withModel.model,
+            apiKey: value,
+            apiStyle: withModel.apiStyle,
+            authStyle: withModel.authStyle,
+            ...(withModel.allowedHosts.length > 0 ? {allowedHosts: withModel.allowedHosts} : {}),
+          });
+        } catch {
+          // The key is already stored; a failed model write is not fatal.
+        }
+        pushEntry('success', `Model chosen for you: ${picked}`);
+        pushEntry('system', 'Change it whenever you like: /models → /use <n>, or /model <id>.');
+      } catch (error) {
+        const code = (error as {code?: string}).code;
+        pushEntry(
+          'error',
+          code === 'no-catalogue'
+            ? 'This endpoint does not publish a model list — set one with /model <id>.'
+            : `Could not fetch the model list: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    },
+    [pushEntry],
+  );
+
+  /** Re-read the skills the user wrote or installed. */
+  const refreshUserSkills = useCallback(() => {
+    setUserSkills(loadUserSkills(workspace));
+  }, [workspace]);
+
+  useEffect(() => {
+    refreshUserSkills();
+  }, [refreshUserSkills]);
+
+  /**
+   * The user's own skills become real skills: they show up in the palette,
+   * in `/help` and they run by their name.
+   */
+  const userSkillEntries = useMemo<Skill[]>(
+    () =>
+      userSkills.map((definition) => ({
+        name: definition.name,
+        description: definition.description || 'Your own skill',
+        usage: definition.source,
+        category: 'user' as const,
+        run: async (context: SkillContext, argument: string) => {
+          const task = argument.trim()
+            ? `${definition.instructions}\n\nTask: ${argument.trim()}`
+            : definition.instructions;
+          context.emit('system', `Running your skill “${definition.name}”.`);
+          if (context.mode === 'ask') {
+            const answer = await context.ask(task);
+            for (const textLine of answer.split(/\r?\n/)) {
+              context.emit('agent', textLine, 'answer');
+            }
+            return;
+          }
+          await context.runPipeline(task);
+        },
+      })),
+    [userSkills],
+  );
+
+  useEffect(() => {
+    registerUserSkills(userSkillEntries);
+  }, [userSkillEntries]);
+
   const readWorkspaceFile = useCallback(
     (relative: string): {ok: boolean; text?: string; reason?: string} => {
       const resolution = resolveWorkspacePath(workspace, relative);
@@ -403,9 +537,11 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
         setCursor(1);
         setPaletteIndex(0);
       },
-      requestKey: () => {
-        setKeyPrompt({active: true, value: ''});
+      requestKey: (options) => {
+        setKeyPrompt({active: true, value: '', autoModel: Boolean(options?.autoModel)});
       },
+      openSetup: () => setMode('setup'),
+      refreshUserSkills,
       clear: () => setEntries([]),
       exit: () => onExitRef.current(),
       listModels,
@@ -427,6 +563,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
       models,
       pushEntry,
       readWorkspaceFile,
+      refreshUserSkills,
       runPipeline,
       runStage,
       saveConfig,
@@ -442,7 +579,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
       const argument = rest.join(' ').trim();
       let skill = findSkill(name);
       if (!skill) {
-        const matches = SKILLS.filter((entry) => entry.name.startsWith(name.toLowerCase()));
+        const matches = allSkills().filter((entry) => entry.name.startsWith(name.toLowerCase()));
         if (matches.length === 1) skill = matches[0];
       }
       if (!skill) {
@@ -516,32 +653,23 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
       // The masked API key prompt owns the keyboard while it is open.
       if (keyPromptRef.current.active) {
         if (key.ctrl && typed === 'c') {
-          setKeyPrompt({active: false, value: ''});
+          setKeyPrompt({active: false, value: '', autoModel: false});
           return;
         }
         if (key.escape) {
-          setKeyPrompt({active: false, value: ''});
+          setKeyPrompt({active: false, value: '', autoModel: false});
           pushEntry('system', 'API key entry cancelled.');
           return;
         }
         if (key.return) {
           const value = keyPromptRef.current.value.trim();
-          setKeyPrompt({active: false, value: ''});
+          const autoModel = keyPromptRef.current.autoModel;
+          setKeyPrompt({active: false, value: '', autoModel: false});
           if (!value) {
             pushEntry('error', 'No key entered.');
             return;
           }
-          setSettings((current) => ({...current, apiKey: value}));
-          saveStoredConfig({
-            provider: settings.provider,
-            baseUrl: settings.baseUrl,
-            model: settings.model,
-            apiKey: value,
-            apiStyle: settings.apiStyle,
-            authStyle: settings.authStyle,
-            ...(settings.allowedHosts.length > 0 ? {allowedHosts: settings.allowedHosts} : {}),
-          });
-          pushEntry('success', '✓ API key stored locally (never printed).');
+          void applyApiKey(value, autoModel);
           return;
         }
         if (key.backspace || key.delete) {
@@ -686,7 +814,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
         }
       }
     },
-    [decide, pushEntry],
+    [applyApiKey, decide, pushEntry],
   );
 
   useInput(handleKey, {isActive: mode === 'main'});
@@ -695,7 +823,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
     return (
       <SetupWizard
         initialProvider={settings.provider}
-        onCancel={onExit}
+        onCancel={() => setMode('main')}
         onComplete={(result) => {
           setSettings({
             provider: result.provider,
@@ -734,7 +862,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
 
   // Work out how many rows every part of the screen gets before anything is
   // rendered, so the total always fits the terminal.
-  const fixedRows = TOP_ROWS + PIPELINE_ROWS + PROMPT_ROWS + FOOTER_ROWS;
+  const fixedRows = TOP_ROWS + PIPELINE_ROWS + PROMPT_ROWS + HINTS_ROWS + FOOTER_ROWS;
   const modalRows = pending ? approvalModalRows(pending) : 0;
   const paletteBudget = Math.max(0, terminalRows - fixedRows - modalRows - MIN_TRANSCRIPT_ROWS);
   const paletteVisible = paletteOpen
@@ -752,7 +880,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
   const lastTask = [...entries].reverse().find((entry) => entry.kind === 'user')?.text ?? '';
 
   return (
-    <Box flexDirection="column" height={terminalRows} overflow="hidden">
+    <Box flexDirection="column" width={terminalColumns} height={terminalRows} overflow="hidden">
       <Box flexShrink={0}>
         <TopBar
           version={VERSION}
@@ -760,19 +888,31 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
           status={busy ? 'working' : 'idle'}
           phase={phase}
           workspace={workspace}
+          provider={settings.provider}
+          model={settings.model}
+          width={terminalColumns}
         />
       </Box>
       <Box flexShrink={0}>
-        <PipelineBar rows={rows} frame={frame} />
+        <PipelineBar rows={rows} frame={frame} width={terminalColumns} />
       </Box>
       <Box flexDirection="row" flexGrow={1} height={outputHeight} overflow="hidden">
         <Box flexDirection="column" flexGrow={1} overflow="hidden">
-          <OutputPane
-            entries={entries}
-            offset={scrollOffset}
-            height={outputHeight}
-            width={transcriptWidth}
-          />
+          {entries.length === 0 ? (
+            <Splash
+              version={VERSION}
+              width={transcriptWidth}
+              height={outputHeight}
+              status={settings.apiKey ? `${settings.provider} · ${settings.model}` : 'no API key yet — type /api'}
+            />
+          ) : (
+            <OutputPane
+              entries={entries}
+              offset={scrollOffset}
+              height={outputHeight}
+              width={transcriptWidth}
+            />
+          )}
         </Box>
         {showSidebar ? (
           <Sidebar
@@ -811,6 +951,7 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
             model={settings.model}
             apiStyle={settings.apiStyle}
             placeholder="Describe a task, or type / for the command palette"
+            width={transcriptWidth}
             {...(keyPrompt.active
               ? {secret: {label: 'API key: ', value: keyPrompt.value}}
               : {})}
@@ -818,14 +959,17 @@ export function App({config, workspace, needsSetup, onExit}: AppProps): React.Re
         )}
       </Box>
       <Box flexShrink={0}>
-        <Footer
+        <Hints
+          width={terminalColumns}
           hints={
             busy
-              ? 'Ctrl+C cancels · PageUp/PageDown scroll'
-              : 'Enter sends · ↑↓ history · shift+tab mode · ctrl+p commands'
+              ? 'ctrl+c cancels · pageup/pagedown scroll · y/n approve'
+              : 'enter sends · shift+tab mode · ctrl+p commands · /api adds a key'
           }
-          right={`veronica-code v${VERSION}`}
         />
+      </Box>
+      <Box flexShrink={0}>
+        <Footer left={workspace} right={`veronica-code v${VERSION}`} width={terminalColumns} />
       </Box>
     </Box>
   );

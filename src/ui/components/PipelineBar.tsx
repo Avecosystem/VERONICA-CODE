@@ -3,10 +3,13 @@ import {Box, Text} from 'ink';
 import spinners from 'cli-spinners';
 import type {AgentRow} from '../types.js';
 import {theme} from '../theme.js';
+import {fitText} from '../fit.js';
 
 export interface PipelineBarProps {
   rows: AgentRow[];
   frame: number;
+  /** The terminal width, so nothing wraps. */
+  width: number;
 }
 
 const SPINNER_FRAMES = spinners.dots.frames;
@@ -31,10 +34,24 @@ function glyph(status: AgentRow['status'], frame: number): React.ReactElement {
 /**
  * The pipeline as a single line: `Planner › Coder › Reviewer › Executor`.
  * The active stage spins, finished stages turn green and the rest stay dim.
+ *
+ * On a narrow terminal the coloured line would not fit, so the stages are
+ * listed as plain text instead — one row either way.
  */
-export function PipelineBar({rows, frame}: PipelineBarProps): React.ReactElement {
+export function PipelineBar({rows, frame, width}: PipelineBarProps): React.ReactElement {
+  const plain = rows.map((row) => row.name).join(' › ');
+  const decorated = rows.map((row) => row.name.length + 2).reduce((sum, size) => sum + size, 0) + 9;
+
+  if (width < decorated) {
+    return (
+      <Box width="100%">
+        <Text color={theme.faint}>{fitText(plain, width)}</Text>
+      </Box>
+    );
+  }
+
   return (
-    <Box>
+    <Box width="100%">
       {rows.map((row, index) => (
         <React.Fragment key={row.name}>
           {index > 0 ? <Text color={theme.border}> › </Text> : null}

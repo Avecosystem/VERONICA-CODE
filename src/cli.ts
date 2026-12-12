@@ -125,8 +125,9 @@ Options
 
 Slash commands inside the UI
   /help  /skills  /status  /doctor  /context  /history  /clear  /quit
-  /providers  /provider <id|url>  /models  /use <n|id>  /model <id>
-  /key  /endpoint  /save
+  /api  /key  /setup  /providers  /provider <id|url>  /models  /use <n|id>  /model <id>
+  /endpoint  /save  /allowhost <host>
+  /skill new <name>  /skill install <path|url>  /skill list  /skill remove <name>
   /files  /read <path>  /diff  /git <args>  /run <command>  /test
   /plan <task>  /ask <question>  /review  /explain <path>
 
@@ -328,12 +329,10 @@ async function runInteractive(options: CliOptions): Promise<number> {
     }
   }
 
-  const needsSetup = !config.apiKey || !config.baseUrl;
   let instance: Instance | null = null;
   const app = React.createElement(App, {
     config,
     workspace,
-    needsSetup,
     onExit: () => {
       instance?.unmount();
     },
