@@ -161,3 +161,64 @@ export const PRESET_SKILLS: Skill[] = [
     run: (context) => build(context, INIT_BRIEF),
   },
 ];
+
+/**
+ * The same skills as readable documents.
+ *
+ * The `skills/` folder of this repository holds one Markdown file per skill,
+ * so a coding agent (or a person) can read exactly what a skill does without
+ * starting the terminal. The files are generated from this module by
+ * `npm run skills:sync`, and a test keeps them in step.
+ */
+export interface SkillPackDocument {
+  name: string;
+  description: string;
+  usage: string;
+  /** The brief, with `{{task}}` where the user's request goes. */
+  body: string;
+}
+
+export const SKILL_PACK_DOCUMENTS: SkillPackDocument[] = [
+  {
+    name: 'web',
+    description: 'Build a complete responsive website (HTML, CSS, JS).',
+    usage: '/web <what the site is>',
+    body: WEB_BRIEF('{{task}}'),
+  },
+  {
+    name: 'site',
+    description: 'Alias of /web — build a complete website.',
+    usage: '/site <what the site is>',
+    body: WEB_BRIEF('{{task}}'),
+  },
+  {
+    name: 'app',
+    description: 'Build a complete working web application.',
+    usage: '/app <what the app does>',
+    body: APP_BRIEF('{{task}}'),
+  },
+  {
+    name: 'uiux',
+    description: 'Audit and improve the UI/UX of the current project.',
+    usage: '/uiux <what to improve>',
+    body: UIUX_BRIEF('{{task}}'),
+  },
+  {
+    name: 'integrate',
+    description: 'Connect an external API safely — the key stays on the server.',
+    usage: '/integrate <api and what it should do>',
+    body: API_BRIEF('{{task}}'),
+  },
+  {
+    name: 'fix',
+    description: 'Reproduce and fix a bug in the current project.',
+    usage: '/fix <what is broken>',
+    body: FIX_BRIEF('{{task}}'),
+  },
+  {
+    name: 'init',
+    description: 'Analyse the project and create an AGENTS.md for the agents.',
+    usage: '/init',
+    body: INIT_BRIEF,
+  },
+];

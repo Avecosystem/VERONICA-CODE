@@ -33,8 +33,11 @@ import {
   AGENT_NAMES,
   type AgentAction,
   type AgentName,
+  type AgentOption,
   type ApprovalGate,
   type ApprovalRequest,
+  type ChoiceGate,
+  type ChoiceRequest,
   type CommandRun,
   type FileChange,
   type OrchestratorEvent,
@@ -43,6 +46,7 @@ import {
   formatPlan,
   parseAgentTurn,
 } from './types.js';
+import {buildRepoMap} from '../context/repoMap.js';
 
 export const PIPELINE: readonly AgentName[] = AGENT_NAMES;
 
@@ -67,12 +71,25 @@ export interface OrchestratorOptions {
   /** How many times the first Planner turn is retried. */
   plannerRetries?: number;
   commandTimeoutMs?: number;
+  /**
+   * The gate that asks the user which of several paths to take.
+   *
+   * When it is missing, the Planner's options are only printed — the run
+   * continues with the first option instead of stopping.
+   */
+  choiceGate?: ChoiceGate;
+  /** Turn off the repository map in the Planner prompt. */
+  repoMap?: boolean;
 }
 
 const MAX_TOOL_OUTPUT_CHARS = 24_000;
 const MAX_WRITE_BYTES = 2_000_000;
 /** The plan is read by three other agents, so it may be long — but not endless. */
 const MAX_PLAN_CHARS = 4_000;
+/** How many options the picker may show. */
+const MAX_OPTIONS = 8;
+/** How many times the user may be asked to choose in one run. */
+const MAX_CHOICE_ROUNDS = 2;
 /** Project instruction files the agents read before their first turn. */
 const INSTRUCTION_FILES = ['AGENTS.md', 'VERONICA.md', path.join('.veronica', 'instructions.md')];
 const MAX_INSTRUCTIONS_CHARS = 12_000;
@@ -98,16 +115,32 @@ export class Orchestrator {
   private readonly plannerTimeoutMs: number;
   private readonly plannerRetries: number;
   private readonly commandTimeoutMs: number;
+  private readonly choiceGate?: ChoiceGate;
+  private readonly useRepoMap: boolean;
 
   private phaseIndex = -1;
   private currentAgent: AgentName | null = null;
   private approvalCounter = 0;
+  private choiceCounter = 0;
   private plan = '';
   private review = '';
   private answer = '';
+  private repoMapText = '';
   private readonly changes: FileChange[] = [];
   private readonly commands: CommandRun[] = [];
   private instructions: string | null = null;
+  /**
+   * What the user said no to in this run.
+   *
+   * The map counts how often the agent asked again: the first repeat is
+   * refused silently (no second dialog for the same file), and a second
+   * repeat stops the stage, because a model that ignores a "no" must not be
+   * allowed to keep the approval dialog open forever.
+   */
+  private readonly deniedPaths = new Map<string, number>();
+  private readonly deniedCommands = new Map<string, number>();
+  /** Set when the agent keeps asking for something the user declined. */
+  private stopReason = '';
 
   constructor(options: OrchestratorOptions) {
     this.client = options.client;
@@ -120,6 +153,11 @@ export class Orchestrator {
     this.plannerTimeoutMs = options.plannerTimeoutMs ?? 60_000;
     this.plannerRetries = options.plannerRetries ?? 1;
     this.commandTimeoutMs = options.commandTimeoutMs ?? 120_000;
+    this.choiceGate = options.choiceGate;
+    this.useRepoMap = options.repoMap ?? true;
+    // The repository map is built once per run: it is the same for every stage
+    // and it is what tells the Planner which stack this project uses.
+    this.repoMapText = this.useRepoMap ? buildRepoMap(this.workspace).text : '';
   }
 
   get phase(): AgentName | null {
@@ -247,8 +285,13 @@ export class Orchestrator {
     let intent: TaskIntent = 'build';
     let answer: string | undefined;
     let plan: PlanDocument | undefined;
+    // A choice round (the user picks a path) gets its own turn, so the Planner
+    // does not run out of budget between "here are the options" and "here is
+    // the plan for the option you picked".
+    let turnBudget = maxTurns;
+    let choiceRounds = 0;
 
-    for (let turn = 0; turn < maxTurns; turn += 1) {
+    for (let turn = 0; turn < turnBudget; turn += 1) {
       if (this.signal?.aborted) throw new UserAbortError();
       // The first Planner turn is the intent gate, so it gets a shorter fuse.
       const isGate = agent === 'planner' && turn === 0;
@@ -273,6 +316,41 @@ export class Orchestrator {
       if (parsed.answer) answer = parsed.answer;
       if (parsed.plan) plan = parsed.plan;
 
+      // The agent offers several paths and the user has to choose one.
+      if (
+        agent === 'planner' &&
+        parsed.options &&
+        parsed.options.length > 0 &&
+        parsed.actions.length === 0 &&
+        this.choiceGate &&
+        choiceRounds < MAX_CHOICE_ROUNDS
+      ) {
+        choiceRounds += 1;
+        const request: ChoiceRequest = {
+          id: `choice-${++this.choiceCounter}`,
+          title: parsed.summary?.trim() || 'Choose how to continue',
+          ...(parsed.answer?.trim() ? {detail: parsed.answer.trim()} : {}),
+          options: parsed.options.slice(0, MAX_OPTIONS),
+        };
+        this.emitEvent({type: 'choice', request});
+        const picked = await this.choiceGate.request(request);
+        this.emitEvent({type: 'choice-resolved', request, option: picked});
+        if (!picked) {
+          summary = 'cancelled — no option was chosen';
+          this.emitEvent({type: 'message', agent, text: 'No option was chosen — the run was cancelled.'});
+          return {summary, intent: 'answer', answer: 'No option was chosen — the run was cancelled.', plan};
+        }
+        // The choice becomes part of the conversation: the Planner continues with
+        // exactly the path the user picked.
+        messages.push({role: 'assistant', content: raw});
+        messages.push({
+          role: 'user',
+          content: `The user chose "${picked.label}"${picked.detail ? ` — ${picked.detail}` : ''}. Continue with exactly that path and return the final result (the plan or the answer) in the same JSON shape.`,
+        });
+        turnBudget += 1;
+        continue;
+      }
+
       if (parsed.actions.length === 0) {
         // The Planner either answers the request or hands over a plan.
         if (agent === 'planner' && intent !== 'build') {
@@ -285,7 +363,10 @@ export class Orchestrator {
         const finalText = (parsed.final ?? parsed.summary ?? raw).trim();
         summary = finalText.length > 600 ? `${finalText.slice(0, 600)}…` : finalText;
         this.emitEvent({type: 'message', agent, text: finalText});
-        if (agent === 'planner') this.plan = this.planText(plan, finalText);
+        if (agent === 'planner') {
+          this.plan = this.planText(plan, finalText);
+          if (plan) this.emitEvent({type: 'plan', plan});
+        }
         if (agent === 'reviewer') this.review = finalText;
         return {summary, intent, answer, plan};
       }
@@ -294,6 +375,15 @@ export class Orchestrator {
         const result = await this.performAction(agent, action);
         messages.push({role: 'assistant', content: JSON.stringify({thought: parsed.thought, actions: [action]})});
         messages.push({role: 'user', content: result});
+        // The agent asked for something the user already refused: the stage
+        // stops here instead of nagging with the same dialog again.
+        if (this.stopReason) break;
+      }
+      if (this.stopReason) {
+        const reason = this.stopReason;
+        this.emitEvent({type: 'message', agent, text: `Stopped — ${reason}.`});
+        summary = `stopped — ${reason}`;
+        return {summary, intent, answer, plan};
       }
     }
 
@@ -330,7 +420,7 @@ export class Orchestrator {
       : '';
     switch (agent) {
       case 'planner':
-        return `${context}${plannerUserPrompt(task, this.workspace)}`;
+        return `${context}${plannerUserPrompt(task, this.workspace, this.repoMapText)}`;
       case 'coder':
         return `${context}${coderUserPrompt(task, this.plan)}`;
       case 'reviewer':
@@ -454,6 +544,18 @@ export class Orchestrator {
     }
 
     const exists = readTextFile(resolution.absolute, 1).ok;
+    const denials = this.deniedPaths.get(resolution.relative) ?? 0;
+    if (denials > 0) {
+      // The user already declined this file. There is no second dialog for
+      // the same path: the write is refused and the agent is told to move on.
+      this.deniedPaths.set(resolution.relative, denials + 1);
+      this.stopReason = `the agent asked again for ${resolution.relative}, which you declined`;
+      this.emitEvent({
+        type: 'log',
+        text: `Skipped ${resolution.relative} — you already declined this file.`,
+      });
+      return `DENIED: you already declined the write to ${resolution.relative}. Do not ask again — finish the task without it.`;
+    }
     const request: ApprovalRequest = {
       id: `file-${++this.approvalCounter}`,
       kind: 'file',
@@ -465,7 +567,10 @@ export class Orchestrator {
     this.emitEvent({type: 'approval', request});
     const approved = await this.gate.request(request);
     this.emitEvent({type: 'approval-resolved', request, approved});
-    if (!approved) return 'DENIED: the user declined this change. Continue without it.';
+    if (!approved) {
+      this.deniedPaths.set(resolution.relative, 1);
+      return 'DENIED: the user declined this change. Continue without it.';
+    }
 
     const result = writeTextFileAtomic(resolution.absolute, content);
     if (!result.ok) return `FAILED: ${result.reason ?? 'the file could not be written'}`;
@@ -490,6 +595,18 @@ export class Orchestrator {
       return `BLOCKED: ${reason}. Choose a verification command such as "npm test".`;
     }
 
+    const denials = this.deniedCommands.get(command) ?? 0;
+    if (denials > 0) {
+      // Same rule as for a file: one "no" is enough, the command is not asked
+      // for a second time.
+      this.deniedCommands.set(command, denials + 1);
+      this.stopReason = `the agent asked again to run "${command}", which you declined`;
+      this.emitEvent({
+        type: 'log',
+        text: `Skipped "${command}" — you already declined this command.`,
+      });
+      return `DENIED: you already declined the command "${command}". Do not ask again — finish the task without it.`;
+    }
     const request: ApprovalRequest = {
       id: `command-${++this.approvalCounter}`,
       kind: 'command',
@@ -501,7 +618,10 @@ export class Orchestrator {
     this.emitEvent({type: 'approval', request});
     const approved = await this.gate.request(request);
     this.emitEvent({type: 'approval-resolved', request, approved});
-    if (!approved) return 'DENIED: the user declined this command. Continue without it.';
+    if (!approved) {
+      this.deniedCommands.set(command, 1);
+      return 'DENIED: the user declined this command. Continue without it.';
+    }
 
     const result = await runCommand(policy.command.program, policy.command.args, {
       cwd: this.workspace,

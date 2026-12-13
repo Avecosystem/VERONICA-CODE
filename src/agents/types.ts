@@ -43,6 +43,41 @@ export interface PlanDocument {
   verify?: string;
 }
 
+/**
+ * One path the user can choose from.
+ *
+ * The agents do not decide alone when a request has several sensible
+ * directions: they hand the options to the user, who picks one with the arrow
+ * keys. The first option is pre-selected, so pressing enter accepts the
+ * recommended path.
+ */
+export interface AgentOption {
+  /** The short label shown in the picker. */
+  label: string;
+  /** One line that explains what this path means. */
+  detail?: string;
+}
+
+/** A request for the user to pick one of several paths. */
+export interface ChoiceRequest {
+  id: string;
+  /** The question, e.g. "How should the site be built?" */
+  title: string;
+  /** Optional extra context. */
+  detail?: string;
+  options: AgentOption[];
+}
+
+/**
+ * The human choice gate.
+ *
+ * It works like the approval gate, but it returns the option the user picked
+ * instead of a yes/no. `null` means the user cancelled.
+ */
+export interface ChoiceGate {
+  request(request: ChoiceRequest): Promise<AgentOption | null>;
+}
+
 export interface AgentTurn {
   thought: string;
   summary?: string;
@@ -53,6 +88,13 @@ export interface AgentTurn {
   answer?: string;
   /** The plan for a `build` request. */
   plan?: PlanDocument;
+  /**
+   * The paths the user can choose from.
+   *
+   * When this is present the terminal shows a picker: the first option is
+   * pre-selected and the user moves with the arrow keys.
+   */
+  options?: AgentOption[];
   actions: AgentAction[];
 }
 
@@ -75,6 +117,9 @@ export type OrchestratorEvent =
   | {type: 'message'; agent: AgentName | 'system'; text: string}
   | {type: 'approval'; request: ApprovalRequest}
   | {type: 'approval-resolved'; request: ApprovalRequest; approved: boolean}
+  | {type: 'choice'; request: ChoiceRequest}
+  | {type: 'choice-resolved'; request: ChoiceRequest; option: AgentOption | null}
+  | {type: 'plan'; plan: PlanDocument}
   | {type: 'log'; text: string}
   | {type: 'done'; summary: string}
   | {type: 'error'; message: string};
@@ -122,6 +167,7 @@ export function parseAgentTurn(raw: string): AgentTurn {
   const intent = parseIntent(record.intent);
   const answer = typeof record.answer === 'string' ? record.answer : undefined;
   const plan = parsePlan(record.plan);
+  const options = parseOptions(record.options ?? record.choices);
   const actions: AgentAction[] = [];
   if (Array.isArray(record.actions)) {
     for (const item of record.actions) {
@@ -137,7 +183,51 @@ export function parseAgentTurn(raw: string): AgentTurn {
       actions.push(normalised);
     }
   }
-  return {thought, summary, final, intent, answer, plan, actions};
+  return {thought, summary, final, intent, answer, plan, options, actions};
+}
+
+/**
+ * Read the options the agent offers.
+ *
+ * The shape is forgiving on purpose: models write a list of strings, a list of
+ * objects or an object with an "options" key. All of them become the same
+ * list of labels with an optional explanation.
+ */
+export function parseOptions(value: unknown): AgentOption[] | undefined {
+  let source = value;
+  if (source && typeof source === 'object' && !Array.isArray(source)) {
+    const record = source as Record<string, unknown>;
+    source = record.options ?? record.choices;
+  }
+  if (!Array.isArray(source)) return undefined;
+
+  const options: AgentOption[] = [];
+  for (const item of source) {
+    if (typeof item === 'string') {
+      const label = item.trim();
+      if (label) options.push({label});
+      continue;
+    }
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    const label =
+      typeof record.label === 'string'
+        ? record.label.trim()
+        : typeof record.title === 'string'
+          ? record.title.trim()
+          : typeof record.name === 'string'
+            ? record.name.trim()
+            : '';
+    if (!label) continue;
+    const detail =
+      typeof record.detail === 'string'
+        ? record.detail.trim()
+        : typeof record.description === 'string'
+          ? record.description.trim()
+          : '';
+    options.push({label, ...(detail ? {detail} : {})});
+  }
+  return options.length > 0 ? options : undefined;
 }
 
 function parseIntent(value: unknown): TaskIntent | undefined {

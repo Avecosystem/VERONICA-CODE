@@ -48,11 +48,14 @@ test('the skill set covers the workflow the user asked for', () => {
     'fix',
     'init',
     'clear',
+    'languages',
+    'lang',
+    'translate-readme',
     'quit',
   ]) {
     assert.ok(names.includes(expected), `the /${expected} skill is missing`);
   }
-  assert.ok(names.length >= 34, `expected at least 34 skills, found ${names.length}`);
+  assert.ok(names.length >= 37, `expected at least 37 skills, found ${names.length}`);
 });
 
 test('the api skill is reachable under the names people type', () => {
@@ -99,4 +102,45 @@ test('the help text mentions the new commands', () => {
   assert.match(help, /--list-providers/);
   assert.match(help, /\/skills/);
   assert.match(help, /\/doctor/);
+  assert.match(help, /\/languages/);
+  assert.match(help, /\/lang /);
+  assert.match(help, /\/translate-readme/);
+});
+
+test('the language skill pins the language the agents use', async () => {
+  const emitted: string[] = [];
+  let pinned = '';
+  const context = {
+    preferredLanguage: '',
+    setPreferredLanguage: (id: string) => {
+      pinned = id;
+    },
+    emit: (kind: string, text: string) => {
+      emitted.push(`${kind}:${text}`);
+    },
+  };
+
+  await findSkill('lang')?.run(context as never, 'rust');
+  assert.equal(pinned, 'rust');
+  assert.match(emitted.join('\n'), /Rust/);
+
+  await findSkill('lang')?.run(context as never, 'klingon');
+  assert.equal(pinned, 'rust', 'an unknown language does not change the setting');
+});
+
+test('the language list shows every language of the registry', async () => {
+  const emitted: string[] = [];
+  const context = {
+    preferredLanguage: '',
+    setPreferredLanguage: () => undefined,
+    emit: (kind: string, text: string) => {
+      emitted.push(`${kind}:${text}`);
+    },
+  };
+
+  await findSkill('languages')?.run(context as never, '');
+  const text = emitted.join('\n');
+  for (const wanted of ['rust', 'scss', 'mdx', 'javascript']) {
+    assert.match(text, new RegExp(wanted), `${wanted} is missing from /languages`);
+  }
 });

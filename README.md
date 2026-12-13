@@ -133,6 +133,9 @@ The approval gate is the product. Everything else is convenience.
   are executed **without a shell**.
 - Denying a proposal does not break the pipeline: the agent is told it was
   denied and continues.
+- **One "no" is enough.** A file or a command you declined is never proposed
+  again in the same run, and an agent that asks for it a second time stops
+  instead of reopening the dialog.
 
 ### Defence in depth
 
@@ -313,19 +316,55 @@ coder │ wrote src/index.ts — 42 lines
   `tool`, `▲` for an approval, `✓` for a success). A long answer is shown
   line by line and the pane keeps its end in sight. Every file write is printed
   with its **absolute path** and the final summary repeats the list, so a
-  created file can always be found.
+  created file can always be found. A line that is wider than the pane is
+  **wrapped**, never cut: the beginning of a line carries the meaning.
 - **Prompt card** — the input with its orange accent bar, plus the mode, the
-  folder, the model and the name of the API.
+  **folder**, the model and the name of the API. The folder is always on
+  screen, so it is never a guess where the files will land.
 - **Hints and footer** — the keys for the current state, the workspace and the
   version.
-- **Sidebar** (wide terminals only) — session, pipeline, context, the files
-  changed by the run and the provider.
+- **Sidebar** (wide terminals only) — session, pipeline, the **plan as a
+  checklist**, context, the files changed by the run and the provider.
 
 The layout is measured before it is drawn, so the prompt card and the approval
 dialog can never be pushed off the bottom of the terminal. Every band cuts its
 text to the width it has instead of wrapping it, and the splash adapts: one
 big banner on a wide screen, the two words stacked in the middle, and the
 plain name on a narrow one.
+
+### When the agents find several ways to do the job
+
+Ask for options — "create options for a website", "give me three ways to do
+this" — and the Planner hands the choice to you instead of picking silently:
+
+```
+╭────────────────────────────────────────────────────────╮
+│ CHOOSE ONE                                            │
+│ How should the site be built?                          │
+│ ▸ 1. Static HTML + CSS                                │
+│     no build step, opens in any browser                │
+│   2. React + Vite                                      │
+│     component based, needs npm install                  │
+│   3. Astro                                             │
+│     ships static HTML, component islands               │
+│ ↑↓ move · enter choose · 1-9 pick · esc cancel         │
+╰────────────────────────────────────────────────────────╯
+```
+
+The **first option is pre-selected** — pressing `Enter` takes it. `↑` / `↓`
+move the marker, `1`–`9` pick directly, `Esc` cancels the run. The answer goes
+back into the Planner's conversation, so the plan is made for the path you
+chose.
+
+### Scrolling the conversation
+
+The mouse wheel scrolls the **conversation**, not the terminal's own
+scrollback: the written lines stay exactly where they are. `↑` / `↓` scroll the
+same way when the prompt is empty, `PageUp` / `PageDown` move ten lines. A
+one-line hint says how much is hidden and how to get back to the newest line.
+
+> The app asks the terminal for mouse reports, so a drag inside the TUI no
+> longer selects text. Use the scrollbar or the keyboard for that.
 
 ### Modes
 
@@ -341,14 +380,17 @@ plain name on a narrow one.
 
 | Key | Action |
 | --- | --- |
-| `Enter` | send the prompt / confirm a field |
+| `Enter` | send the prompt / confirm a field / take the pre-selected option |
 | `/` or `Ctrl+P` | open the command palette |
 | `Tab` | complete the selected command |
-| `↑` / `↓` | walk through the prompt history (and through the palette) |
+| `↑` / `↓` | walk through the prompt history (and through the palette) — with an **empty prompt** they scroll the conversation |
 | `←` / `→` | move the caret inside the prompt |
 | `Ctrl+U` | clear the prompt |
 | `Ctrl+A` / `Ctrl+E` | jump to the start / end of the prompt |
+| mouse wheel | scroll the conversation, not the terminal scrollback |
 | `PageUp` / `PageDown` | scroll the transcript |
+| `1`–`9` | pick an option directly while the option picker is open |
+| `Esc` | cancel the option picker (or deny an approval) |
 | `Shift+Tab` | switch the mode (Build → Ask → Plan) |
 | `Ctrl+C` | cancel the running pipeline (press again when idle to quit) |
 | `y` / `n` | approve or deny a pending file write or command |
@@ -364,6 +406,7 @@ one-line description.
 | **Provider** | `/providers` `/provider` `/endpoint` `/models` `/use` `/model` `/key` `/api` `/save` `/allowhost` |
 | **Workspace** | `/workspace` `/files` `/read` `/diff` `/git` `/run` `/test` |
 | **Agents** | `/plan` `/ask` `/review` `/explain` |
+| **Language** | `/languages` `/lang` `/translate-readme` |
 | **Build skills** | `/web` `/site` `/app` `/uiux` `/integrate` `/fix` `/init` |
 | **Your own** | every skill you wrote or installed, by its name |
 
@@ -400,6 +443,9 @@ one-line description.
 | `/ask <question>` | ask the model a question — no tools, no changes |
 | `/review [task]` | run the Reviewer agent over the current workspace |
 | `/explain <path>` | explain a file in the workspace |
+| `/languages` | list every language the agents can write, with the file extensions |
+| `/lang <id\|auto>` | pin the language of the next work (for example `/lang rust`) |
+| `/translate-readme [language]` | translate the README of this workspace (the code blocks stay untouched) |
 | `/skill new\|install\|list\|remove` | manage your own skills (see below) |
 
 The skills that touch the filesystem or run a command go through the same
@@ -471,6 +517,29 @@ without a long explanation:
 They run through the normal four-agent pipeline, so the approval gate still
 applies to every write. The briefs ask for the **whole** first version in one
 run; refinement comes after it works.
+
+### Languages
+
+The agents pick the stack from the project itself: before the Planner plans, it
+reads a **map of the repository** (the tree, the file count and the mix of
+languages) and the rules of every language the registry knows:
+
+| Language | Used for |
+| --- | --- |
+| TypeScript | the CLI itself, Node services, typed application logic |
+| JavaScript | browser behaviour, small scripts, prototypes that need no build step |
+| Rust | native helpers, performance-critical work, CLIs with a real binary |
+| HTML | the structure of a page or a component |
+| CSS | layout, colour, typography, responsive behaviour |
+| SCSS | design systems and component styles that need nesting or mixins |
+| MDX | documentation pages that mix Markdown with React components |
+| Markdown | READMEs, documentation, notes and translation files |
+| Vue, Python, Go, Java, Swift, SQL, Shell, JSON, YAML, TOML | the matching projects, configs and data |
+
+`/languages` prints the whole table, `/lang rust` pins one language for the
+next work and `/lang auto` goes back to the project's own mix. The language of
+every file the pipeline touches is printed in the transcript, so the choice is
+visible.
 
 ### Project instructions and `@file` mentions
 

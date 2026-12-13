@@ -57,6 +57,12 @@ The three references:
 | Pre-installed build skills | `src/ui/skillPacks.ts` | `/web`, `/app`, `/uiux`, `/integrate`, `/fix`, `/init` ship with the tool. |
 | Local, verified skills | `src/ui/userSkills.ts` | Markdown/JSON, TLS-only downloads, size limit, name sanitising — Kimi's trust idea, kept small. |
 | Budgeted planner turn | `Orchestrator` | The intent gate has a shorter timeout and one retry, so a dead provider fails fast. |
+| Repository map | `src/context/repoMap.ts` | DeepSeek Coder's repo-level context: the Planner sees the tree, the file count and the mix of languages before it plans. |
+| Language registry | `src/languages/registry.ts` | 18 languages with their rules and file extensions; the prompt carries the rules, the repo map carries the project. |
+| Plan as a checklist | `src/ui/components/Sidebar.tsx` | The plan is a document, not a string: the sidebar shows every step and marks the ones whose file exists. |
+| Options instead of guesses | `Orchestrator` choice gate | When several paths are sensible, the Planner asks. The first option is pre-selected, the answer goes back into the conversation. |
+| One "no" is enough | `Orchestrator.deniedPaths` | A declined file or command is never proposed again; a model that insists stops the stage instead of reopening the dialog. |
+| Wrapped, never cut | `src/ui/transcript.ts` | A wide line used to lose its beginning — the part that carries the meaning. Long lines wrap now. |
 
 ## What we deliberately did not take
 

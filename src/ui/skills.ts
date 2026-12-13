@@ -42,6 +42,8 @@ import {
 import {providerDisplayName} from './providerName.js';
 import {PRESET_SKILLS} from './skillPacks.js';
 import {inspectWorkspace} from './workspacePath.js';
+import {LANGUAGES, languageById, languageTable} from '../languages/registry.js';
+import {README_LANGUAGES, readmeLanguage, translateDocument} from './readmeTranslator.js';
 import type {EntryKind} from './types.js';
 import type {UiMode} from './theme.js';
 
@@ -93,6 +95,18 @@ export interface SkillContext {
   runPipeline(task: string): Promise<void>;
   runStage(agent: AgentName, task: string): Promise<void>;
   ask(question: string, contextText?: string): Promise<string>;
+  /** Translate a text into a language (used by the README translator). */
+  translate(text: string, languageName: string): Promise<string>;
+  /** The language the user wants the agents to use, e.g. "rust". */
+  preferredLanguage: string;
+  /** Choose the language the agents use for the next tasks. */
+  setPreferredLanguage(id: string): void;
+  /** Write a file into the workspace — the user approves it first. */
+  writeWorkspaceFile(
+    relative: string,
+    content: string,
+    options?: {title?: string; detail?: string},
+  ): Promise<{ok: boolean; reason?: string}>;
   saveConfig(includeKey: boolean, allowedHosts?: string[]): void;
   readWorkspaceFile(relative: string): {ok: boolean; text?: string; reason?: string};
   listWorkspaceDir(relative: string): {ok: boolean; entries?: SkillFileEntry[]; reason?: string};
@@ -760,6 +774,92 @@ export const SKILLS: Skill[] = [
       const answer = await context.ask(`Explain this file: ${target}`, body);
       for (const textLine of answer.split(/\r?\n/)) {
         context.emit('agent', textLine, 'answer');
+      }
+    },
+  },
+  {
+    name: 'languages',
+    description: 'List every language the agents can write',
+    category: 'agent',
+    run(context) {
+      line(context, '── Languages ──');
+      for (const row of languageTable()) line(context, row);
+      line(context, 'Pin one with /lang <id> — for example /lang rust.');
+      if (context.preferredLanguage) {
+        line(context, `current preference: ${context.preferredLanguage}`);
+      }
+    },
+  },
+  {
+    name: 'lang',
+    description: 'Choose the language the agents use for the next tasks',
+    usage: '<id|auto>',
+    category: 'agent',
+    run(context, argument) {
+      const wanted = argument.trim();
+      if (!wanted) {
+        line(
+          context,
+          context.preferredLanguage
+            ? `current language: ${context.preferredLanguage}`
+            : 'No language is pinned — the agents follow the project.',
+        );
+        line(context, 'Set one with /lang <id>, e.g. /lang rust. /lang auto clears it.');
+        return;
+      }
+      if (wanted.toLowerCase() === 'off' || wanted.toLowerCase() === 'auto') {
+        context.setPreferredLanguage('');
+        line(context, 'the language is free again — the agents follow the project');
+        return;
+      }
+      const language = languageById(wanted);
+      if (!language) {
+        line(context, `ERROR: "${wanted}" is not a known language. Try /languages.`);
+        return;
+      }
+      context.setPreferredLanguage(language.id);
+      line(context, `language set to ${language.label} — ${language.rule}`);
+    },
+  },
+  {
+    name: 'translate-readme',
+    description: 'Translate the README of this workspace',
+    usage: '[language]',
+    category: 'workspace',
+    async run(context, argument) {
+      const wanted = argument.trim() || 'zh-CN';
+      const language = readmeLanguage(wanted);
+      if (!language) {
+        line(context, `ERROR: "${wanted}" is not a known language.`);
+        line(context, `Available: ${README_LANGUAGES.map((entry) => entry.code).join(', ')}`);
+        return;
+      }
+      const source = context.readWorkspaceFile('README.md');
+      if (!source.ok || !source.text) {
+        line(context, `ERROR: ${source.reason ?? 'README.md could not be read'}`);
+        return;
+      }
+      line(context, `translating README.md into ${language.label}…`);
+      try {
+        const translated = await translateDocument(
+          context.translate,
+          source.text,
+          language.name,
+          (done, total) => {
+            if (done < total) context.emit('tool', `translated ${done}/${total} chunk(s)`);
+          },
+        );
+        const result = await context.writeWorkspaceFile(language.file, translated, {
+          title: 'Write the translated README',
+          detail: `${language.file} — ${translated.length} characters`,
+        });
+        if (!result.ok) {
+          line(context, `ERROR: ${result.reason ?? 'the file was not written'}`);
+          return;
+        }
+        line(context, `wrote ${language.file}`);
+      } catch (error) {
+        line(context, `ERROR: ${error instanceof Error ? error.message : String(error)}`);
       }
     },
   },

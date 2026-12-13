@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {parseAgentTurn} from '../src/agents/types.js';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {parseAgentTurn, type OrchestratorEvent} from '../src/agents/types.js';
 import {Orchestrator, PIPELINE} from '../src/agents/orchestrator.js';
 import {adapterFor, anthropicAdapter, geminiAdapter, openAiCompatibleAdapter} from '../src/llm/providers.js';
 
@@ -173,4 +176,59 @@ test('the planner may inspect the workspace before it plans', async () => {
   });
   await orchestrator.runStage('planner', 'look around');
   assert.equal(calls, 3);
+});
+
+test('a declined file is not requested a second time', async () => {
+  const workspace = await mkdtemp(path.join(tmpdir(), 'vero-denied-'));
+  const events: OrchestratorEvent[] = [];
+  let approvals = 0;
+
+  const orchestrator = new Orchestrator({
+    client: {
+      chat: async (messages: {role: string; content: string}[]) => {
+        const system = messages.find((message) => message.role === 'system')?.content ?? '';
+        if (system.includes('CODER agent')) {
+          // The model insists on the same file, exactly like a confused one.
+          return JSON.stringify({
+            thought: 'writing the file',
+            actions: [{type: 'write_file', path: 'demo.txt', content: 'hello'}],
+          });
+        }
+        if (system.includes('PLANNER agent')) {
+          return JSON.stringify({
+            intent: 'build',
+            plan: {goal: 'a file', steps: [{file: 'demo.txt', action: 'create', detail: 'the file'}]},
+          });
+        }
+        return JSON.stringify({summary: 'nothing to do'});
+      },
+    } as never,
+    workspace,
+    gate: {
+      request: async () => {
+        approvals += 1;
+        return false;
+      },
+    },
+    emit: (event) => events.push(event),
+  });
+
+  await orchestrator.run('write demo.txt');
+
+  assert.equal(approvals, 1, 'the user is asked exactly once');
+  assert.ok(
+    events.some((event) => event.type === 'log' && event.text.includes('you already declined')),
+    'the repeat is refused without a second dialog',
+  );
+  assert.ok(
+    events.some((event) => event.type === 'message' && event.text.startsWith('Stopped —')),
+    'the stage stops instead of nagging',
+  );
+  const coder = events.find(
+    (event) => event.type === 'phase' && event.agent === 'coder' && event.status === 'completed',
+  );
+  assert.ok(coder && coder.type === 'phase');
+  assert.match(coder.detail ?? '', /stopped/);
+
+  await rm(workspace, {recursive: true, force: true});
 });

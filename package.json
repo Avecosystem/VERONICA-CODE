@@ -30,6 +30,7 @@
   },
   "files": [
     "dist/src",
+    "skills",
     "README.md",
     "README.*.md",
     "SECURITY.md",
@@ -44,6 +45,8 @@
     "test": "npm run build && node scripts/run-tests.mjs",
     "test:only": "node scripts/run-tests.mjs",
     "translate-readme": "npm run build && node scripts/translate-readme.mjs",
+    "skills:sync": "npm run build && node scripts/sync-skills.mjs",
+    "skills:check": "npm run build && node scripts/sync-skills.mjs --check",
     "selftest": "npm run build && node scripts/selftest.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

@@ -1,36 +1,45 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import path from 'node:path';
-import {Box, useInput, type Key} from 'ink';
+import {Box, useInput, useStdout, type Key} from 'ink';
 import spinners from 'cli-spinners';
 import {Orchestrator} from '../agents/orchestrator.js';
 import {
   AGENT_NAMES,
   type AgentName,
+  type AgentOption,
   type ApprovalGate,
   type ApprovalRequest,
+  type ChoiceGate,
+  type ChoiceRequest,
   type FileChange,
   type OrchestratorEvent,
+  type PlanDocument,
 } from '../agents/types.js';
 import {LlmClient} from '../llm/client.js';
 import {filterModels, pickDefaultModel} from '../llm/modelPicker.js';
 import type {ChatMessage, ModelEntry} from '../llm/types.js';
 import {saveStoredConfig, type ResolvedConfig} from '../config.js';
 import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
-import {readTextFile} from '../tools/fsTools.js';
+import {readTextFile, writeTextFileAtomic} from '../tools/fsTools.js';
 import {readVersion} from '../version.js';
+import {languageById, languageForPath} from '../languages/registry.js';
 import {ApprovalModal, approvalModalRows} from './components/ApprovalModal.js';
 import {CommandPalette} from './components/CommandPalette.js';
 import {Footer, Hints} from './components/Footer.js';
 import {ModelPicker} from './components/ModelPicker.js';
+import {OptionPicker, optionPickerRows} from './components/OptionPicker.js';
 import {OutputPane} from './components/OutputPane.js';
 import {PipelineBar} from './components/PipelineBar.js';
 import {PromptCard} from './components/PromptCard.js';
 import {SetupWizard} from './components/SetupWizard.js';
-import {Sidebar} from './components/Sidebar.js';
+import {Sidebar, SIDEBAR_WIDTH} from './components/Sidebar.js';
 import {Splash} from './components/Splash.js';
 import {TopBar} from './components/TopBar.js';
 import {WorkspacePicker} from './components/WorkspacePicker.js';
 import {approvalPreviewRows, computeLayout} from './layout.js';
+import {MOUSE_OFF, MOUSE_ON, isMouseEvent, parseWheelEvent, stripMouseEvents} from './mouse.js';
+import {translationPrompt} from './readmeTranslator.js';
+import {bottomStartIndex, flattenEntries, usableWidth} from './transcript.js';
 import {useTerminalSize} from './useTerminalSize.js';
 import {
   allSkills,
@@ -93,7 +102,21 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState('');
   const [pending, setPending] = useState<ApprovalRequest | null>(null);
-  const [scrollOffset, setScrollOffset] = useState(0);
+  /**
+   * The scroll position of the transcript.
+   *
+   * `null` means "follow the newest line". A number is the index of the
+   * first line that is shown, so the view stays on the same text when new
+   * lines arrive instead of jumping to the bottom.
+   */
+  const [scrollTop, setScrollTop] = useState<number | null>(null);
+  /** The options the agents offered — the user picks one. */
+  const [choice, setChoice] = useState<ChoiceRequest | null>(null);
+  const [choiceIndex, setChoiceIndex] = useState(0);
+  /** The plan of the current run, shown as a checklist in the sidebar. */
+  const [plan, setPlan] = useState<PlanDocument | null>(null);
+  /** The language the user wants the agents to use, e.g. "rust". */
+  const [preferredLanguage, setPreferredLanguage] = useState('');
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [frame, setFrame] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
@@ -142,6 +165,10 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   const modelCursorRef = useRef(modelCursor);
   const modelIndexRef = useRef(modelIndex);
   const activeAgentRef = useRef<AgentName | ''>('');
+  const choiceRef = useRef<ChoiceRequest | null>(null);
+  const choiceIndexRef = useRef(0);
+  const scrollTopRef = useRef<number | null>(null);
+  const maxTopRef = useRef(0);
 
   inputRef.current = input;
   cursorRef.current = cursor;
@@ -157,11 +184,16 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   modelQueryRef.current = modelQuery;
   modelCursorRef.current = modelCursor;
   modelIndexRef.current = modelIndex;
+  choiceRef.current = choice;
+  choiceIndexRef.current = choiceIndex;
+  scrollTopRef.current = scrollTop;
 
   const resolverRef = useRef<((approved: boolean) => void) | null>(null);
+  const choiceResolverRef = useRef<((option: AgentOption | null) => void) | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const entryId = useRef(0);
   const phaseStart = useRef<Record<string, number>>({});
+  const {stdout} = useStdout();
 
   const client = useMemo(
     () =>
@@ -226,6 +258,52 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     if (approved) setApprovals((value) => value + 1);
     resolver?.(approved);
   }, []);
+
+  /**
+   * The gate that asks the user which of several paths to take.
+   *
+   * It works exactly like the approval gate: the orchestrator waits until
+   * the user has picked an option, and the answer goes back into the
+   * Planner's conversation so it continues with that path.
+   */
+  const choiceGate = useMemo<ChoiceGate>(
+    () => ({
+      request: (request) =>
+        new Promise<AgentOption | null>((resolve) => {
+          choiceResolverRef.current = resolve;
+          choiceRef.current = request;
+          choiceIndexRef.current = 0;
+          setChoiceIndex(0);
+          setChoice(request);
+        }),
+    }),
+    [],
+  );
+
+  /** Close the picker and hand the answer back to the pipeline. */
+  const resolveChoice = useCallback((option: AgentOption | null) => {
+    const resolver = choiceResolverRef.current;
+    choiceResolverRef.current = null;
+    choiceRef.current = null;
+    setChoice(null);
+    setChoiceIndex(0);
+    resolver?.(option);
+  }, []);
+
+  /**
+   * Ask the terminal to report the mouse wheel.
+   *
+   * Without this the wheel scrolls the terminal's own scrollback, which moves
+   * the written lines up and out of the window instead of scrolling the
+   * conversation — the "it scrolls the wrong way" bug. The report is turned
+   * off again when the UI unmounts.
+   */
+  useEffect(() => {
+    stdout.write(MOUSE_ON);
+    return () => {
+      stdout.write(MOUSE_OFF);
+    };
+  }, [stdout]);
 
   /**
    * Remember what an agent is doing right now.
@@ -301,6 +379,13 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
                   status: written[1] === 'Created' ? 'created' : 'updated',
                 },
               ]);
+              // The language of the file is shown in the transcript, so the
+              // user can see at a glance that the agents picked the right
+              // stack for the file they touched.
+              const language = languageForPath(absolute);
+              if (language) {
+                pushEntry('system', `${language.label} file: ${relative}`);
+              }
             }
           }
           break;
@@ -313,6 +398,21 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
             event.approved ? 'success' : 'approval',
             event.approved ? `approved: ${event.request.title}` : `denied: ${event.request.title}`,
           );
+          break;
+        case 'choice':
+          pushEntry('system', `choose one — ${event.request.title}`);
+          setActivity(activeAgentRef.current, `waiting for a choice: ${event.request.title}`);
+          break;
+        case 'choice-resolved':
+          pushEntry(
+            event.option ? 'success' : 'system',
+            event.option
+              ? `chose: ${event.option.label}`
+              : 'no option was chosen — the run was cancelled',
+          );
+          break;
+        case 'plan':
+          setPlan(event.plan);
           break;
         case 'done':
           pushEntry('success', event.summary);
@@ -345,6 +445,21 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     [client],
   );
 
+  /**
+   * Add the language the user chose to the task.
+   *
+   * `/lang rust` does not change the model or the project: it tells the
+   * agents which language this piece of work has to be written in.
+   */
+  const withLanguage = useCallback(
+    (task: string): string => {
+      const language = languageById(preferredLanguage);
+      if (!language) return task;
+      return `${task}\n\nLanguage requirement: write this work in ${language.label} — ${language.rule}.`;
+    },
+    [preferredLanguage],
+  );
+
   const runPipeline = useCallback(
     async (task: string) => {
       if (!settings.apiKey && settings.provider !== 'ollama' && settings.provider !== 'lmstudio') {
@@ -357,23 +472,25 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       }
       setBusy(true);
       setPhase('planner');
-      setScrollOffset(0);
+      setScrollTop(null);
       setRows(initialRows());
       setFileChanges([]);
+      setPlan(null);
       const controller = new AbortController();
       abortRef.current = controller;
       const orchestrator = new Orchestrator({
         client,
         workspace: workspacePath,
         gate,
+        choiceGate,
         emit: handleEvent,
         signal: controller.signal,
       });
       try {
         if (uiModeRef.current === 'plan') {
-          await orchestrator.runStage('planner', task);
+          await orchestrator.runStage('planner', withLanguage(task));
         } else {
-          await orchestrator.run(task);
+          await orchestrator.run(withLanguage(task));
         }
       } catch (error) {
         pushEntry('error', error instanceof Error ? error.message : String(error));
@@ -391,7 +508,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         abortRef.current = null;
       }
     },
-    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.baseUrl, settings.provider, workspacePath],
+    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.baseUrl, settings.provider, withLanguage, workspacePath],
   );
 
   const runStage = useCallback(
@@ -408,11 +525,12 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         client,
         workspace: workspacePath,
         gate,
+        choiceGate,
         emit: handleEvent,
         signal: controller.signal,
       });
       try {
-        await orchestrator.runStage(agent, task);
+        await orchestrator.runStage(agent, withLanguage(task));
       } catch (error) {
         pushEntry('error', error instanceof Error ? error.message : String(error));
       } finally {
@@ -429,7 +547,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         abortRef.current = null;
       }
     },
-    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.provider, workspacePath],
+    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.provider, withLanguage, workspacePath],
   );
 
   const listModels = useCallback(async (): Promise<ModelEntry[]> => {
@@ -668,6 +786,54 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     [workspacePath],
   );
 
+  /**
+   * Write a file into the workspace.
+   *
+   * The skill does not write anything by itself: the user sees the path and
+   * a preview and has to approve it, exactly like the agents do.
+   */
+  const writeWorkspaceFile = useCallback(
+    async (
+      relative: string,
+      content: string,
+      options?: {title?: string; detail?: string},
+    ): Promise<{ok: boolean; reason?: string}> => {
+      const resolution = resolveWorkspacePath(workspacePath, relative);
+      if (!resolution.ok || !resolution.absolute) {
+        return {ok: false, reason: resolution.reason ?? 'the path could not be resolved'};
+      }
+      const request: ApprovalRequest = {
+        id: `skill-write-${Date.now()}`,
+        kind: 'file',
+        title: options?.title ?? 'Write a file',
+        detail: options?.detail ?? `The skill wants to write ${resolution.relative}.`,
+        path: resolution.absolute,
+        preview: content.split(/\r?\n/).slice(0, 12),
+      };
+      const approved = await gate.request(request);
+      if (!approved) return {ok: false, reason: 'the write was declined'};
+      const result = writeTextFileAtomic(resolution.absolute, content);
+      if (!result.ok) return {ok: false, reason: result.reason ?? 'the file was not written'};
+      pushEntry('success', `wrote ${resolution.relative} (${result.bytes ?? content.length} bytes)`);
+      return {ok: true};
+    },
+    [gate, pushEntry, workspacePath],
+  );
+
+  /** Translate a text with the configured model (used by the README translator). */
+  const translate = useCallback(
+    async (text: string, languageName: string): Promise<string> => {
+      return client.chat(
+        [
+          {role: 'system', content: translationPrompt(languageName)},
+          {role: 'user', content: text},
+        ],
+        {maxTokens: 8000, timeoutMs: 120_000, retries: 1},
+      );
+    },
+    [client],
+  );
+
   const skillContext = useMemo<SkillContext>(
     () => ({
       workspace: workspacePath,
@@ -715,6 +881,10 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       runPipeline,
       runStage,
       ask: askModel,
+      translate,
+      preferredLanguage,
+      setPreferredLanguage,
+      writeWorkspaceFile,
       saveConfig,
       readWorkspaceFile,
       listWorkspaceDir,
@@ -729,6 +899,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       listWorkspaceDir,
       models,
       openModelPicker,
+      preferredLanguage,
       pushEntry,
       readWorkspaceFile,
       refreshUserSkills,
@@ -736,8 +907,10 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       runStage,
       saveConfig,
       settings,
+      translate,
       uiMode,
       workspacePath,
+      writeWorkspaceFile,
     ],
   );
 
@@ -772,7 +945,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       setInput('');
       setCursor(0);
       setPaletteIndex(0);
-      setScrollOffset(0);
+      setScrollTop(null);
       if (text.startsWith('/')) {
         void runSkill(text);
         return;
@@ -797,8 +970,36 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
 
   submitRef.current = submit;
 
+  /**
+   * Move the scroll window of the transcript.
+   *
+   * A negative number moves towards the older lines (the wheel up), a
+   * positive one towards the newer lines. The window is anchored to a line
+   * index, so lines that arrive while the user reads do not move the text
+   * under the cursor.
+   */
+  const scrollBy = useCallback((delta: number) => {
+    const max = maxTopRef.current;
+    setScrollTop((current) => {
+      const base = current === null ? max : current;
+      const next = Math.max(0, Math.min(max, base + delta));
+      // Reaching the newest line means the view follows the conversation
+      // again, so the next message scrolls into view by itself.
+      return next >= max ? null : next;
+    });
+  }, []);
+
   const handleKey = useCallback(
     (typed: string, key: Key) => {
+      // The mouse is not text. The wheel scrolls the conversation inside the
+      // application, so the written lines stay where they are instead of
+      // sliding up out of the window with the terminal's own scrollback.
+      if (isMouseEvent(typed)) {
+        const wheel = parseWheelEvent(typed);
+        if (wheel) scrollBy(wheel === 'up' ? -3 : 3);
+        return;
+      }
+
       // While an approval is open the dialog owns the keyboard. Nothing else
       // may consume the key, otherwise a stray "y" would land in the prompt.
       if (pendingRef.current) {
@@ -814,6 +1015,44 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         }
         if (typed === 'y' || typed === 'Y') {
           decide(true);
+        }
+        return;
+      }
+
+      // The option picker owns the keyboard while it is open: the pipeline is
+      // waiting for the answer, and the first option is pre-selected.
+      if (choiceRef.current) {
+        const request = choiceRef.current;
+        const count = request.options.length;
+        if (key.ctrl && typed === 'c') {
+          resolveChoice(null);
+          abortRef.current?.abort();
+          pushEntry('system', 'Cancelling the current run…');
+          return;
+        }
+        if (key.escape) {
+          resolveChoice(null);
+          return;
+        }
+        if (key.return) {
+          resolveChoice(request.options[choiceIndexRef.current] ?? null);
+          return;
+        }
+        if (key.upArrow || key.downArrow) {
+          const delta = key.upArrow ? -1 : 1;
+          const next = (choiceIndexRef.current + delta + count) % count;
+          choiceIndexRef.current = next;
+          setChoiceIndex(next);
+          return;
+        }
+        if (typed && /^[1-9]$/.test(typed)) {
+          const index = Number.parseInt(typed, 10) - 1;
+          if (index < count) {
+            choiceIndexRef.current = index;
+            setChoiceIndex(index);
+            resolveChoice(request.options[index] ?? null);
+          }
+          return;
         }
         return;
       }
@@ -845,7 +1084,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           return;
         }
         if (typed && !key.ctrl && !key.meta) {
-          const cleaned = typed.replace(/[\x00-\x1f\x7f]/g, '');
+          const cleaned = stripMouseEvents(typed).replace(/[\x00-\x1f\x7f]/g, '');
           if (cleaned) setKeyPrompt((current) => ({...current, value: current.value + cleaned}));
         }
         return;
@@ -874,11 +1113,11 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         return;
       }
       if (key.pageUp) {
-        setScrollOffset((value) => value + 10);
+        scrollBy(-10);
         return;
       }
       if (key.pageDown) {
-        setScrollOffset((value) => Math.max(0, value - 10));
+        scrollBy(10);
         return;
       }
       if (key.return) {
@@ -895,6 +1134,12 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           const delta = key.upArrow ? -1 : 1;
           const next = (paletteIndexRef.current + delta + count) % count;
           setPaletteIndex(next);
+          return;
+        }
+        // With an empty prompt the arrows scroll the conversation, so the user
+        // can read back what was written without leaving the input box.
+        if (inputRef.current.length === 0 && maxTopRef.current > 0) {
+          scrollBy(key.upArrow ? -3 : 3);
           return;
         }
         const entries = historyRef.current;
@@ -968,7 +1213,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       if (typed && !key.ctrl && !key.meta) {
         // A pasted chunk can contain control characters. Strip them, and treat
         // a trailing newline as "submit" so a paste behaves like typed input.
-        const cleaned = typed.replace(/[\x00-\x1f\x7f]/g, '');
+        const cleaned = stripMouseEvents(typed).replace(/[\x00-\x1f\x7f]/g, '');
         const current = inputRef.current;
         const position = Math.min(cursorRef.current, current.length);
         const nextText = current.slice(0, position) + cleaned + current.slice(position);
@@ -982,7 +1227,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         }
       }
     },
-    [applyApiKey, decide, pushEntry],
+    [applyApiKey, decide, pushEntry, resolveChoice, scrollBy],
   );
 
   useInput(handleKey, {isActive: mode === 'main'});
@@ -1125,11 +1370,20 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   // minimised: there is no band that can grow past the terminal.
   const previewRows = approvalPreviewRows(terminalRows);
   const modalRows = pending ? approvalModalRows(pending, previewRows) : 0;
+  // The option picker gets as many rows as it needs for the options that fit
+  // on the screen; the layout then cuts it to what is really left.
+  const choiceMaxVisible = Math.max(
+    1,
+    Math.min(choice?.options.length ?? 1, Math.floor((terminalRows - 10) / 2)),
+  );
+  const choiceRowsWanted = choice ? optionPickerRows(choice, choiceMaxVisible) : 0;
   const layout = computeLayout({
     rows: terminalRows,
     columns: terminalColumns,
     paletteOpen,
     pickerOpen,
+    choiceOpen: Boolean(choice),
+    choiceRows: choiceRowsWanted,
     approvalRows: modalRows,
     paletteMax: 12,
     pickerMax: MODEL_PICKER_ROWS,
@@ -1138,7 +1392,20 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   const pickerVisible = layout.pickerVisible;
   const showSidebar = layout.sidebar;
   const outputHeight = layout.transcriptRows;
-  const transcriptWidth = Math.max(20, terminalColumns - (showSidebar ? 30 : 0));
+  const transcriptWidth = Math.max(20, terminalColumns - (showSidebar ? SIDEBAR_WIDTH : 0));
+
+  // The scroll window of the transcript.
+  //
+  // The window is anchored to the index of the first visible line, so lines
+  // that arrive while the user reads do not move the text under the cursor.
+  // `maxTop` is the "follow" position: the newest lines that still fit.
+  const transcriptLines = flattenEntries(entries);
+  const usable = usableWidth(transcriptWidth);
+  const maxTop = bottomStartIndex(transcriptLines, usable, outputHeight);
+  maxTopRef.current = maxTop;
+  const top = scrollTop === null ? maxTop : Math.min(scrollTop, maxTop);
+  const scrolled = top < maxTop;
+
   const modeLabel = MODES.find((entry) => entry.id === uiMode);
   const lastTask = [...entries].reverse().find((entry) => entry.kind === 'user')?.text ?? '';
   const filteredModels = filterModels(models, modelQuery);
@@ -1181,10 +1448,11 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
             />
           ) : (
             <OutputPane
-              entries={entries}
-              offset={scrollOffset}
+              lines={transcriptLines}
+              top={top}
               height={outputHeight}
               width={transcriptWidth}
+              scrolled={scrolled}
             />
           )}
         </Box>
@@ -1199,6 +1467,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
             transcriptChars={entries.reduce((total, entry) => total + entry.text.length, 0)}
             approvals={approvals}
             files={fileChanges}
+            plan={plan}
             height={outputHeight}
           />
         ) : null}
@@ -1231,6 +1500,16 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           />
         </Box>
       ) : null}
+      {choice && layout.choiceRows > 0 ? (
+        <Box flexShrink={0} height={layout.choiceRows} overflow="hidden">
+          <OptionPicker
+            request={choice}
+            selected={Math.min(choiceIndex, Math.max(0, choice.options.length - 1))}
+            width={terminalColumns}
+            height={layout.choiceRows}
+          />
+        </Box>
+      ) : null}
       {pending && layout.approvalRows > 0 ? (
         <Box flexShrink={0} height={layout.approvalRows} overflow="hidden">
           <ApprovalModal request={pending} maxPreview={previewRows} />
@@ -1259,11 +1538,13 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           <Hints
             width={terminalColumns}
             hints={
-              pickerOpen
-                ? 'type to search · ↑↓ move · enter select · esc cancel'
-                : busy
-                  ? 'ctrl+c cancels · pageup/pagedown scroll · y/n approve'
-                  : 'enter sends · shift+tab mode · ctrl+p commands · /api adds a key'
+              choice
+                ? '↑↓ move · enter choose · 1-9 pick · esc cancel'
+                : pickerOpen
+                  ? 'type to search · ↑↓ move · enter select · esc cancel'
+                  : busy
+                    ? 'ctrl+c cancels · wheel/pageup scrolls · y/n approve'
+                    : 'enter sends · ↑↓ scrolls · shift+tab mode · ctrl+p commands'
             }
           />
         </Box>

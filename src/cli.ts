@@ -128,9 +128,15 @@ Slash commands inside the UI
   /api  /key  /setup  /providers  /provider <id|url>  /models  /use <n|id>  /model <id>
   /endpoint  /save  /allowhost <host>  /workspace [path]
   /skill new <name>  /skill install <path|url>  /skill list  /skill remove <name>
-  /web <idea>  /app <idea>  /uiux <focus>  /integrate <api>  /fix <bug>  /init
+  /web <idea>  /site <idea>  /app <idea>  /uiux <focus>  /integrate <api>  /fix <bug>  /init
+  /languages  /lang <id|auto>  /translate-readme [language]
   /files  /read <path>  /diff  /git <args>  /run <command>  /test
   /plan <task>  /ask <question>  /review  /explain <path>
+
+Keys
+  ↑↓ scroll the conversation when the prompt is empty · the mouse wheel scrolls too
+  pageup/pagedown scroll · enter sends · shift+tab switches the mode
+  ctrl+p opens the command palette · ctrl+c cancels the run
 
 Configuration
   ${configPath()}

@@ -25,6 +25,10 @@ export interface LayoutInput {
   paletteOpen: boolean;
   /** The model picker is open. */
   pickerOpen: boolean;
+  /** The option picker (the user chooses a path) is open. */
+  choiceOpen?: boolean;
+  /** Rows the option picker needs. */
+  choiceRows?: number;
   /** Rows the approval dialog needs (see `approvalModalRows`). */
   approvalRows: number;
   /** Maximum number of visible palette rows. */
@@ -50,6 +54,8 @@ export interface Layout {
   paletteRows: number;
   /** Rows of the model picker, including its border. */
   pickerRows: number;
+  /** Rows of the option picker, including its border. */
+  choiceRows: number;
   /** Rows reserved for the approval dialog. */
   approvalRows: number;
   /** Visible rows inside the palette border. */
@@ -76,7 +82,7 @@ export function computeLayout(input: LayoutInput): Layout {
 
   let top = 2;
   let pipeline = 2;
-  const prompt = input.pickerOpen || input.approvalRows > 0 ? 0 : 2;
+  const prompt = input.pickerOpen || input.choiceOpen || input.approvalRows > 0 ? 0 : 2;
   let hints = 1;
   let footer = 1;
   let modal = Math.max(0, Math.min(Math.floor(input.approvalRows), rows));
@@ -96,6 +102,17 @@ export function computeLayout(input: LayoutInput): Layout {
 
   const fixed = used();
   let budget = Math.max(0, rows - fixed - MIN_TRANSCRIPT_ROWS);
+
+  // The option picker is a band of its own: the user has to be able to read
+  // every option and the hint line, so it is never squeezed into nothing.
+  // It also has priority over the palette: the pipeline is waiting for an
+  // answer, and a command palette in front of it would hide that.
+  let choiceRows = 0;
+  if (input.choiceOpen) {
+    const wanted = Math.max(1, Math.floor(input.choiceRows ?? 0));
+    choiceRows = Math.min(wanted, Math.max(0, budget));
+    budget -= choiceRows;
+  }
 
   let paletteVisible = 0;
   let paletteRows = 0;
@@ -119,7 +136,7 @@ export function computeLayout(input: LayoutInput): Layout {
     budget -= pickerRows;
   }
 
-  const transcriptRows = Math.max(0, rows - fixed - paletteRows - pickerRows);
+  const transcriptRows = Math.max(0, rows - fixed - paletteRows - pickerRows - choiceRows);
 
   return {
     topRows: top,
@@ -130,6 +147,7 @@ export function computeLayout(input: LayoutInput): Layout {
     transcriptRows,
     paletteRows,
     pickerRows,
+    choiceRows,
     approvalRows: modal,
     paletteVisible,
     pickerVisible,
@@ -148,6 +166,7 @@ export function layoutRows(layout: Layout): number {
     layout.transcriptRows +
     layout.paletteRows +
     layout.pickerRows +
+    layout.choiceRows +
     layout.promptRows +
     layout.hintsRows +
     layout.footerRows +
