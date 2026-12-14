@@ -312,7 +312,7 @@ coder │ wrote src/index.ts — 42 lines
 | `Ctrl+U` | 清空提示 |
 | `Ctrl+A` / `Ctrl+E` | 跳转到提示的开头 / 结尾 |
 | `PageUp` / `PageDown` | 滚动记录区 |
-| `Shift+Tab` | 切换模式（Build → Ask → Plan） |
+| `Shift+Tab` | 切换模式（Build → Asking → Talking） |
 | `Ctrl+C` | 取消正在运行的流水线（空闲时再次按下可退出） |
 | `y` / `n` | 批准或拒绝待处理的文件写入或命令 |
 
@@ -631,7 +631,7 @@ src/
     logo.ts             the block wordmark and its colour ramp
     fit.ts              cutting text to a width so no band ever wraps
     providerName.ts     the real API name (preset label or endpoint host)
-    theme.ts            colour palette and the Build / Ask / Plan modes
+    theme.ts            colour palette and the Build / Asking / Talking modes
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
                         sidebar, output pane, model picker, approval dialog,

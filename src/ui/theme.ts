@@ -17,12 +17,25 @@ export const theme = {
 
 export const APP_NAME = 'Veronica Code';
 export const APP_TAGLINE = 'Planner → Coder → Reviewer → Executor';
+/**
+ * The credit under the wordmark.
+ *
+ * The user wrote it, so it is written exactly like this.
+ */
+export const APP_CREDIT = 'by Av Ecosystem .. BABE AI';
 
-/** Mode shown in the prompt card. */
+/**
+ * The modes shown in the prompt card.
+ *
+ * The names are the ones the user reads: **Build** (the full pipeline),
+ * **Asking** (a question, answered without touching anything) and
+ * **Talking** (the planner only — the job is talked through, nothing is
+ * written). The behaviour behind them did not change.
+ */
 export const MODES = [
   {id: 'build', label: 'Build', hint: 'full pipeline: plan, code, review, execute'},
-  {id: 'ask', label: 'Ask', hint: 'answer only — no file or command changes'},
-  {id: 'plan', label: 'Plan', hint: 'planning only — no file or command changes'},
+  {id: 'ask', label: 'Asking', hint: 'answer only — no file or command changes'},
+  {id: 'plan', label: 'Talking', hint: 'talk it through with the planner — nothing is written'},
 ] as const;
 
 export type UiMode = (typeof MODES)[number]['id'];

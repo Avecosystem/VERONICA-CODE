@@ -22,6 +22,7 @@ windows job skips it). Usage:
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -115,6 +116,40 @@ def check_boot(session):
 def check_start(session):
     if not session.wait_for("Describe a task", 25):
         fail("the prompt card never appeared:\n" + session.text())
+
+
+@check("the caret sits at the start of the prompt")
+def check_caret_start(session):
+    # The prompt line is: the marker, the caret, then the placeholder. The
+    # caret is drawn in reverse video, so it can be found in the raw stream.
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        session.pump(0.3)
+        raw = session.raw
+        marker = raw.rfind("Describe a task, or type / for the command palette")
+        if marker == -1:
+            continue
+        head = raw[max(0, marker - 200):marker]
+        if "\x1b[7m" in head:
+            # The caret is the last thing before the placeholder.
+            after = head.rsplit("\x1b[7m", 1)[1]
+            if "\x1b[27m" in after:
+                # Only colour codes may sit between the caret and the text.
+                rest = re.sub(r"\x1b\[[0-9;]*m", "", after.split("\x1b[27m", 1)[1])
+                if rest.strip() == "":
+                    return
+    fail("the caret is not in front of the placeholder:\n" + session.raw[-600:])
+
+
+@check("the caret blinks")
+def check_caret_blink(session):
+    before = session.raw.count("\x1b[7m")
+    deadline = time.time() + 6
+    while time.time() < deadline:
+        session.pump(0.4)
+        if session.raw.count("\x1b[7m") > before:
+            return
+    fail("the caret never lit up again:\n" + session.raw[-600:])
 
 
 @check("the X10 wheel scrolls the conversation")

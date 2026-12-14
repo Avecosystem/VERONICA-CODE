@@ -451,8 +451,8 @@ your message.
 | Mode | What happens |
 | --- | --- |
 | **Build** | the full pipeline: plan → code → review → run the tests — but only for a request that really asks for work; a question is answered by the Planner |
-| **Ask** | one answer, no tools, nothing written or run |
-| **Plan** | the Planner only — a plan, no writes and no commands |
+| **Asking** | one answer, no tools, nothing written or run |
+| **Talking** | the Planner only — the job is talked through, a plan, no writes and no commands |
 
 `Shift+Tab` switches the mode; the prompt card always shows the active one.
 
@@ -472,7 +472,7 @@ your message.
 | `PageUp` / `PageDown` | scroll the transcript |
 | `1`–`9` | pick an option directly while the option picker is open |
 | `Esc` | cancel the option picker (or deny an approval) |
-| `Shift+Tab` | switch the mode (Build → Ask → Plan) |
+| `Shift+Tab` | switch the mode (Build → Asking → Talking) |
 | `Ctrl+C` | cancel the running pipeline (press again when idle to quit) |
 | `y` / `n` | approve or deny a pending file write or command |
 
@@ -1037,7 +1037,7 @@ src/
     mouse.ts            the mouse parser: SGR, X10 and urxvt
     fit.ts              cutting text to a width so no band ever wraps
     providerName.ts     the real API name (preset label or endpoint host)
-    theme.ts            colour palette and the Build / Ask / Plan modes
+    theme.ts            colour palette and the Build / Asking / Talking modes
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
                         sidebar, output pane, model picker, provider picker,
@@ -1253,7 +1253,7 @@ npm package does not exist yet.
 | See which providers exist | `vero --list-providers`, or `/providers` |
 | Write a skill of your own | `/skill new deploy` → edit the file → run `/deploy` |
 | Download a skill | `/skill install https://example.com/skill.md` → run it by name |
-| Plan without changing anything | `/plan add a health endpoint` (or `Shift+Tab` → **Plan**) |
+| Plan without changing anything | `/plan add a health endpoint` (or `Shift+Tab` → **Talking**) |
 | Ask a question without tools | `/ask how does the retry work?` |
 | Review the workspace | `/review` |
 | Run the project locally | `/run` — it prints the address, `/stop` ends it |

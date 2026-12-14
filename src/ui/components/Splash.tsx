@@ -1,6 +1,6 @@
 import React from 'react';
 import {Box, Text} from 'ink';
-import {APP_TAGLINE, theme} from '../theme.js';
+import {APP_CREDIT, APP_TAGLINE, theme} from '../theme.js';
 import {LOGO_HEIGHT} from '../logo.js';
 import {fitText} from '../fit.js';
 import {Logo} from './Logo.js';
@@ -47,6 +47,8 @@ export function logoRows(width: number): number {
  */
 export function splashRows(width: number, height: number): number {
   let rows = logoRows(width);
+  // The credit under the wordmark.
+  if (height >= 9) rows += 1;
   if (height >= 12) rows += 1;
   if (height >= 20) rows += 1 + TIPS.length;
   return Math.max(1, Math.min(rows, height));
@@ -60,6 +62,7 @@ export function splashRows(width: number, height: number): number {
  * and a plain name on a narrow one.
  */
 export function Splash({version, width, height, status}: SplashProps): React.ReactElement {
+  const showCredit = height >= 9;
   const showTagline = height >= 12;
   const showTips = height >= 20;
   const wide = width >= WIDE_WIDTH;
@@ -86,6 +89,11 @@ export function Splash({version, width, height, status}: SplashProps): React.Rea
             VERONICA CODE
           </Text>
           <Text color={theme.faint}> v{version}</Text>
+        </Box>
+      ) : null}
+      {showCredit ? (
+        <Box>
+          <Text color={theme.faint}>{fitText(APP_CREDIT, Math.max(8, width - 2))}</Text>
         </Box>
       ) : null}
       {showTagline ? (

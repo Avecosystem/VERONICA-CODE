@@ -1,6 +1,6 @@
 import React from 'react';
 import {Box, Text} from 'ink';
-import {APP_TAGLINE, theme} from '../theme.js';
+import {APP_CREDIT, APP_TAGLINE, theme} from '../theme.js';
 import {LOGO_HEIGHT, logoWidth} from '../logo.js';
 import {fitText} from '../fit.js';
 import {Logo} from './Logo.js';
@@ -62,7 +62,12 @@ export function BootScreen({version, width, height, status}: BootScreenProps): R
           <Text color={theme.faint}> v{version}</Text>
         </Box>
       ) : null}
-      {height >= LOGO_HEIGHT + 3 ? (
+      {height >= LOGO_HEIGHT + 2 ? (
+        <Box marginTop={1}>
+          <Text color={theme.faint}>{fitText(APP_CREDIT, Math.max(8, width - 4))}</Text>
+        </Box>
+      ) : null}
+      {height >= LOGO_HEIGHT + 4 ? (
         <Box marginTop={1}>
           <Text color={theme.muted}>{fitText(APP_TAGLINE, Math.max(8, width - 4))}</Text>
         </Box>

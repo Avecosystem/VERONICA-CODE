@@ -63,6 +63,7 @@ import {
 } from './skills.js';
 import {loadUserSkills, type UserSkillDefinition} from './userSkills.js';
 import {providerDisplayName} from './providerName.js';
+import {modelDetail} from './modelDetail.js';
 import {MODES, type UiMode} from './theme.js';
 import type {AgentRow, EntryKind, TranscriptEntry} from './types.js';
 
@@ -81,6 +82,8 @@ const VERSION = readVersion();
 const MODEL_PICKER_ROWS = 10;
 /** How long the startup banner stays on the screen (milliseconds). */
 const BOOT_MS = 1100;
+/** How fast the caret of the prompt blinks (milliseconds). */
+const CARET_BLINK_MS = 530;
 
 type AppMode = 'setup' | 'main' | 'models' | 'providers' | 'workspace';
 
@@ -108,6 +111,8 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
    * replaced by the normal interface as soon as the application is ready.
    */
   const [booting, setBooting] = useState(!showWorkspacePicker);
+  /** Whether the caret of the prompt is lit. */
+  const [caretOn, setCaretOn] = useState(true);
   const [workspacePath, setWorkspacePath] = useState(workspace);
   const [uiMode, setUiMode] = useState<UiMode>('build');
   const [settings, setSettings] = useState({
@@ -407,6 +412,19 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     const timer = setTimeout(() => setBooting(false), BOOT_MS);
     return () => clearTimeout(timer);
   }, [booting]);
+
+  /**
+   * The blinking caret of the prompt.
+   *
+   * It is lit from the very first frame — the user asked for it to be there
+   * from the start — and it blinks while the prompt waits for a task. The
+   * timer only runs while the prompt is on the screen.
+   */
+  useEffect(() => {
+    if (booting || mode !== 'main') return;
+    const timer = setInterval(() => setCaretOn((value) => !value), CARET_BLINK_MS);
+    return () => clearInterval(timer);
+  }, [booting, mode]);
 
   /**
    * Ask the terminal to report the mouse wheel.
@@ -848,7 +866,8 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     [pushEntry],
   );
 
-  /** Use a model and remember it for the next session. */  const selectModel = useCallback(
+  /** Use a model and remember it for the next session. */
+  const selectModel = useCallback(
     (model: ModelEntry) => {
       const next = {...settingsRef.current, model: model.id};
       settingsRef.current = next;
@@ -1898,6 +1917,9 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   const modeLabel = MODES.find((entry) => entry.id === uiMode);
   const lastTask = [...entries].reverse().find((entry) => entry.kind === 'user')?.text ?? '';
   const filteredModels = filterModels(models, modelQuery);
+  // What the provider publishes about the model in use — nothing when it
+  // publishes nothing.
+  const modelNote = modelDetail(models, settings.model);
 
   return (
     <Box flexDirection="column" width={terminalColumns} height={terminalRows} overflow="hidden">
@@ -1933,7 +1955,11 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
               version={VERSION}
               width={transcriptWidth}
               height={outputHeight}
-              status={settings.apiKey ? `${providerName} · ${settings.model}` : 'no API key yet — type /api'}
+              status={
+                settings.apiKey
+                  ? `${settings.model}${modelNote ? ` · ${modelNote}` : ''}`
+                  : 'no API key yet — type /api'
+              }
             />
           ) : (
             <OutputPane
@@ -1952,6 +1978,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
             mode={modeLabel?.label ?? uiMode}
             provider={providerName}
             model={settings.model}
+            modelNote={modelNote}
             endpoint={settings.baseUrl}
             transcriptChars={entries.reduce((total, entry) => total + entry.text.length, 0)}
             approvals={approvals}
@@ -2029,11 +2056,13 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
             mode={uiMode}
             providerName={providerName}
             model={settings.model}
+            modelNote={modelNote}
             workspace={workspacePath}
             placeholder={
               question ? 'your answer — enter sends it back to the planner' : 'Describe a task, or type / for the command palette'
             }
             width={transcriptWidth}
+            caretOn={caretOn}
             {...(question ? {question: question.question} : {})}
             {...(keyPrompt.active
               ? {secret: {label: 'API key: ', value: keyPrompt.value}}

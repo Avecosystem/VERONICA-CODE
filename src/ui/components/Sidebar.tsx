@@ -16,6 +16,8 @@ export interface SidebarProps {
   mode: string;
   provider: string;
   model: string;
+  /** What the provider publishes about the model — empty when it says nothing. */
+  modelNote?: string;
   endpoint: string;
   transcriptChars: number;
   approvals: number;
@@ -76,6 +78,7 @@ export function Sidebar({
   mode,
   provider,
   model,
+  modelNote,
   endpoint,
   transcriptChars,
   approvals,
@@ -222,6 +225,15 @@ export function Sidebar({
       </Text>
     </Box>,
   );
+  // What the provider publishes about the model — nothing when it publishes
+  // nothing.
+  if (modelNote) {
+    blocks.push(
+      <Text key="model-note" color={theme.faint}>
+        {fitText(`  ${modelNote}`, SIDEBAR_CONTENT)}
+      </Text>,
+    );
+  }
 
   blocks.push(
     <Text key="session-head" color={theme.faint}>

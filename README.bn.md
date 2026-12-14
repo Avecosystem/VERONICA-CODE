@@ -306,7 +306,7 @@ coder │ wrote src/index.ts — 42 lines
 | `Ctrl+U` | প্রম্পট মুছে ফেলা |
 | `Ctrl+A` / `Ctrl+E` | প্রম্পটের শুরু / শেষে লাফ দেওয়া |
 | `PageUp` / `PageDown` | ট্রান্সক্রিপ্ট স্ক্রল করা |
-| `Shift+Tab` | মোড পরিবর্তন করা (Build → Ask → Plan) |
+| `Shift+Tab` | মোড পরিবর্তন করা (Build → Asking → Talking) |
 | `Ctrl+C` | চলমান পাইপলাইন বাতিল করা (নিষ্ক্রিয় থাকলে আবার চাপলে প্রস্থান করা হবে) |
 | `y` / `n` | একটি অপেক্ষমাণ ফাইল লেখা বা কমান্ড অনুমোদন বা অস্বীকার করা |
 
@@ -626,7 +626,7 @@ src/
     logo.ts             the block wordmark and its colour ramp
     fit.ts              cutting text to a width so no band ever wraps
     providerName.ts     the real API name (preset label or endpoint host)
-    theme.ts            colour palette and the Build / Ask / Plan modes
+    theme.ts            colour palette and the Build / Asking / Talking modes
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
                         sidebar, output pane, model picker, approval dialog,

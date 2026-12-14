@@ -14,6 +14,8 @@ export interface PromptCardProps {
   providerName: string;
   /** The model that is actually sent to the API. */
   model: string;
+  /** What the provider says about the model, e.g. "Fast". Empty when it says nothing. */
+  modelNote?: string;
   /** The folder the task will touch. */
   workspace: string;
   placeholder: string;
@@ -28,6 +30,14 @@ export interface PromptCardProps {
    * the status line: the answer is typed into the input above it.
    */
   question?: string;
+  /**
+   * Whether the caret is lit.
+   *
+   * The caret blinks: it is a white block while this is true and a dim block
+   * while it is false. It never disappears — the user must always see where
+   * the typing goes.
+   */
+  caretOn?: boolean;
 }
 
 /**
@@ -47,11 +57,13 @@ export function PromptCard({
   mode,
   providerName,
   model,
+  modelNote,
   workspace,
   placeholder,
   width,
   secret,
   question,
+  caretOn = true,
 }: PromptCardProps): React.ReactElement {
   const position = Math.max(0, Math.min(cursor, value.length));
   const modeLabel = MODES.find((entry) => entry.id === mode)?.label ?? mode;
@@ -99,10 +111,29 @@ export function PromptCard({
             <Text bold color={theme.orangeBright}>
               {busy ? '⋯' : '❯'}{' '}
             </Text>
-            {value.length === 0 ? <Text color={theme.faint}>{fitText(placeholder, textWidth)}</Text> : null}
-            {value.length > 0 ? <Text>{before}</Text> : null}
-            <Text inverse>{current}</Text>
-            {value.length > 0 ? <Text>{after}</Text> : null}
+            {value.length === 0 ? (
+              // The caret sits at the start, where the typing really begins —
+              // not at the end of the placeholder, where it would jump to as
+              // soon as the first letter is pressed.
+              <>
+                {caretOn ? (
+                  <Text inverse>{current}</Text>
+                ) : (
+                  <Text backgroundColor={theme.border}>{current}</Text>
+                )}
+                <Text color={theme.faint}>{fitText(placeholder, textWidth)}</Text>
+              </>
+            ) : (
+              <>
+                <Text>{before}</Text>
+                {caretOn ? (
+                  <Text inverse>{current}</Text>
+                ) : (
+                  <Text backgroundColor={theme.border}>{current}</Text>
+                )}
+                <Text>{after}</Text>
+              </>
+            )}
           </Box>
         )}
         <Box>
@@ -123,7 +154,7 @@ export function PromptCard({
               <Text color={theme.faint}> · </Text>
               <Text color={theme.text}>
                 {fitText(
-                  `${model || 'no model set'} · ${providerName}`,
+                  `${model || 'no model set'}${modelNote ? ` · ${modelNote}` : ''} · ${providerName}`,
                   Math.max(4, content - modeLabel.length - Math.min(folder.length, folderWidth) - 9),
                 )}
               </Text>

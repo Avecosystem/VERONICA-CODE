@@ -342,7 +342,7 @@ O layout é medido antes de ser desenhado, para que o cartão do prompt e a caix
 | `Ctrl+U` | limpar o prompt |
 | `Ctrl+A` / `Ctrl+E` | ir para o início / fim do prompt |
 | `PageUp` / `PageDown` | rolar a transcrição |
-| `Shift+Tab` | alternar o modo (Build → Ask → Plan) |
+| `Shift+Tab` | alternar o modo (Build → Asking → Talking) |
 | `Ctrl+C` | cancelar o pipeline em execução (pressione novamente quando ocioso para sair) |
 | `y` / `n` | aprovar ou negar uma escrita de arquivo ou comando pendente |
 
@@ -671,7 +671,7 @@ src/
     logo.ts             the block wordmark and its colour ramp
     fit.ts              cutting text to a width so no band ever wraps
     providerName.ts     the real API name (preset label or endpoint host)
-    theme.ts            colour palette and the Build / Ask / Plan modes
+    theme.ts            colour palette and the Build / Asking / Talking modes
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
                         sidebar, output pane, model picker, approval dialog,
