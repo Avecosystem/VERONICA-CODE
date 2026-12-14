@@ -1104,6 +1104,7 @@ It proves the things that could only be seen on a screen:
   catalogue and saves the choice;
 - **`ctrl+g` focuses the sidebar** and the **provider picker** opens from it;
 - **`/mcp`** answers even when no server is configured;
+- a **build request asks one question** and the answer reaches the planner;
 - **`/run`** starts the project, prints the address, and **`/stop`** ends it.
 
 The fake provider lives in `scripts/pty/` next to the harness, so the whole

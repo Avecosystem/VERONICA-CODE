@@ -264,6 +264,32 @@ def check_mcp(session):
         fail("the mcp skill did not answer:\n" + session.text())
 
 
+@check("a build request asks one question before it plans")
+def check_question(session):
+    clear_prompt(session)
+    session.send_line("make me a website")
+    if not session.wait_for("Which stack should the page use", 20):
+        fail("the planner did not ask a question:\n" + session.text())
+    # The answer is typed into the prompt card and sent with enter.
+    session.send("plain HTML")
+    session.pump(0.4)
+    session.send("\r")
+    if not session.wait_for("build the demo page", 20):
+        fail("the planner did not continue after the answer:\n" + session.text())
+    # The Coder proposes the file; the run is declined so the pipeline ends
+    # and the next check starts with a clean screen.
+    if session.wait_for("APPROVAL REQUIRED", 15):
+        session.send("n")
+        session.pump(0.8)
+    session.wait_for("Pipeline finished", 20)
+
+
+@check("the answer reaches the planner")
+def check_answer_reaches_planner(session):
+    if "build the demo page" not in session.text():
+        fail("the planner did not plan the answered task:\n" + session.text())
+
+
 @check("/run starts the project and prints the address")
 def check_run(session):
     clear_prompt(session)

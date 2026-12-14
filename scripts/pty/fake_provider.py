@@ -37,14 +37,22 @@ def _planner_reply(user: str) -> dict:
                 {"label": "Path B", "detail": "the second way"},
             ],
         }
+    # A build request: the planner asks one question first and only plans
+    # after the user has answered it.
+    if "The user answered" in user:
+        return {
+            "thought": "Now the plan can be made.",
+            "intent": "build",
+            "plan": {
+                "goal": "build the demo page",
+                "steps": [{"file": "index.html", "action": "create", "detail": "write the page"}],
+                "verify": "npm test",
+            },
+        }
     return {
-        "thought": "A small plan is enough for the test.",
-        "intent": "build",
-        "plan": {
-            "goal": "build the demo page",
-            "steps": [{"file": "index.html", "action": "create", "detail": "write the page"}],
-            "verify": "npm test",
-        },
+        "thought": "The user wants something made, so one question first.",
+        "intent": "confirm",
+        "answer": "Which stack should the page use — plain HTML or React?",
     }
 
 
