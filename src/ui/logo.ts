@@ -62,11 +62,12 @@ function glyphFor(character: string): readonly string[] {
  * Draw the text as a block wordmark.
  *
  * Every character becomes five columns wide and one column of padding is
- * inserted between two characters, so the art has a readable rhythm.
+ * inserted between two characters, so the art has a readable rhythm. The
+ * result always has `LOGO_HEIGHT` rows, each exactly `logoWidth(text)` columns
+ * wide — an empty text gives five empty rows.
  */
 export function renderLogo(text: string): string[] {
   const characters = [...text.toUpperCase()];
-  if (characters.length === 0) return [];
 
   const rows: string[] = [];
   for (let row = 0; row < LOGO_HEIGHT; row += 1) {
@@ -118,7 +119,8 @@ function toHex(value: number): string {
  * rose, the way the big banners of other coding CLIs do.
  */
 export function gradientColors(count: number, from: string, to: string): string[] {
-  const total = Math.max(1, Math.floor(count));
+  const total = Math.floor(count);
+  if (total <= 0) return [];
   const start = hexToRgb(from);
   const end = hexToRgb(to);
   const colors: string[] = [];

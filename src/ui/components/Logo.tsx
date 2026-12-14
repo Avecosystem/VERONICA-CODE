@@ -1,6 +1,7 @@
 import React from 'react';
 import {Box, Text} from 'ink';
 import {LOGO_GRADIENT, gradientColors, rainbowColors, renderLogo} from '../logo.js';
+import {theme} from '../theme.js';
 
 export interface LogoProps {
   text: string;
@@ -37,11 +38,13 @@ export function Logo({
   align = 'left',
 }: LogoProps): React.ReactElement {
   const rows = renderLogo(text);
-  const longest = rows.reduce((max, row) => Math.max(max, row.length), 0);
+  // Every row of the block art has the same number of columns, so the ramp is
+  // built once and every character of every row picks its colour from it.
+  const totalCharacters = rows[0]?.length ?? 0;
   const colors =
     palette === 'rainbow'
-      ? rainbowColors(Math.max(1, longest))
-      : gradientColors(Math.max(1, longest), from, to);
+      ? rainbowColors(Math.max(1, totalCharacters))
+      : gradientColors(totalCharacters, from, to);
 
   return (
     <Box
@@ -52,7 +55,7 @@ export function Logo({
       {rows.map((row, rowIndex) => (
         <Text key={rowIndex}>
           {[...row].map((character, index) => (
-            <Text key={index} color={colors[index] ?? colors[colors.length - 1]}>
+            <Text key={index} color={colors[index] ?? colors[colors.length - 1] ?? theme.text}>
               {character}
             </Text>
           ))}
