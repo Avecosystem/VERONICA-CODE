@@ -138,12 +138,17 @@ you        hi
 
 ### npm থেকে (যেকোনো প্ল্যাটফর্ম)
 
+> **npm প্যাকেজ এখনও প্রকাশিত হয়নি।** `npm install -g veronica-code` আজ চলবে না — রেজিস্ট্রিতে এমন প্যাকেজ নেই। একবার npm টোকেন কনফিগার হলেই রিলিজ জব সেটি প্রকাশ করবে। তার আগে নিচের দুইটার যেকোনো একটা ব্যবহার করুন:
+
 ```bash
-npm install -g veronica-code
+git clone https://github.com/Avecosystem/VERONICA-CODE.git
+cd VERONICA-CODE
+./install.sh          # গ্লোবাল কমান্ড ইনস্টল করে (macOS / Linux / Windows)
+./install.sh --check  # শুধু যাচাই করে, ইনস্টল করে না
 ```
 
-এটি তিনটি কমান্ড ইনস্টল করে — `vero`, `veronica` এবং `veronika` — এগুলো একই
-প্রোগ্রাম।
+ইনস্টলার তিনটি কমান্ড ইনস্টল করে — `vero`, `veronica` এবং `veronika` — এগুলো একই
+প্রোগ্রাম, আর `bash` ও `fish`-এর কমপ্লিশনও বসিয়ে দেয়।
 
 ### সোর্স থেকে
 
@@ -703,7 +708,7 @@ npm run selftest
 
 | আমি চাই… | এটি করুন |
 | --- | --- |
-| বিশ্বব্যাপী ইনস্টল করুন | `npm install -g veronica-code` |
+| বিশ্বব্যাপী ইনস্টল করুন | `./install.sh` — npm প্যাকেজ এখনও প্রকাশিত হয়নি |
 | এই রিপোজিটরি থেকে ইনস্টল করুন | `npm install && npm run setup` |
 | UI শুরু করুন | `vero` |
 | API কী যোগ করুন (সহজ উপায়) | TUI-এর ভিতরে `/api` → কীটি পেস্ট করুন → মডেলটি আপনার জন্য বেছে নেওয়া হবে |

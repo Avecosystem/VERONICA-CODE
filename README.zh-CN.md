@@ -145,12 +145,17 @@ Planner 的第一轮次比流水线其余部分有更短的超时限制（60 秒
 
 ### 从 npm 安装（任意平台）
 
+> **npm 包尚未发布。** `npm install -g veronica-code` 目前会失败——仓库里还没有这个包。一旦配置了 npm 令牌，发布任务会立即发布它。在那之前用下面两种方法之一：
+
 ```bash
-npm install -g veronica-code
+git clone https://github.com/Avecosystem/VERONICA-CODE.git
+cd VERONICA-CODE
+./install.sh          # 安装全局命令（macOS / Linux / Windows）
+./install.sh --check  # 只检查，不安装
 ```
 
-这会安装三个命令——`vero`、`veronica` 和 `veronika`——它们是
-同一个程序。
+安装器会安装三个命令——`vero`、`veronica` 和 `veronika`——它们是
+同一个程序，并会安装 `bash` 和 `fish` 的补全。
 
 ### 从源码安装
 
@@ -707,7 +712,7 @@ npm run selftest
 
 | 我想… | 这样做 |
 | --- | --- |
-| 全局安装它 | `npm install -g veronica-code` |
+| 全局安装它 | `./install.sh` —— npm 包尚未发布 |
 | 从此仓库安装它 | `npm install && npm run setup` |
 | 启动 UI | `vero` |
 | 添加 API 密钥（简便方法） | 在 TUI 中输入 `/api` → 粘贴密钥 → 系统会为你选择模型 |

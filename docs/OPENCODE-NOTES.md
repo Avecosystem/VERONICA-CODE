@@ -94,7 +94,8 @@ library. Codex CLI really is Rust end to end — that is the one project where
 the Rust choice is proven for a coding CLI. For Veronica Code the main branch
 stays Node + TypeScript, because:
 
-- the distribution model (`npm install -g veronica-code`) and the Ink/React
+- the distribution model (an npm package, published when a token is configured)
+  and the Ink/React
   rendering are already there and work on macOS, Linux and Windows;
 - our hot path is the HTTP call to the provider, not the rendering;
 - the earlier Rust implementation of Veronica Code is preserved untouched on

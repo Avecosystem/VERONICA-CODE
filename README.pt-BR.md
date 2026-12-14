@@ -146,12 +146,17 @@ Consulte [SECURITY.md](SECURITY.md) para o modelo completo.
 
 ### A partir do npm (qualquer plataforma)
 
+> **O pacote npm ainda não foi publicado.** `npm install -g veronica-code` falha hoje — o registro não tem esse pacote. Assim que um token do npm for configurado, o job de release o publica. Até lá, use um dos dois jeitos abaixo:
+
 ```bash
-npm install -g veronica-code
+git clone https://github.com/Avecosystem/VERONICA-CODE.git
+cd VERONICA-CODE
+./install.sh          # instala os comandos globalmente (macOS / Linux / Windows)
+./install.sh --check  # verifica o checkout sem instalar
 ```
 
-Isso instala três comandos — `vero`, `veronica` e `veronika` — eles são o
-mesmo programa.
+O instalador instala três comandos — `vero`, `veronica` e `veronika` — eles são o
+mesmo programa, e instala as completion para `bash` e `fish`.
 
 ### A partir do código-fonte
 
@@ -754,7 +759,7 @@ checks passed` e sai com código diferente de zero se algo estiver quebrado.
 
 | Eu quero… | Faça isto |
 | --- | --- |
-| Instalar globalmente | `npm install -g veronica-code` |
+| Instalar globalmente | `./install.sh` — o pacote npm ainda não foi publicado |
 | Instalar a partir deste repositório | `npm install && npm run setup` |
 | Iniciar a UI | `vero` |
 | Adicionar a chave de API (o jeito fácil) | `/api` dentro da TUI → cole a chave → o modelo é escolhido para você |

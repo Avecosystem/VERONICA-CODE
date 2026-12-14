@@ -84,7 +84,7 @@ policy layer, provider adapters — and changes the **substrate**:
 
 | | Rust version | TypeScript version |
 | --- | --- | --- |
-| Install | download a binary per platform | `npm install -g veronica-code` |
+| Install | download a binary per platform | `./install.sh` today — `npm install -g veronica-code` as soon as the package is published |
 | Dependencies | none (static binary) | Node.js 18+ |
 | Iteration | compile + cross-compile | `npm run build` |
 | Extending a provider | edit Rust, rebuild | edit one adapter file |

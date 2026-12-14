@@ -200,14 +200,26 @@ See [SECURITY.md](SECURITY.md) for the full model.
 
 ## 4. Installation
 
-### From npm (any platform)
+> **The npm package is not published yet.** `npm install -g veronica-code`
+> does not work today — the registry has no such package. The release job
+> publishes it as soon as an npm token is configured, and this section is
+> updated the moment it is. Until then, use one of the two ways below; both
+> install the same three commands — `vero`, `veronica` and `veronika`.
+
+### With the installer (any platform)
 
 ```bash
-npm install -g veronica-code
+git clone https://github.com/Avecosystem/VERONICA-CODE.git
+cd VERONICA-CODE
+./install.sh            # installs `vero` globally from this checkout
+./install.sh --check    # verifies the checkout without installing
 ```
 
-This installs three commands — `vero`, `veronica` and `veronika` — they are the
-same program.
+The installer is a POSIX shell script: it works in macOS Terminal, Linux and
+Windows (Git Bash, MSYS, WSL). It checks that Node.js 18 or newer is present,
+builds the project, links the three commands and copies the **shell
+completions** for `bash` and `fish` — but only into a folder the shell already
+reads, so nothing is created behind your back.
 
 ### From source
 
@@ -232,7 +244,17 @@ anywhere on your `PATH`.
 | --- | --- |
 | **macOS** | `chmod +x` the launcher if you copied it manually. Unsigned downloads may need `xattr -d com.apple.quarantine /usr/local/bin/vero`. |
 | **Linux** | The launcher is a `#!/usr/bin/env node` script; keep the executable bit. |
-| **Windows** | `npm install -g` works in CMD, PowerShell and Git Bash. The launcher is `vero.cmd`; `veronica` and `veronika` are created as shims. |
+| **Windows** | `npm install -g` works in CMD, PowerShell and Git Bash. The launcher is `vero.cmd`; `veronica` and `veronika` are created as shims. Use `npm run setup` or `npm link` while the package is not on npm. |
+
+### The commands
+
+| Command | What it is |
+| --- | --- |
+| `vero` | the tool |
+| `veronica` | the same program |
+| `veronika` | the same program |
+
+`vero --version` prints the build, `vero --help` prints every option.
 
 ## 5. First run
 
@@ -944,10 +966,22 @@ and the API key. It is created with mode `0600`.
 | `VERONICA_PROVIDER` | `openrouter`, `openai`, `anthropic`, `gemini`, `custom` |
 | `VERONICA_BASE_URL` | the endpoint |
 | `VERONICA_MODEL` | the model id |
+| `VERONICA_API_STYLE` | wire format: `openai`, `anthropic`, `gemini` |
+| `VERONICA_AUTH_STYLE` | credential: `bearer`, `x-api-key`, `api-key`, `query` |
 | `VERONICA_ALLOW_HOST` | comma-separated list of acknowledged hosts |
+| `VERONICA_CONFIG_DIR` | where `config.json` and `mcp.json` live (default: the platform config directory) |
 | `VERONICA_LOG_LEVEL` | `debug`, `info`, `warn`, `error` |
 
 Precedence: **command line → environment → config file → provider default.**
+
+The two MCP servers you add are stored next to the configuration, in
+`mcp.json`, with the same owner-only permissions. `VERONICA_CONFIG_DIR` moves
+both files at once — useful for a test run that must not touch your real
+settings:
+
+```bash
+VERONICA_CONFIG_DIR=/tmp/vero-test vero --check
+```
 
 ## 10. Development
 
@@ -973,16 +1007,25 @@ src/
     modelRef.ts         vendor/name model ids (adapted from opencode, MIT)
   agents/
     types.ts            agent/action types, the intent + plan protocol, tolerant JSON parser
-    prompts.ts          one system prompt per stage
-    orchestrator.ts     the linear state machine and the tool loop
+    prompts.ts          one system prompt per stage (the CSS and MCP rules live here)
+    orchestrator.ts     the linear state machine, the question gate and the repair loop
+  context/
+    repoMap.ts          the repository map the Planner reads before it plans
+  languages/
+    registry.ts         18 languages, their rules and their file extensions
+  mcp/
+    client.ts           the MCP client: JSON-RPC over stdio, filtered environment, timeouts
+    config.ts           the server list in mcp.json, owner-only
+    registry.ts         starting, listing and stopping the servers
   safety/
     paths.ts            workspace containment, sensitive-file refusal
     commands.ts         command allow-list
     endpoint.ts         endpoint trust
-    env.ts              child-process environment filtering
+    env.ts              child-process environment filtering (the path variable keeps its spelling)
   tools/
     fsTools.ts          read, atomic write, preview
     exec.ts             shell-free process execution
+    preview.ts          the local preview: finds what the project can start
   ui/
     App.tsx             the Ink application: transcript, palette, modes, approvals
     layout.ts           every band measured so the screen never scrolls
@@ -990,20 +1033,24 @@ src/
     skills.ts           the slash-command registry (palette + /help + dispatcher)
     skillPacks.ts       the pre-installed web / app / uiux / api / fix briefs
     userSkills.ts       loading, creating and installing the user's own skills
-    logo.ts             the block wordmark and its colour ramp
+    logo.ts             the block wordmark and its colour ramps (rainbow and brand)
+    mouse.ts            the mouse parser: SGR, X10 and urxvt
     fit.ts              cutting text to a width so no band ever wraps
     providerName.ts     the real API name (preset label or endpoint host)
     theme.ts            colour palette and the Build / Ask / Plan modes
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
-                        sidebar, output pane, model picker, approval dialog,
-                        workspace picker, splash, setup wizard
+                        sidebar, output pane, model picker, provider picker,
+                        approval dialog, workspace picker, splash, boot screen,
+                        setup wizard
   version.ts            the package version, read without importing the CLI
 scripts/
   clean.mjs             removes dist/
   run-tests.mjs         runs the compiled test files
   postbuild.mjs         shebang + executable bit for the bin entry
   translate-readme.mjs  translates README.md into another language
+  selftest.mjs          the live self-test against your own key and provider
+  pty/                  the terminal regression: a real pty, a screen buffer, a fake provider
 tests/                  node:test suites
 ```
 
@@ -1042,6 +1089,12 @@ The English README is the source of truth. Translation files sit next to it:
 | Brazilian Portuguese | [`README.pt-BR.md`](README.pt-BR.md) |
 | Bengali | [`README.bn.md`](README.bn.md) |
 
+> The three translations are **one round behind** the English file — they
+> describe the release before the rainbow banner, the question gate, the
+> provider picker, the repair loop and the browser MCP. The install section
+> was corrected by hand, because a wrong install command is worth more than
+> a round of translation. Everything else waits for the next translation run.
+
 To add another language, use the configured model:
 
 ```bash
@@ -1064,6 +1117,34 @@ known language codes live at the top of `scripts/translate-readme.mjs`.
 were adopted and which were deliberately left out. [`SECURITY.md`](SECURITY.md)
 is the threat model behind the workspace choice, the approval gate and the
 endpoint rules.
+
+### Where everything is
+
+The repository holds more than this file. Everything worth reading is listed
+here, so nothing important stays hidden in a folder:
+
+| File | What it is |
+| --- | --- |
+| [`SECURITY.md`](SECURITY.md) | the threat model: what the approval gate, the workspace rule and the endpoint trust protect against |
+| [`AGENTS.md`](AGENTS.md) | how this repository is built — the file the agents of this project read first |
+| [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | the runbook: every failure you are likely to hit, its cause and its fix, plus the release checklist |
+| [`docs/HYBRID-NOTES.md`](docs/HYBRID-NOTES.md) | what we took from the open-source agents, round by round, and what we left out |
+| [`docs/COMPARATIVE-ANALYSIS.md`](docs/COMPARATIVE-ANALYSIS.md) | where this tool stands against the others people actually use |
+| [`docs/OPENCODE-NOTES.md`](docs/OPENCODE-NOTES.md) | the first research round: opencode, Codex and Claude Code |
+| [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | the licences of everything that is not ours |
+| [`install.sh`](install.sh) | the installer — `./install.sh` or `./install.sh --check` |
+| [`completions/`](completions) | shell completions for `bash` and `fish` (`completions/vero.bash`, `completions/vero.fish`) |
+| [`skills/`](skills) | the pre-installed build briefs, generated from the code — never edited by hand |
+| [`assets/`](assets) | the logo |
+
+To install the completions yourself:
+
+```bash
+# bash
+cp completions/vero.bash ~/.local/share/bash-completion/completions/vero
+# fish
+cp completions/vero.fish ~/.config/fish/completions/vero.fish
+```
 
 ### The interactive smoke test
 
@@ -1124,6 +1205,27 @@ the **whole four-agent pipeline** in a throwaway temporary directory — includi
 the approval gate and the file the Coder proposes. It prints `passed/total
 checks passed` and exits non-zero if anything is broken.
 
+### Continuous integration
+
+Every push and every pull request runs the same three jobs, on **Node.js 20**
+(the oldest version the project supports):
+
+| Job | What it runs |
+| --- | --- |
+| `Test (ubuntu-latest)` | `npm ci`, `npm run typecheck`, `npm test`, then the CLI smoke test (`--version`, `--help`) |
+| `Test (macos-latest)` | the same |
+| `Test (windows-latest)` | the same — and this is the job that keeps the Windows paths honest |
+
+The Windows job is not decoration: it caught the child-process environment
+losing its `Path` variable, which broke every command the Executor ran on
+Windows. That is why the fix is in `src/safety/env.ts` and not in a comment.
+
+The **release** workflow is separate and manual. It tests, packages the npm
+tarball, builds the platform bundles, publishes to npm **only if an npm token
+is configured**, and creates the GitHub release with the checksums. Nothing
+is published without a token in the repository secrets — and, as of today, the
+npm package does not exist yet.
+
 ---
 
 ## 11. Cheat sheet
@@ -1132,7 +1234,7 @@ checks passed` and exits non-zero if anything is broken.
 
 | I want to… | Do this |
 | --- | --- |
-| Install it globally | `npm install -g veronica-code` |
+| Install it globally | `./install.sh` — the npm package is not published yet |
 | Install it from this repository | `npm install && npm run setup` |
 | Start the UI | `vero` |
 | Add the API key (the easy way) | `/api` inside the TUI → paste the key → the model is picked for you |

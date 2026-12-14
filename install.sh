@@ -60,6 +60,28 @@ npm run build
 printf '  Linking the CLI globally…\n'
 npm link
 
+# The shell completions are optional: they are only copied when the folder
+# the shell reads them from already exists. Nothing is created silently.
+install_completions() {
+  COMPLETIONS_DIR="$REPO_DIR/completions"
+  [ -d "$COMPLETIONS_DIR" ] || return 0
+
+  BASH_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
+  if [ -d "$BASH_DIR" ]; then
+    cp "$COMPLETIONS_DIR/vero.bash" "$BASH_DIR/vero" 2>/dev/null || true
+    printf '  bash completion  %s\n' "$BASH_DIR/vero"
+  fi
+
+  FISH_DIR="$HOME/.config/fish/completions"
+  if [ -d "$FISH_DIR" ]; then
+    cp "$COMPLETIONS_DIR/vero.fish" "$FISH_DIR/vero.fish" 2>/dev/null || true
+    printf '  fish completion  %s\n' "$FISH_DIR/vero.fish"
+  fi
+}
+
+printf '  Installing the shell completions…\n'
+install_completions
+
 printf '\n  Done. Open a new terminal (or reload your shell) and run:\n\n'
 printf '      vero --help\n'
 printf '      veronica        # the same program, two more names\n\n'

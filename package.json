@@ -31,9 +31,11 @@
   "files": [
     "dist/src",
     "skills",
+    "completions",
     "README.md",
     "README.*.md",
     "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md",
     "LICENSE"
   ],
   "scripts": {
