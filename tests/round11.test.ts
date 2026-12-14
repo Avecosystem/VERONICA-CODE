@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import http from 'node:http';
+import {readFile} from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {LlmClient} from '../src/llm/client.js';
 import {KEY_PREFIXES} from '../src/llm/keyVendor.js';
 import {
@@ -26,6 +29,8 @@ import {
  * no request that leaves the machine except the probe against the endpoint
  * under test.
  */
+
+const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
 interface TestServer {
   base: string;
@@ -266,4 +271,15 @@ test('the router never asks a host the user did not choose', async () => {
   // And a route always carries the endpoint it belongs to.
   const route = routeForKey('gsk_abc');
   assert.ok(route?.baseUrl.startsWith('https://'));
+});
+
+test('the CI workflow pins the macOS image instead of chasing the newest one', async () => {
+  // `macos-latest` points at the newest arm64 pool, and a job that waits there
+  // is cancelled while it is still queued — no step ever runs. The image is
+  // pinned on purpose, so a future edit cannot drift back silently.
+  const workflow = await readFile(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const matrix = workflow.split('\n').find((line) => line.trim().startsWith('os: ['));
+  assert.ok(matrix, 'the CI matrix is still there');
+  assert.ok(matrix.includes('macos-15'), 'the macOS image is pinned');
+  assert.ok(!matrix.includes('macos-latest'), 'the macOS image does not float');
 });
