@@ -7,6 +7,14 @@
  */
 import os from 'node:os';
 
+/**
+ * The variables a child process may see.
+ *
+ * The names are compared without case, because Windows spells them
+ * differently: the path is `Path` there and `PATH` everywhere else. The
+ * original spelling is kept when the environment is handed to the child, so
+ * Windows finds the same variable it would find in any other process.
+ */
 const ALLOWED_VARIABLES = new Set([
   'PATH',
   'HOME',
@@ -29,26 +37,29 @@ const ALLOWED_VARIABLES = new Set([
   'COLORTERM',
   'NO_COLOR',
   'FORCE_COLOR',
-  'SystemRoot',
   'SYSTEMROOT',
-  'SystemDrive',
   'SYSTEMDRIVE',
-  'ComSpec',
   'COMSPEC',
   'PATHEXT',
   'WINDIR',
   'APPDATA',
   'LOCALAPPDATA',
   'PROGRAMFILES',
-  'ProgramFiles',
-  'ProgramFiles(x86)',
   'NUMBER_OF_PROCESSORS',
   'PROCESSOR_ARCHITECTURE',
   'HOMEDRIVE',
   'HOMEPATH',
-]);
+].map((name) => name.toLowerCase()));
 
 const SECRET_NAME = /(key|token|secret|password|passwd|credential|authorization|auth|session|cookie)/i;
+
+/** The value of the path variable, whatever it is called. */
+function pathOf(env: NodeJS.ProcessEnv): string | undefined {
+  for (const [name, value] of Object.entries(env)) {
+    if (name.toLowerCase() === 'path') return value;
+  }
+  return undefined;
+}
 
 /** Build a minimal environment for a child process. */
 export function buildChildEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -56,11 +67,12 @@ export function buildChildEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv 
   for (const [name, value] of Object.entries(process.env)) {
     if (!value) continue;
     if (SECRET_NAME.test(name)) continue;
-    if (!ALLOWED_VARIABLES.has(name)) continue;
+    if (!ALLOWED_VARIABLES.has(name.toLowerCase())) continue;
+    // The original name is kept: Windows needs "Path", the rest "PATH".
     env[name] = value;
   }
-  if (!env.PATH && !env.Path) {
-    env.PATH = '/usr/local/bin:/usr/bin:/bin';
+  if (!pathOf(env)) {
+    env.PATH = process.platform === 'win32' ? 'C:\\Windows\\System32;C:\\Windows' : '/usr/local/bin:/usr/bin:/bin';
   }
   if (!env.HOME) env.HOME = os.homedir();
   if (!env.TMPDIR && process.platform !== 'win32') env.TMPDIR = os.tmpdir();

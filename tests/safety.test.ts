@@ -96,8 +96,20 @@ test('the child environment never carries credentials', () => {
   const env = buildChildEnv();
   assert.equal(env.VERONICA_API_KEY, undefined);
   assert.equal(env.OPENAI_API_KEY, undefined);
-  assert.ok(env.PATH);
+  // The path variable is spelled "Path" on Windows and "PATH" everywhere
+  // else, and the child needs the spelling of its own platform.
+  const pathEntry = Object.entries(env).find(([name]) => name.toLowerCase() === 'path');
+  assert.ok(pathEntry?.[1], 'the child must find its programs');
+  assert.equal(pathEntry?.[1], process.env.PATH ?? process.env.Path);
   delete process.env.VERONICA_API_KEY;
+});
+
+test('the child environment keeps the spelling of the path variable', () => {
+  const env = buildChildEnv();
+  const names = Object.keys(env).filter((name) => name.toLowerCase() === 'path');
+  assert.equal(names.length, 1, 'there is exactly one path variable');
+  const own = Object.keys(process.env).find((name) => name.toLowerCase() === 'path');
+  assert.equal(names[0], own, 'the name of the parent environment is kept');
 });
 
 test('endpoint trust allows built-in providers and loopback only', () => {
