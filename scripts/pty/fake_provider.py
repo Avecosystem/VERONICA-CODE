@@ -1,0 +1,137 @@
+"""A fake OpenAI-compatible provider for the PTY regression.
+
+The regression has to drive the real TUI, and the real TUI talks to a real
+endpoint. This server answers like an OpenAI-compatible API:
+
+- `GET /v1/models` returns a small catalogue;
+- `POST /v1/chat/completions` returns one JSON object per agent, so the
+  Planner, the Coder, the Reviewer and the Executor can each be followed
+  through the pipeline.
+
+The answers are decided by the system prompt: it names the agent, so the
+server knows which role is talking.
+"""
+
+import json
+import re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+MODELS = ["fake/model-a", "fake/model-b", "fake/model-c"]
+
+GREETING = re.compile(r"\b(hello|hi|hey|thanks|thank you|who are|what is|explain)\b", re.IGNORECASE)
+
+
+def _planner_reply(user: str) -> dict:
+    if GREETING.search(user):
+        return {
+            "thought": "This is a greeting, not a task.",
+            "intent": "answer",
+            "answer": "Hello from the fake provider.",
+        }
+    if "options" in user.lower() or "choices" in user.lower():
+        return {
+            "thought": "There are several sensible ways to do this.",
+            "intent": "build",
+            "options": [
+                {"label": "Path A", "detail": "the first way"},
+                {"label": "Path B", "detail": "the second way"},
+            ],
+        }
+    return {
+        "thought": "A small plan is enough for the test.",
+        "intent": "build",
+        "plan": {
+            "goal": "build the demo page",
+            "steps": [{"file": "index.html", "action": "create", "detail": "write the page"}],
+            "verify": "npm test",
+        },
+    }
+
+
+def build_reply(messages: list) -> dict:
+    """The answer for one request, decided by the agent in the system prompt."""
+    system = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "system")
+    user = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "user")
+
+    agent = "planner"
+    for name in ("PLANNER", "CODER", "REVIEWER", "EXECUTOR"):
+        if f"You are the {name} agent" in system:
+            agent = name.lower()
+            break
+
+    if agent == "planner":
+        return _planner_reply(user)
+    if agent == "coder":
+        return {
+            "thought": "Writing the page.",
+            "actions": [
+                {
+                    "type": "write_file",
+                    "path": "index.html",
+                    "content": "<h1>hello from the fake provider</h1>",
+                }
+            ],
+        }
+    if agent == "reviewer":
+        return {"thought": "The change looks right.", "summary": "The change looks correct."}
+    return {"thought": "The check passed.", "summary": "The check passed."}
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def _json(self, payload: dict, status: int = 200) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:  # noqa: N802 — the name is fixed by BaseHTTPRequestHandler
+        if self.path.rstrip("/").endswith("/models"):
+            self._json({"object": "list", "data": [{"id": model, "object": "model"} for model in MODELS]})
+            return
+        self._json({"error": {"message": "not found"}}, 404)
+
+    def do_POST(self) -> None:  # noqa: N802 — the name is fixed by BaseHTTPRequestHandler
+        length = int(self.headers.get("content-length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            payload = {}
+        messages = payload.get("messages") or []
+        content = json.dumps(build_reply(messages))
+        self._json(
+            {
+                "id": "fake-completion",
+                "object": "chat.completion",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": content},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }
+        )
+
+    def log_message(self, *args) -> None:
+        """Keep the console quiet."""
+
+
+def serve(port: int) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.daemon_threads = True
+    return server
+
+
+if __name__ == "__main__":
+    import sys
+
+    chosen = int(sys.argv[1]) if len(sys.argv) > 1 else 8177
+    instance = serve(chosen)
+    print(f"fake provider on http://127.0.0.1:{chosen}/v1", flush=True)
+    instance.serve_forever()

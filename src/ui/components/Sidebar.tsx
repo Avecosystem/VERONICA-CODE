@@ -3,6 +3,7 @@ import path from 'node:path';
 import {Box, Text} from 'ink';
 import type {AgentRow} from '../types.js';
 import type {FileChange, PlanDocument} from '../../agents/types.js';
+import type {PreviewState} from '../../tools/preview.js';
 import {fitText} from '../fit.js';
 import {theme} from '../theme.js';
 
@@ -19,6 +20,8 @@ export interface SidebarProps {
   files: readonly FileChange[];
   /** The plan of the current run, shown as a checklist. */
   plan?: PlanDocument | null;
+  /** The local preview that is running, if there is one. */
+  preview?: PreviewState | null;
   /** Rows reserved for the sidebar (the same band as the transcript). */
   height?: number;
 }
@@ -68,6 +71,7 @@ export function Sidebar({
   approvals,
   files,
   plan,
+  preview,
   height,
 }: SidebarProps): React.ReactElement {
   const estimatedTokens = Math.round(transcriptChars / 4);
@@ -159,6 +163,20 @@ export function Sidebar({
       )}
     </Text>,
   );
+
+  if (preview) {
+    blocks.push(
+      <Text key="server-head" color={theme.faint}>
+        SERVER
+      </Text>,
+      <Text key="server" color={theme.success}>
+        {fitText(preview.url || preview.command, SIDEBAR_CONTENT)}
+      </Text>,
+      <Text key="server-hint" color={theme.faint}>
+        /stop ends it
+      </Text>,
+    );
+  }
 
   blocks.push(
     <Text key="provider-head" color={theme.faint}>

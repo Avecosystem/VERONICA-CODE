@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-const {providerDisplayName, hostOf} = await import('../src/ui/providerName.js');
+const {providerDisplayName, hostOf, apiIdentity} = await import('../src/ui/providerName.js');
 const {parseModelRef, formatModelRef, modelDisplayName, modelVendorName} = await import(
   '../src/llm/modelRef.js'
 );
@@ -13,8 +13,36 @@ test('a known provider shows its real name, not the wire format', () => {
 });
 
 test('a custom endpoint shows its host', () => {
-  assert.equal(providerDisplayName('custom', 'https://api.together.xyz/v1'), 'api.together.xyz');
-  assert.equal(providerDisplayName('custom', 'http://127.0.0.1:11434/v1'), '127.0.0.1:11434');
+  assert.equal(providerDisplayName('custom', 'https://api.unknown-gateway.example/v1'), 'api.unknown-gateway.example');
+  assert.equal(providerDisplayName('custom', 'http://127.0.0.1:8080/v1'), '127.0.0.1:8080');
+  // The local hosts of the known presets still get their real name, because
+  // the endpoint — not the stored provider id — decides what the UI shows.
+  assert.equal(providerDisplayName('custom', 'http://127.0.0.1:11434/v1'), 'Ollama (local)');
+});
+
+test('the endpoint decides the name, not the stored provider id', () => {
+  // The user pointed the app at another API but the old id was still stored:
+  // the name has to follow the endpoint, otherwise the UI keeps lying about
+  // which API is in use.
+  assert.equal(providerDisplayName('openrouter', 'https://integrate.api.nvidia.com/v1'), 'NVIDIA NIM');
+  assert.equal(providerDisplayName('openrouter', 'https://api.deepseek.com/v1'), 'DeepSeek');
+  assert.equal(providerDisplayName('openai', 'https://api.groq.com/openai/v1'), 'Groq');
+  // The other way round: a custom endpoint that belongs to a known preset.
+  assert.equal(providerDisplayName('custom', 'https://openrouter.ai/api/v1'), 'OpenRouter');
+  assert.equal(providerDisplayName('custom', 'https://api.together.xyz/v1'), 'Together AI');
+});
+
+test('the identity of an API carries the host and the preset', () => {
+  const known = apiIdentity('custom', 'https://api.mistral.ai/v1');
+  assert.equal(known.name, 'Mistral');
+  assert.equal(known.host, 'api.mistral.ai');
+  assert.equal(known.preset, 'mistral');
+  assert.equal(known.custom, false);
+
+  const unknown = apiIdentity('custom', 'https://gateway.example/v1');
+  assert.equal(unknown.name, 'gateway.example');
+  assert.equal(unknown.preset, undefined);
+  assert.equal(unknown.custom, true);
 });
 
 test('an endpoint without a name still shows something', () => {

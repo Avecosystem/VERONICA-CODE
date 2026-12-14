@@ -33,6 +33,7 @@ import {validateEndpoint} from '../safety/endpoint.js';
 import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
 import {runCommand} from '../tools/exec.js';
 import {readTextFile} from '../tools/fsTools.js';
+import {detectRunTarget, previewState, startPreview, stopPreview} from '../tools/preview.js';
 import {
   createUserSkill,
   installUserSkill,
@@ -179,6 +180,36 @@ function detectTestCommand(context: SkillContext): string | null {
     return null;
   }
   return null;
+}
+
+/**
+ * Point the session at another API.
+ *
+ * The settings are written to disk right away — a provider that only lives in
+ * memory is gone after the next restart — and the model of the old API is
+ * dropped, because a model id belongs to the API that published it. The new
+ * model list is fetched by the application as soon as the endpoint changes.
+ */
+function switchApi(context: SkillContext, patch: Partial<SkillSettings>, message: string): void {
+  const current = context.settings;
+  const next = {...current, ...patch};
+  const endpointChanged =
+    next.baseUrl !== current.baseUrl ||
+    next.apiStyle !== current.apiStyle ||
+    next.authStyle !== current.authStyle;
+  context.setSettings(endpointChanged && patch.model === undefined ? {...next, model: ''} : next);
+  context.saveConfig(true);
+  line(context, message);
+}
+
+/** Split "openai bearer" into the parts a provider command understands. */
+function parseStyleArguments(parts: string[]): {style?: ApiStyle; auth?: AuthStyle} {
+  const style = parts.find((part) => isApiStyle(part.toLowerCase()));
+  const auth = parts.find((part) => isAuthStyle(part.toLowerCase()));
+  return {
+    ...(style ? {style: style.toLowerCase() as ApiStyle} : {}),
+    ...(auth ? {auth: auth.toLowerCase() as AuthStyle} : {}),
+  };
 }
 
 export const SKILLS: Skill[] = [
@@ -362,41 +393,48 @@ export const SKILLS: Skill[] = [
         line(context, 'Usage: /provider <id|url> [style] [auth]');
         line(context, `Presets: ${PROVIDERS.join(', ')}`);
         line(context, `Styles: ${API_STYLES.join(', ')} · Auth: ${AUTH_STYLES.join(', ')}`);
+        line(context, 'Any API works: /provider https://your-gateway.example/v1');
         return;
       }
       const [head = '', ...rest] = argument.trim().split(/\s+/);
-      const style = rest.find((part) => isApiStyle(part.toLowerCase()));
-      const auth = rest.find((part) => isAuthStyle(part.toLowerCase()));
+      const {style, auth} = parseStyleArguments(rest);
       const lower = head.toLowerCase();
 
       if (isProviderId(lower)) {
         const preset = PROVIDER_DEFAULTS[lower];
-        context.setSettings({
-          provider: preset.id,
-          baseUrl: preset.baseUrl,
-          model: context.settings.model || preset.model,
-          apiStyle: style ? (style.toLowerCase() as ApiStyle) : preset.style,
-          authStyle: auth ? (auth.toLowerCase() as AuthStyle) : preset.auth,
-        });
-        line(context, `provider set to ${preset.label}${preset.baseUrl ? ` (${preset.baseUrl})` : ''}`);
+        switchApi(
+          context,
+          {
+            provider: preset.id,
+            baseUrl: preset.baseUrl,
+            model: preset.model,
+            apiStyle: style ?? preset.style,
+            authStyle: auth ?? preset.auth,
+          },
+          `provider set to ${preset.label}${preset.baseUrl ? ` (${preset.baseUrl})` : ''}`,
+        );
+        line(context, 'The model list of this API is fetched now — /models shows it.');
         return;
       }
 
       if (/^https?:\/\//i.test(head)) {
         const detected = detectApiStyle(head);
-        context.setSettings({
-          provider: 'custom',
-          baseUrl: head,
-          model: context.settings.model,
-          apiStyle: style ? (style.toLowerCase() as ApiStyle) : detected,
-          authStyle: auth ? (auth.toLowerCase() as AuthStyle) : 'bearer',
-        });
-        line(context, `endpoint set to ${head} (${style ? style.toLowerCase() : detected} style)`);
+        switchApi(
+          context,
+          {
+            provider: 'custom',
+            baseUrl: head,
+            apiStyle: style ?? detected,
+            authStyle: auth ?? 'bearer',
+          },
+          `endpoint set to ${head} (${style ?? detected} style)`,
+        );
+        line(context, 'The model list of this API is fetched now — /models shows it.');
         line(context, 'If the host is not a known provider, acknowledge it once: /allowhost <host>');
         return;
       }
 
-      line(context, `ERROR: unknown provider "${head}". Use /providers to see the presets.`);
+      line(context, `ERROR: unknown provider "${head}". Use /providers for the presets, or paste an API URL.`);
     },
   },
   {
@@ -408,15 +446,16 @@ export const SKILLS: Skill[] = [
       if (!argument.trim()) {
         line(context, `endpoint: ${context.settings.baseUrl || '(not set)'}`);
         line(context, `style: ${context.settings.apiStyle} · auth: ${context.settings.authStyle}`);
+        line(context, `API    : ${providerDisplayName(context.settings.provider, context.settings.baseUrl)}`);
         return;
       }
       const url = argument.trim();
-      context.setSettings({
-        provider: 'custom',
-        baseUrl: url,
-        apiStyle: detectApiStyle(url),
-      });
-      line(context, `endpoint set to ${url} (${context.settings.apiStyle} style)`);
+      switchApi(
+        context,
+        {provider: 'custom', baseUrl: url, apiStyle: detectApiStyle(url)},
+        `endpoint set to ${url} (${detectApiStyle(url)} style)`,
+      );
+      line(context, 'The model list of this API is fetched now — /models shows it.');
     },
   },
   {
@@ -507,23 +546,48 @@ export const SKILLS: Skill[] = [
   },
   {
     name: 'api',
-    description: 'Add or replace the API key — a model is picked for you',
-    usage: '[provider]',
+    description: 'Add or replace the API key — any API works, a model is picked for you',
+    usage: '[provider|url]',
     category: 'provider',
     run(context, argument) {
-      const requested = argument.trim().toLowerCase();
-      if (requested && isProviderId(requested)) {
-        const preset = PROVIDER_DEFAULTS[requested];
-        context.setSettings({
-          provider: preset.id,
-          baseUrl: preset.baseUrl,
-          apiStyle: preset.style,
-          authStyle: preset.auth,
-        });
-        line(context, `provider set to ${preset.label} (${preset.baseUrl || 'your endpoint'})`);
-      } else if (requested && !requested.startsWith('http')) {
-        line(context, `Unknown provider "${requested}" — the key prompt still opens, the provider is unchanged.`);
+      const value = argument.trim();
+      const [head = '', ...rest] = value.split(/\s+/);
+      const {style, auth} = parseStyleArguments(rest);
+
+      if (head) {
+        const lower = head.toLowerCase();
+        if (isProviderId(lower)) {
+          const preset = PROVIDER_DEFAULTS[lower];
+          switchApi(
+            context,
+            {
+              provider: preset.id,
+              baseUrl: preset.baseUrl,
+              model: preset.model,
+              apiStyle: style ?? preset.style,
+              authStyle: auth ?? preset.auth,
+            },
+            `API set to ${preset.label} (${preset.baseUrl || 'your endpoint'})`,
+          );
+        } else if (/^https?:\/\//i.test(head)) {
+          const detected = detectApiStyle(head);
+          switchApi(
+            context,
+            {
+              provider: 'custom',
+              baseUrl: head,
+              apiStyle: style ?? detected,
+              authStyle: auth ?? 'bearer',
+            },
+            `API set to ${head} (${style ?? detected} style)`,
+          );
+          line(context, 'If the host is not a known provider, acknowledge it once: /allowhost <host>');
+        } else {
+          line(context, `Unknown provider "${head}" — use a preset id or a full API URL.`);
+          line(context, 'The key prompt still opens, the API is unchanged.');
+        }
       }
+
       line(context, 'Paste your API key. It is masked while you type, stored locally and never printed.');
       context.requestKey({autoModel: true});
     },
@@ -688,16 +752,70 @@ export const SKILLS: Skill[] = [
   },
   {
     name: 'run',
-    description: 'Run an allow-listed command after approval',
-    usage: '<command>',
+    description: 'Run the project locally — a website gets a real address',
+    usage: '[command]',
     category: 'workspace',
     async run(context, argument) {
       const value = argument.trim();
-      if (!value) {
-        line(context, 'Usage: /run <command>   (tests, type checks, linters and read-only git)');
+      if (value) {
+        // A command of the user: the allow-listed one (tests, linters, git).
+        await executeCommand(context, value, {approve: true});
         return;
       }
-      await executeCommand(context, value, {approve: true});
+
+      const target = detectRunTarget(context.workspace);
+      if (!target) {
+        line(context, 'Nothing to start was found in this folder.');
+        line(context, 'A website needs an index.html, a project needs a package.json with a "dev" or "start" script.');
+        line(context, 'You can always run an allowed command yourself: /run npm test');
+        return;
+      }
+
+      const request: ApprovalRequest = {
+        id: `run-${Date.now()}`,
+        kind: 'command',
+        title: 'Start the project locally',
+        detail: target.detail,
+        command: target.command,
+        preview: [`$ ${target.command}`, `cwd: ${context.workspace}`],
+      };
+      const approved = await context.gate.request(request);
+      if (!approved) {
+        context.emit('approval', 'DENIED: the project was not started.');
+        return;
+      }
+
+      line(context, `starting: ${target.command}`);
+      const result = await startPreview(context.workspace, target, (chunk) => {
+        for (const textLine of chunk.split(/\r?\n/)) {
+          if (textLine.trim()) context.emit('tool', textLine);
+        }
+      });
+      if (!result.ok) {
+        line(context, `ERROR: ${result.reason ?? 'the project could not be started'}`);
+        return;
+      }
+      const state = previewState();
+      const url = result.url || state?.url || '';
+      if (url) {
+        line(context, `the project is running at ${url}`);
+        line(context, 'Open it in your browser — /stop ends the server.');
+      } else {
+        line(context, 'the project was started — its output is below; /stop ends it.');
+      }
+    },
+  },
+  {
+    name: 'stop',
+    description: 'Stop the local preview',
+    category: 'workspace',
+    run(context) {
+      const result = stopPreview();
+      if (result.ok) {
+        line(context, `stopped: ${result.reason ?? 'the preview'}`);
+        return;
+      }
+      line(context, result.reason ?? 'nothing is running.');
     },
   },
   {

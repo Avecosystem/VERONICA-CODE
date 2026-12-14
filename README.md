@@ -363,6 +363,13 @@ scrollback: the written lines stay exactly where they are. `↑` / `↓` scroll 
 same way when the prompt is empty, `PageUp` / `PageDown` move ten lines. A
 one-line hint says how much is hidden and how to get back to the newest line.
 
+Every mouse encoding is understood, because the terminal decides which one it
+sends: **SGR** (`ESC [ < 64 ; … M`, the modern form), **X10** (`ESC [ M` plus
+three raw bytes — the form macOS Terminal.app still uses), and **urxvt**. A
+report that arrives in two pieces is put back together, and the raw bytes never
+reach the prompt box — a wheel that is not understood would type garbage into
+your message.
+
 > The app asks the terminal for mouse reports, so a drag inside the TUI no
 > longer selects text. Use the scrollbar or the keyboard for that.
 
@@ -404,7 +411,7 @@ one-line description.
 | --- | --- |
 | **Session** | `/help` `/skills` `/status` `/doctor` `/context` `/history` `/clear` `/quit` `/version` `/setup` `/skill` |
 | **Provider** | `/providers` `/provider` `/endpoint` `/models` `/use` `/model` `/key` `/api` `/save` `/allowhost` |
-| **Workspace** | `/workspace` `/files` `/read` `/diff` `/git` `/run` `/test` |
+| **Workspace** | `/workspace` `/files` `/read` `/diff` `/git` `/run` `/stop` `/test` |
 | **Agents** | `/plan` `/ask` `/review` `/explain` |
 | **Language** | `/languages` `/lang` `/translate-readme` |
 | **Build skills** | `/web` `/site` `/app` `/uiux` `/integrate` `/fix` `/init` |
@@ -420,7 +427,7 @@ one-line description.
 | `/models` | open the catalogue of the API — the total count, a search field and the list |
 | `/use <n\|id>` | switch to a model by number (from `/models`) or by id |
 | `/model [id]` | open the catalogue, or set the model directly when an id is given |
-| `/api [provider]` | **the easy way** — ask for the key, store it and pick a model |
+| `/api [provider\|url]` | **the easy way** — ask for the key, store it and pick a model |
 | `/key` | set the API key (masked, stored locally, never printed) |
 | `/setup` | open the full setup wizard (provider, key, endpoint, model, test) |
 | `/save` | save provider, endpoint and model locally |
@@ -437,7 +444,9 @@ one-line description.
 | `/read <path>` | show a file from the workspace |
 | `/diff` | show the uncommitted changes (read-only git) |
 | `/git <args>` | run a read-only git command |
+| `/run` | **start the project locally** — a website gets a real address |
 | `/run <command>` | run an allow-listed command **after** the approval prompt |
+| `/stop` | stop the local preview |
 | `/test` | run the project's test command after the approval prompt |
 | `/plan <task>` | run the Planner agent only — no writes |
 | `/ask <question>` | ask the model a question — no tools, no changes |
@@ -450,6 +459,34 @@ one-line description.
 
 The skills that touch the filesystem or run a command go through the same
 policy and the same approval gate as the agents.
+
+### Running the project locally
+
+A website does not answer in a chat window — it answers on an address. `/run`
+starts the project of the current workspace and prints the URL:
+
+```
+you      /run
+· starting: built-in static server on port 4173
+· the project is running at http://127.0.0.1:4173/
+· Open it in your browser — /stop ends the server.
+```
+
+What `/run` starts is decided by the project itself:
+
+| The workspace has | What happens |
+| --- | --- |
+| `package.json` with a `dev`, `start`, `serve`, `preview` or `watch` script | that script runs (`npm run dev`) and its output is streamed into the transcript |
+| `Cargo.toml` / `go.mod` | `cargo run` / `go run .` |
+| `manage.py` | the Django development server |
+| `index.html` | the built-in static server — no install, no dependency, works everywhere Node runs |
+| `index.php` | `php -S` |
+| `requirements.txt` / `pyproject.toml` | `python -m http.server` |
+
+The approval gate still stands in front of it, and the built-in server serves
+the workspace only: it never leaves the folder and never hands out a
+credential file. The sidebar shows the address while it runs, and `/stop`
+ends it.
 
 ### Your own skills
 
@@ -644,6 +681,34 @@ models *your* account can use:
 Type to search, `↑` / `↓` to move, `Enter` to use the model, `Esc` to keep the
 current one. The old numbered list still works: `/use 3` picks the third model
 of the catalogue.
+
+### Changing the API at any time
+
+The API is yours to change — before the first run, in the middle of a session,
+or later on. Three commands do it, and all three save the choice to the
+config file right away, so the next start uses it:
+
+```
+/api https://api.groq.com/openai/v1   # any endpoint, any API
+/api groq                              # or a preset by name
+/provider deepseek                     # preset, endpoint and style in one go
+```
+
+`/api` asks for the key of the new API (masked, never printed), stores it,
+reads the **new** catalogue and opens it, so the models you can use are the
+models of the API you just chose.
+
+The name in the header, the prompt card and the sidebar follows the
+**endpoint**, not the stored provider id: a preset id that no longer matches
+the endpoint cannot make the interface lie about which API is in use.
+
+| The endpoint is | The interface shows |
+| --- | --- |
+| `https://api.groq.com/openai/v1` | Groq |
+| `https://integrate.api.nvidia.com/v1` | NVIDIA NIM |
+| `https://openrouter.ai/api/v1` | OpenRouter |
+| `http://127.0.0.1:11434/v1` | Ollama (local) |
+| a host nobody knows | the host itself, e.g. `my-gateway.internal` |
 
 A **custom** endpoint has to be acknowledged once, because a credential should
 never be sent to a host you did not choose:
@@ -855,6 +920,30 @@ It proves the picker appears without `--workspace`, that "use this folder"
 reaches the prompt, that a typed path is shown in the prompt card, that
 `--workspace` skips the question, and that `ctrl+c` exits cleanly.
 
+### The PTY regression
+
+The regression is the part of the test suite that needs a real terminal. It
+starts the built CLI on a pseudo-terminal, reads the screen through a small
+ANSI buffer and sends the keys — the mouse reports included — the way a
+terminal sends them:
+
+```bash
+npm run pty:regression
+```
+
+It proves the four things that could only be seen on a screen:
+
+- the **wheel scrolls the conversation** in both encodings (X10, the one macOS
+  Terminal.app sends, and SGR), reaches the top of the transcript and follows
+  the newest line again;
+- a **bare `/` opens the palette** and never prints `unknown command`;
+- **`/api <url>`** switches the API, shows the new endpoint, reads the **new**
+  catalogue and saves the choice;
+- **`/run`** starts the project, prints the address, and **`/stop`** ends it.
+
+The fake provider lives in `scripts/pty/` next to the harness, so the whole
+suite runs without a network and without a key.
+
 ### The live self-test
 
 Unit tests prove the logic; the self-test proves **your** setup:
@@ -888,6 +977,7 @@ checks passed` and exits non-zero if anything is broken.
 | Make sure the whole thing works | `npm run selftest` |
 | Check only the configuration and the connection | `vero --check` |
 | Switch to another provider | `vero --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
+| Switch to another API while the app is open | `/api https://api.groq.com/openai/v1` — the key is asked for, the new catalogue is read and the choice is saved |
 | Store a key | `VERONICA_API_KEY='…' vero --provider openrouter --configure`, or `/api` inside the TUI |
 | See which models exist | `vero --list-models`, or `/models` to search the catalogue in the TUI |
 | See which providers exist | `vero --list-providers`, or `/providers` |
@@ -896,9 +986,11 @@ checks passed` and exits non-zero if anything is broken.
 | Plan without changing anything | `/plan add a health endpoint` (or `Shift+Tab` → **Plan**) |
 | Ask a question without tools | `/ask how does the retry work?` |
 | Review the workspace | `/review` |
+| Run the project locally | `/run` — it prints the address, `/stop` ends it |
 | Run the project's tests | `/test` — it asks for approval first |
 | Inspect the workspace | `/files`, `/read src/config.ts`, `/diff`, `/git status` |
 | Read a file to the model | the agents do it themselves; the Planner looks before it plans |
+| Scroll back through the conversation | the mouse wheel, or `↑` / `↓` with an empty prompt |
 | Cancel a running pipeline | `Ctrl+C` |
 | Leave | `/quit`, or `Ctrl+C` twice |
 
@@ -908,6 +1000,7 @@ checks passed` and exits non-zero if anything is broken.
 | --- | --- |
 | `npm run build` | clean → `tsc` → `dist/` |
 | `npm test` | build + the unit suites |
+| `npm run pty:regression` | build + the terminal regression (wheel, palette, API switch, `/run`) |
 | `npm run selftest` | build + a live test against your stored key and provider |
 | `npm run typecheck` | types only, no emit |
 | `npm run setup` | build + `npm link` → `vero` on your `PATH` |
@@ -934,8 +1027,12 @@ checks passed` and exits non-zero if anything is broken.
 | `src/llm/modelPicker.ts` | Choosing the model for you when the key arrives. |
 | `src/ui/components/ApprovalModal.tsx` | The approval dialog; `approvalModalRows()` keeps it inside the screen. |
 | `src/tools/exec.ts` | Shell-free execution: the command is spawned directly, so chaining and redirection do not exist. |
+| `src/tools/preview.ts` | The local preview — it finds what the project can start and serves it on a real address. |
 | `src/tools/fsTools.ts` | Atomic writes (temp file + rename). |
+| `src/ui/mouse.ts` | The mouse parser — SGR, X10 and urxvt, including a report that arrives in two pieces. |
+| `src/ui/providerName.ts` | The name of an API follows its endpoint, so the interface cannot show the wrong one. |
 | `scripts/selftest.mjs` | The live self-test — it proves your key, your provider and the whole pipeline work. |
+| `scripts/pty/regression.py` | The terminal regression — the wheel, the palette, the API switch and `/run`, in a real pty. |
 
 ### 11.4 The rules the code never breaks
 

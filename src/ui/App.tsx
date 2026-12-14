@@ -21,6 +21,7 @@ import type {ChatMessage, ModelEntry} from '../llm/types.js';
 import {saveStoredConfig, type ResolvedConfig} from '../config.js';
 import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
 import {readTextFile, writeTextFileAtomic} from '../tools/fsTools.js';
+import {previewState, stopPreview} from '../tools/preview.js';
 import {readVersion} from '../version.js';
 import {languageById, languageForPath} from '../languages/registry.js';
 import {ApprovalModal, approvalModalRows} from './components/ApprovalModal.js';
@@ -37,7 +38,7 @@ import {Splash} from './components/Splash.js';
 import {TopBar} from './components/TopBar.js';
 import {WorkspacePicker} from './components/WorkspacePicker.js';
 import {approvalPreviewRows, computeLayout} from './layout.js';
-import {MOUSE_OFF, MOUSE_ON, isMouseEvent, parseWheelEvent, stripMouseEvents} from './mouse.js';
+import {MOUSE_OFF, MOUSE_ON, parseMouseChunk, stripMouseEvents} from './mouse.js';
 import {translationPrompt} from './readmeTranslator.js';
 import {bottomStartIndex, flattenEntries, usableWidth} from './transcript.js';
 import {useTerminalSize} from './useTerminalSize.js';
@@ -169,6 +170,14 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   const choiceIndexRef = useRef(0);
   const scrollTopRef = useRef<number | null>(null);
   const maxTopRef = useRef(0);
+  /**
+   * The part of a mouse report that has not arrived yet.
+   *
+   * A terminal may write the escape byte and the payload in two reads, so the
+   * parser keeps the beginning of an unfinished sequence until the rest
+   * follows.
+   */
+  const mouseBufferRef = useRef('');
 
   inputRef.current = input;
   cursorRef.current = cursor;
@@ -194,6 +203,17 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   const entryId = useRef(0);
   const phaseStart = useRef<Record<string, number>>({});
   const {stdout} = useStdout();
+
+  /**
+   * Leave the application.
+   *
+   * A preview that is still running is stopped first, so no server is left
+   * behind on the machine when the session ends.
+   */
+  const exitApp = useCallback(() => {
+    stopPreview();
+    onExitRef.current();
+  }, []);
 
   const client = useMemo(
     () =>
@@ -717,11 +737,70 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     [pushEntry, openModelPicker],
   );
 
+  /**
+   * The model catalogue belongs to the API.
+   *
+   * When the user points Veronica Code at another endpoint, the old model
+   * list is stale: it belongs to the API that was used before. The list is
+   * therefore dropped and fetched again from the new endpoint — this is what
+   * makes "switch to another API" show that API's models instead of the ones
+   * of the previous provider.
+   */
+  const catalogueKey = `${settings.baseUrl}|${settings.apiStyle}|${settings.authStyle}|${settings.provider}`;
+  const catalogueKeyRef = useRef(catalogueKey);
+
+  useEffect(() => {
+    if (catalogueKeyRef.current === catalogueKey) return;
+    catalogueKeyRef.current = catalogueKey;
+
+    // The models of the old API are of no use to the new one.
+    setModels([]);
+    modelsRef.current = [];
+    setModelQuery('');
+    setModelCursor(0);
+    setModelIndex(0);
+    setModelError('');
+
+    const name = providerDisplayName(settings.provider, settings.baseUrl);
+    pushEntry('system', `API changed to ${name} — fetching its model list…`);
+
+    let cancelled = false;
+    const fetchCatalogue = async () => {
+      try {
+        const list = await client.listModels();
+        if (cancelled) return;
+        setModels(list);
+        modelsRef.current = list;
+        pushEntry('success', `${list.length} model(s) available at ${name}.`);
+        const picked = pickDefaultModel(list, {provider: settings.provider, current: settings.model});
+        if (picked && picked !== settings.model) {
+          const next = {...settingsRef.current, model: picked};
+          settingsRef.current = next;
+          setSettings(next);
+          saveConfig(true);
+          pushEntry('system', `model set to ${picked}`);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        const code = (error as {code?: string}).code;
+        pushEntry(
+          'system',
+          code === 'no-catalogue'
+            ? `${name} does not publish a model list — set one with /model <id>.`
+            : `The model list of ${name} could not be read: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    };
+    void fetchCatalogue();
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogueKey, client, pushEntry, saveConfig, settings.model, settings.provider]);
+
   /** Re-read the skills the user wrote or installed. */
   const refreshUserSkills = useCallback(() => {
     setUserSkills(loadUserSkills(workspacePath));
   }, [workspacePath]);
-
   useEffect(() => {
     refreshUserSkills();
   }, [refreshUserSkills]);
@@ -847,13 +926,13 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       transcriptChars: () => entries.reduce((total, entry) => total + entry.text.length, 0),
       emit: pushEntry,
       setSettings: (patch) => {
-        setSettings((current) => {
-          const next = {...current, ...patch};
-          // The ref is updated right away, so a skill can save the new value
-          // without waiting for the next render.
-          settingsRef.current = next;
-          return next;
-        });
+        // The ref is updated right away, so a skill can save the new value
+        // (and the model list can be refreshed) without waiting for the next
+        // render. React would call the updater later, which would write the
+        // old values to the config file.
+        const next = {...settingsRef.current, ...patch};
+        settingsRef.current = next;
+        setSettings(next);
       },
       setMode: setUiMode,
       openPalette: () => {
@@ -876,7 +955,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       },
       openWorkspacePicker: () => setMode('workspace'),
       clear: () => setEntries([]),
-      exit: () => onExitRef.current(),
+      exit: () => exitApp(),
       listModels,
       runPipeline,
       runStage,
@@ -893,6 +972,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       askModel,
       client,
       entries,
+      exitApp,
       gate,
       history,
       listModels,
@@ -918,6 +998,14 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     async (text: string): Promise<void> => {
       const [name = '', ...rest] = text.slice(1).trim().split(/\s+/);
       const argument = rest.join(' ').trim();
+      if (!name) {
+        // "/" on its own is not a mistake — it is the way the palette is
+        // opened. It must never end up as "unknown command".
+        setInput('/');
+        setCursor(1);
+        setPaletteIndex(0);
+        return;
+      }
       let skill = findSkill(name);
       if (!skill) {
         const matches = allSkills().filter((entry) => entry.name.startsWith(name.toLowerCase()));
@@ -994,10 +1082,17 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       // The mouse is not text. The wheel scrolls the conversation inside the
       // application, so the written lines stay where they are instead of
       // sliding up out of the window with the terminal's own scrollback.
-      if (isMouseEvent(typed)) {
-        const wheel = parseWheelEvent(typed);
-        if (wheel) scrollBy(wheel === 'up' ? -3 : 3);
-        return;
+      //
+      // Three encodings are in the wild — SGR, X10 (macOS Terminal.app) and
+      // urxvt — and a sequence may arrive in two pieces. The parser handles
+      // all of them, so the wheel works in every terminal and the raw bytes
+      // never end up in the prompt box.
+      const mouse = parseMouseChunk(typed, mouseBufferRef.current);
+      mouseBufferRef.current = mouse.pending;
+      if (mouse.wheel) scrollBy(mouse.wheel === 'up' ? -3 : 3);
+      if (mouse.text !== typed) {
+        if (!mouse.text) return;
+        typed = mouse.text;
       }
 
       // While an approval is open the dialog owns the keyboard. Nothing else
@@ -1095,7 +1190,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           abortRef.current?.abort();
           pushEntry('system', 'Cancelling the current run…');
         } else {
-          onExitRef.current();
+          exitApp();
         }
         return;
       }
@@ -1227,7 +1322,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         }
       }
     },
-    [applyApiKey, decide, pushEntry, resolveChoice, scrollBy],
+    [applyApiKey, decide, exitApp, pushEntry, resolveChoice, scrollBy],
   );
 
   useInput(handleKey, {isActive: mode === 'main'});
@@ -1241,7 +1336,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   const handleModelKey = useCallback(
     (typed: string, key: Key) => {
       if (key.ctrl && typed === 'c') {
-        onExitRef.current();
+        exitApp();
         return;
       }
       if (key.escape) {
@@ -1293,7 +1388,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         setModelIndex(0);
       }
     },
-    [pushEntry, selectModel],
+    [exitApp, pushEntry, selectModel],
   );
 
   useInput(handleModelKey, {isActive: mode === 'models'});
@@ -1468,6 +1563,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
             approvals={approvals}
             files={fileChanges}
             plan={plan}
+            preview={previewState()}
             height={outputHeight}
           />
         ) : null}

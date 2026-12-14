@@ -48,6 +48,7 @@
     "skills:sync": "npm run build && node scripts/sync-skills.mjs",
     "skills:check": "npm run build && node scripts/sync-skills.mjs --check",
     "selftest": "npm run build && node scripts/selftest.mjs",
+    "pty:regression": "npm run build && python3 scripts/pty/regression.py",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

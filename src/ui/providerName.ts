@@ -4,8 +4,13 @@
  * The wire format ("openai", "anthropic", "gemini") is an implementation
  * detail of the request builder. Showing it next to the model made it look
  * like the app was hard-wired to OpenAI, so the UI shows the real API
- * instead: the preset label ("OpenRouter", "Anthropic", "Google Gemini") or,
- * for a custom endpoint, the host the key is actually sent to.
+ * instead.
+ *
+ * "The real API" is decided by the **endpoint**, not by the id that happens
+ * to be stored: a user who points Veronica Code at another gateway and leaves
+ * the old provider id in the configuration must see the new API's name, not
+ * the label of the id. The endpoint is therefore matched against every
+ * known preset, and the host of an unknown endpoint is shown as it is.
  */
 import {PROVIDER_DEFAULTS, type ProviderId} from '../config.js';
 
@@ -25,17 +30,53 @@ export function hostOf(baseUrl: string): string {
   }
 }
 
+/** The identity of the API a session is talking to. */
+export interface ApiIdentity {
+  /** The name the user knows the API by, e.g. "OpenRouter". */
+  name: string;
+  /** The host the credential is sent to, e.g. "openrouter.ai". */
+  host: string;
+  /** The preset the endpoint belongs to — set when the host is known. */
+  preset?: ProviderId;
+  /** True when the endpoint does not belong to any known preset. */
+  custom: boolean;
+}
+
+/**
+ * Work out which API the session really uses.
+ *
+ * The endpoint wins: the name of the preset whose host matches the endpoint
+ * is the real API name, no matter which provider id is stored. An endpoint
+ * that belongs to no preset is shown by its host.
+ */
+export function apiIdentity(provider: string, baseUrl: string): ApiIdentity {
+  const host = hostOf(baseUrl).toLowerCase();
+
+  if (host) {
+    for (const preset of Object.values(PROVIDER_DEFAULTS)) {
+      if (!preset.baseUrl) continue;
+      if (hostOf(preset.baseUrl).toLowerCase() === host) {
+        return {name: preset.label, host, preset: preset.id, custom: preset.id === 'custom'};
+      }
+    }
+  }
+
+  // No host (nothing configured yet): fall back to the label of the id.
+  const preset = PROVIDER_DEFAULTS[provider as ProviderId];
+  if (preset?.label && provider !== 'custom') {
+    return {name: preset.label, host, ...(preset.id ? {preset: preset.id} : {}), custom: false};
+  }
+
+  return {name: host || 'Custom API', host, custom: true};
+}
+
 /**
  * A human name for the provider the session is configured for.
  *
- * - a known preset → its label, e.g. "OpenRouter";
- * - a custom endpoint → its host, e.g. "api.example.com";
+ * - a known endpoint → the label of the preset that owns the host;
+ * - an unknown endpoint → its host, e.g. "api.example.com";
  * - nothing at all → "Custom API".
  */
 export function providerDisplayName(provider: string, baseUrl: string): string {
-  if (provider && provider !== 'custom') {
-    const preset = PROVIDER_DEFAULTS[provider as ProviderId];
-    if (preset?.label) return preset.label;
-  }
-  return hostOf(baseUrl) || 'Custom API';
+  return apiIdentity(provider, baseUrl).name;
 }

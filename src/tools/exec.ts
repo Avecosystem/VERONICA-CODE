@@ -35,7 +35,14 @@ function quoteWindowsArgument(value: string): string {
   return `"${value.replace(/"/g, '\\"')}"`;
 }
 
-function resolveInvocation(program: string, args: string[]): {file: string; args: string[]} {
+/**
+ * The program and arguments that are really spawned.
+ *
+ * On Windows the npm/yarn/pnpm wrappers are `.cmd` files, which need
+ * `cmd.exe` to run, so the command line is re-quoted for the shell. Every
+ * other program is spawned directly.
+ */
+export function resolveInvocation(program: string, args: string[]): {file: string; args: string[]} {
   if (process.platform !== 'win32') return {file: program, args};
   const base = program.replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
   if (!WINDOWS_WRAPPERS.has(base) && !WINDOWS_WRAPPERS.has(program.toLowerCase())) {

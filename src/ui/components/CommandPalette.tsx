@@ -66,9 +66,17 @@ export function CommandPalette({
     <Box flexDirection="column" borderStyle="round" borderColor={theme.border} paddingX={1} width="100%">
       <Box>
         <Text color={theme.faint}> commands </Text>
-        <Text color={theme.muted}>for</Text>
-        <Text color={theme.orangeBright}> {query || '…'}</Text>
-        <Text color={theme.faint}>{items.length > 0 ? `  ${items.length} skills` : ''}</Text>
+        {query ? (
+          <>
+            <Text color={theme.muted}>for</Text>
+            <Text color={theme.orangeBright}> {query}</Text>
+          </>
+        ) : (
+          <Text color={theme.orangeBright}> all</Text>
+        )}
+        <Text color={theme.faint}>
+          {items.length > 0 ? `  ·  ${items.length} skill${items.length === 1 ? '' : 's'}` : '  ·  no match'}
+        </Text>
       </Box>
       {visible.length === 0 ? (
         <>

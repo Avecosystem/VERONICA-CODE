@@ -64,6 +64,40 @@ The three references:
 | One "no" is enough | `Orchestrator.deniedPaths` | A declined file or command is never proposed again; a model that insists stops the stage instead of reopening the dialog. |
 | Wrapped, never cut | `src/ui/transcript.ts` | A wide line used to lose its beginning — the part that carries the meaning. Long lines wrap now. |
 
+## Round five — what the screen showed
+
+The fifth round started with three screenshots of the real application instead
+of a description of it. What the screen showed was worth more than a page of
+notes, so the changes below came from watching the interface, not from reading
+a repository.
+
+| What the screen showed | The fix | Where it lives now |
+| --- | --- | --- |
+| The wheel did nothing in macOS Terminal.app | The terminal sends the old **X10** encoding there, not SGR. All three encodings are parsed now, a report that arrives in two pieces is put back together, and the raw bytes never reach the prompt. | `src/ui/mouse.ts` |
+| The interface kept saying **OpenRouter** after another API was chosen | The **endpoint** decides the name now, not the stored provider id, and the old catalogue is dropped and refetched when the endpoint changes. | `src/ui/providerName.ts`, `src/ui/App.tsx` |
+| The new API was not remembered after a restart | The settings were written before the change was applied, so the *old* values ended up on disk. The write is synchronous now. | `src/ui/App.tsx` (`settingsRef`) |
+| `/` alone printed `unknown command` four times | A bare slash is the way the palette is opened — it is not a mistake and never was. | `src/ui/skills.ts`, `src/ui/App.tsx` |
+| The agents could not start the site | "Run the project" is a first-class command now: the project is detected, the approval gate still stands in front of it, and the address is printed. | `src/tools/preview.ts`, `/run`, `/stop` |
+| The command list could not be trusted | Every registered skill is executed by a test — all of them, with a real argument — and a skill that says nothing is a failure. | `tests/allSkills.test.ts` |
+| The terminal could not be checked | The regression now drives the built app on a pseudo-terminal and reads the screen through an ANSI buffer. | `scripts/pty/` |
+
+### The idea behind the local preview
+
+opencode and Kimi Code both treat "run the app" as a normal part of the loop.
+We took the idea, not the machinery: the command comes from the **project
+itself** (`package.json`, `Cargo.toml`, `go.mod`, `manage.py`, `index.html`),
+never from a model, and it only runs after the user approved it in the same
+dialog every other command uses. A plain website is served by a small built-in
+server, so no dependency and no install is needed — and the server never
+leaves the workspace and never hands out a credential file.
+
+### The idea behind the endpoint-decides-the-name rule
+
+Provider-neutral only means something if the interface tells the truth about
+which API is in use. The stored provider id is an implementation detail; the
+endpoint is the fact. So the name is derived from the endpoint, the catalogue
+is refetched from it, and a switch is written to disk before it is announced.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |
