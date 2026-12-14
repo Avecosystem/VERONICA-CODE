@@ -214,17 +214,21 @@ Planner → Coder → Reviewer → Executor  ·  openrouter · openai/gpt-4o-min
 ```
 /api
 └─ Paste your API key. It is masked while you type, stored locally and never printed.
-   ▌ API key: ••••••••••••••••••••••••••
+   ▌ API key for NVIDIA NIM: ••••••••••••••••••••••••••
+   ✓ This key belongs to NVIDIA NIM — the app switched to it.
    ✓ API key stored locally (never printed).
-   ✓ Model chosen for you: openai/gpt-4o-mini
-   · 431 model(s) available — search and pick one below, or press esc to keep this one.
+   ✓ Model chosen for you: minimaxai/minimax-m3.1-flash
+   · 33 model(s) available — search and pick one below, or press esc to keep this one.
 ╭────────────────────────────────────────────────────────────────────────────╮
-│ models OpenRouter  431 total                                                 │
+│ models NVIDIA NIM  33 total                                                  │
 │ search gpt▌                                                                  │
-│ ❯ gpt-4o-mini                          128k                                   │
-│   gpt-4.1-mini                         128k                                   │
+│ ❯ minimaxai/minimax-m3.1-flash             256k                              │
 ╰────────────────────────────────────────────────────────────────────────────╯
 ```
+
+কীটি নিজেই বলে দেয় কোন API তা ইস্যু করেছে — `nvapi-…` হলো NVIDIA NIM, `sk-or-v1-…` হলো OpenRouter, `sk-ant-…` হলো Anthropic, `hf_…` হলো Hugging Face। Veronica Code ওই প্রিফিক্সটি **আপনার নিজের মেশিনেই** পড়ে এবং সেই API-তেই নিজেকে ফিরিয়ে দেয়, তাই আপনি যে মডেলগুলো দেখেন এবং হেডারে যে নাম দেখেন — সেটি আপনার কীটি দেওয়া API-রই। যে কী নিজে কোনো API বলে না, তাকে কখনো অনুমান করা হয় না; বদলে অ্যাপটি জিজ্ঞেস করে (দেখুন [কী থেকে API শনাক্ত হয়](#কী-থেকে-api-শনাক্ত-হয়))।
+
+হেডারে ব্যানারের একই চিহ্নটি থাকে: নামটি **বর্ণিল** রঙে, হেডারের আকারে লেখা হয়, এবং তার নিচের লাইনটি আসলে ব্যবহৃত API-র নাম বলে।
 
 কীটি প্ল্যাটফর্ম-নেটিভ কনফিগ ডিরেক্টরিতে **শুধুমাত্র মালিকের অনুমতি (0600)** সহ সংরক্ষণ করা হয়। এটি কখনো প্রিন্ট করা হয় না, কখনো লগ করা হয় না এবং আপনি যে হোস্টটি স্বীকার করেননি সেখানে কখনো পাঠানো হয় না।
 
@@ -468,6 +472,13 @@ Veronica Code কার সাথে কথা বলছেন তা নিয�
 | Hugging Face | `https://router.huggingface.co/v1` | openai | bearer |
 | GitHub Models | `https://models.github.ai/inference` | openai | bearer |
 | Perplexity | `https://api.perplexity.ai` | openai | bearer |
+| Chutes AI | `https://llm.chutes.ai/v1` | openai | bearer |
+| SambaNova | `https://api.sambanova.ai/v1` | openai | bearer |
+| DeepInfra | `https://api.deepinfra.com/v1/openai` | openai | bearer |
+| Kimi (Moonshot) | `https://api.moonshot.ai/v1` | openai | bearer |
+| Zhipu GLM | `https://open.bigmodel.cn/api/paas/v4` | openai | bearer |
+| Nebius AI Studio | `https://api.studio.nebius.ai/v1` | openai | bearer |
+| MiniMax | `https://api.minimax.io/v1` | openai | bearer |
 | Ollama | `http://127.0.0.1:11434/v1` | openai | bearer (ঐচ্ছিক) |
 | LM Studio | `http://127.0.0.1:1234/v1` | openai | bearer (ঐচ্ছিক) |
 | Custom | *আপনার এন্ডপয়েন্ট* | তিনটির যেকোনো একটি | চারটির যেকোনো একটি |
@@ -521,6 +532,39 @@ export VERONICA_ALLOW_HOST=my-gateway.internal
 ```
 
 লুপব্যাক ঠিকানা (`127.0.0.1`, `localhost`) স্বয়ংক্রিয়ভাবে বিশ্বস্ত হয়, যা স্থানীয় মডেলগুলোকে কোনো অতিরিক্ত আনুষ্ঠানিকতা ছাড়াই কাজ করতে দেয়।
+
+### কী থেকে API শনাক্ত হয়
+
+বেশিরভাগ প্রোভাইডার নিজের সার্ভিসের নাম কী-এর ভিতরেই রেখে দেয়:
+
+| কী যেভাবে শুরু হয় | API |
+| --- | --- |
+| `nvapi-` | NVIDIA NIM |
+| `sk-or-v1-` | OpenRouter |
+| `sk-ant-` | Anthropic |
+| `sk-proj-`, `sk-svcacct-` | OpenAI |
+| `gsk_` | Groq |
+| `hf_` | Hugging Face |
+| `csk-` | Cerebras |
+| `xai-` | xAI |
+| `pplx-` | Perplexity |
+| `aiza` | Google Gemini |
+
+এমন একটি কী পেস্ট করলে অ্যাপটি প্রিফিক্সটি **স্থানীয়ভাবে** পড়ে — মেশিন থেকে কোনো অনুরোধ বের হয় না — এবং সেই API-তে চলে যায়: এন্ডপয়েন্ট, মডেল তালিকা এবং হেডারের নাম সবই কী অনুযায়ী বদলে যায়:
+
+```
+/api
+└─ Paste your API key. It is masked while you type, stored locally and never printed.
+   ▌ API key for NVIDIA NIM: ••••••••••••••••••••••••••
+   ✓ This key belongs to NVIDIA NIM — the app switched to it.
+```
+
+দুটি নিয়ম এটিকে নিরাপদ রাখে:
+
+- **যে কী কিছু বলে না, তাকে কখনো অনুমান করা হয় না।** অনেক প্রোভাইডার সাধারণ `sk-…` প্রিফিক্স ভাগ করে ব্যবহার করে, তাই অ্যাপটি আপনার হয়ে কোনোটি বেছে নেয় না — বরং জিজ্ঞেস করে। কী-প্রম্পট খোলা থাকাকালীন `Ctrl+G` চাপলে প্রোভাইডার তালিকা আসে, আর আপনার পেস্ট করা কী হারিয়ে যায় না।
+- **কী কখনোই এমন হোস্টে যায় না যেটা আপনি বেছে নেননি।** শনাক্তকরণ আপনার মেশিনে একটি প্রিফিক্স পরীক্ষা, আপনার ক্রেডেনশিয়াল দিয়ে এক ডজন প্রোভাইডারে ছুঁড়ে দেওয়া নয়।
+
+API কীটি প্রত্যাখ্যান করলে পুরনো API-র মডেল তালিকা সাথে সাথে মুছে যায়, অ্যাপটি বলে দেয় কোন API কীটি প্রত্যাখ্যান করেছে এবং প্রোভাইডার তালিকা খুলে দেয় — তাই অন্য API-র মডেল কখনো স্ক্রিনে আটকে থাকতে পারে না।
 
 ## 8. কমান্ড-লাইন বিকল্পসমূহ
 

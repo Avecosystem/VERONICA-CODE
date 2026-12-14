@@ -29,6 +29,13 @@ export const BUILTIN_TRUSTED_HOSTS = [
   'api.perplexity.ai',
   'integrate.api.nvidia.com',
   'api-inference.huggingface.co',
+  'llm.chutes.ai',
+  'api.sambanova.ai',
+  'api.deepinfra.com',
+  'api.moonshot.ai',
+  'open.bigmodel.cn',
+  'api.studio.nebius.ai',
+  'api.minimax.io',
 ];
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0']);

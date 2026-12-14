@@ -157,6 +157,52 @@ the clothes of a fact — so the interface shows what the provider published and
 **nothing at all** when it published nothing. The label is skipped when it
 only repeats the id, because "the model is the model" is not information.
 
+## Round nine — the key knows its API, and the header says its name
+
+The ninth round came from a screenshot: the user had added an API from another
+provider, and the app still showed another API's models, another API's name in
+the header and another API's name under the prompt. The catalogue was never
+wrong — the app simply had no idea **which** API the key belonged to, so it
+kept talking to the one that was configured before.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| "The models of the API I added must show up" | The catalogue is always read from the API that is configured **right now**, and the list of the old API is dropped the moment the endpoint changes — so another API's models can never stay on the screen. | `src/ui/App.tsx` |
+| "The app should detect which API the key belongs to" | The prefix of a key is read **on this machine**: `nvapi-` is NVIDIA NIM, `sk-or-v1-` is OpenRouter, `sk-ant-` is Anthropic, `hf_` is Hugging Face. The app switches to that API and says so. | `src/llm/keyVendor.ts` |
+| "I want to choose the API myself" | `Ctrl+G` opens the provider list while the key is being typed — the key that was already pasted is kept. A key the API refuses leads straight back to that list. | `src/ui/App.tsx`, `src/ui/skills.ts` |
+| "The header says OpenRouter although I never applied OpenRouter" | The name of the API is decided by the **endpoint**, not by the stored provider id, and the prompt card shows the API **before** the model, so the name is never trimmed away. | `src/ui/providerName.ts`, `src/ui/components/PromptCard.tsx` |
+| "The header should carry the multicolour wordmark, at a medium size" | The header writes `▌ VERONICA CODE` in the rainbow of the banner, one colour per letter, at the size of the header. The big block art of the splash stays exactly as it is — it is frozen. | `src/ui/components/TopBar.tsx`, `src/ui/logo.ts` |
+| "There are many free APIs" | Seven more presets were added — Chutes AI, SambaNova, DeepInfra, Kimi (Moonshot), Zhipu GLM, Nebius AI Studio and MiniMax — but only after their endpoint answered a probe. Presets whose endpoint is behind a bot check were left out; they still work through `/api <url>`. | `src/config.ts`, `src/safety/endpoint.ts` |
+
+### The idea behind reading the API out of the key
+
+A key is a credential, and a credential should not be sprayed around. The
+classic way to "detect" a provider is to try the key against a dozen hosts and
+see who answers — which turns one paste into a dozen outbound requests with a
+secret in them, and tells every provider on the list that the key is being
+tried somewhere else.
+
+Most providers put their own name into the key they issue, so the question
+"which API is this?" has a local answer. Reading the prefix is free, silent and
+private: no request leaves the machine, and the key is still only ever sent to
+the one host the user chose.
+
+The prefix is not always enough. A plain `sk-…` is used by many providers, and
+guessing between them would be a lie dressed up as a convenience — so the app
+asks instead. It is the rule the whole project already follows: when the app
+does not know, it asks; it never invents.
+
+### The harness learned something too
+
+The rainbow wordmark broke the terminal regression in an instructive way: every
+letter of the header now carries its own colour code, so the name is no longer
+a plain run of text in the raw stream and the check that looked for
+"VERONICA CODE" could not find it. The fix was not to weaken the check but to
+teach the harness what a coloured wordmark looks like — and, on the way, to
+teach the screen buffer to keep an escape sequence that was cut in half by the
+read that delivered it. A test harness that lies about the screen is worse than
+no test at all.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |

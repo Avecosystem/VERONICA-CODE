@@ -100,6 +100,33 @@ def clear_prompt(session):
     session.pump(0.3)
 
 
+def wordmark_pattern(word="VERONICA CODE"):
+    """The wordmark as it reaches the terminal.
+
+    Every letter of the header wordmark carries its own colour, so the colour
+    codes sit *between* the letters: the name never appears as one plain run of
+    text in the raw stream. The pattern accepts the codes between the letters,
+    which is what makes the multicolour wordmark findable at all.
+    """
+    return re.compile(r"(?:\x1b\[[0-9;]*m)*".join(re.escape(letter) for letter in word))
+
+
+def last_wordmark(raw):
+    """The last place the wordmark was written, or None."""
+    matches = list(wordmark_pattern().finditer(raw))
+    return matches[-1] if matches else None
+
+
+def colour_codes(text):
+    """Every colour code of a piece of text.
+
+    The terminal decides how many colours it can show: a full-colour terminal
+    writes `38;2;r;g;b`, a 256-colour one writes `38;5;n`. Both are colours,
+    so both are counted.
+    """
+    return set(re.findall(r"\x1b\[(38;2;\d+;\d+;\d+|38;5;\d+)m", text))
+
+
 @check("the rainbow wordmark comes up when the app starts")
 def check_boot(session):
     # The banner is drawn before the interface, so it is read from the raw
@@ -107,7 +134,7 @@ def check_boot(session):
     deadline = time.time() + 20
     while time.time() < deadline:
         session.pump(0.4)
-        if "█" in session.raw and "VERONICA CODE" in session.raw:
+        if "█" in session.raw and last_wordmark(session.raw):
             return
     fail("the block wordmark was never drawn:\n" + session.raw[-800:])
 
@@ -171,6 +198,66 @@ def check_model_note(session):
 def check_credit(session):
     if "by Av Ecosystem .. BABE AI" not in session.text():
         fail("the credit line is missing:\n" + session.text()[-800:])
+
+
+@check("the header carries the colours of the banner")
+def check_header_rainbow(session):
+    # The name in the header is the same mark as the startup banner, so it
+    # walks through the rainbow instead of staying one colour.
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        session.pump(0.4)
+        match = last_wordmark(session.raw)
+        if not match:
+            continue
+        if len(colour_codes(match.group(0))) >= 3:
+            return
+    fail("the header wordmark is not multicolour:\n" + session.raw[-800:])
+
+
+@check("the header names the API in use")
+def check_header_api(session):
+    # The header is the first line of the screen and the row under the
+    # wordmark names the API and the model — the API the user really uses,
+    # never a wire format or an old provider id.
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        session.pump(0.4)
+        lines = session.text().splitlines()
+        for index, line in enumerate(lines):
+            if "VERONICA CODE" in line:
+                detail = lines[index + 1] if index + 1 < len(lines) else ""
+                if f"127.0.0.1:{PORT}" in detail:
+                    return
+                break
+    fail("the header does not name the API:\n" + session.text()[:800])
+
+
+@check("the prompt card names the API in use")
+def check_prompt_card_api(session):
+    # The line under the prompt is what the user reads while they type, so it
+    # names the API before the model.
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        session.pump(0.4)
+        for line in session.text().splitlines():
+            if "fake/model-a" in line:
+                if f"127.0.0.1:{PORT}" in line:
+                    return
+                fail("the prompt card does not name the API:\n" + line)
+    fail("the prompt card never showed the model:\n" + session.text()[-800:])
+
+
+@check("the key prompt names the API the key belongs to")
+def check_key_prompt_label(session):
+    clear_prompt(session)
+    session.send_line("/api")
+    if not session.wait_for("API key for", 15):
+        fail("the key prompt did not name the API:\n" + session.text())
+    session.send("\x1b")  # esc closes the prompt again
+    session.pump(0.8)
+    if "API key for" in session.text():
+        fail("the key prompt did not close:\n" + session.text())
 
 
 @check("the X10 wheel scrolls the conversation")
@@ -240,8 +327,11 @@ def check_slash(session):
 def check_api_switch(session):
     clear_prompt(session)
     session.send_line(f"/api http://127.0.0.1:{SECOND_PORT}/v1")
-    if not session.wait_for("Paste your API key", 15):
+    if not session.wait_for("Paste the key of this API", 15):
         fail("the key prompt never appeared:\n" + session.text())
+    # The prompt names the API the key belongs to — the one just chosen.
+    if not session.wait_for(f"API key for 127.0.0.1:{SECOND_PORT}", 10):
+        fail("the key prompt does not name the new API:\n" + session.text())
     session.send("sk-fake-second-key")
     session.pump(0.4)
     session.send("\r")
@@ -363,6 +453,26 @@ def check_stop(session):
     session.send_line("/stop")
     if not session.wait_for("stopped", 15):
         fail("the preview was not stopped:\n" + session.text())
+
+
+@check("a key that names its API switches the app to that API")
+def check_key_detection(session):
+    # The prefix of a key says which API issued it — `nvapi-` is NVIDIA NIM.
+    # The app reads the prefix on this machine and points itself at that API,
+    # so the models and the name of the header belong to the API the key came
+    # from. The key itself is never sent to another host.
+    clear_prompt(session)
+    session.send_line("/api")
+    if not session.wait_for("API key for", 15):
+        fail("the key prompt never appeared:\n" + session.text())
+    session.send("nvapi-fake-test-key")
+    session.pump(0.4)
+    session.send("\r")
+    if not session.wait_for("This key belongs to NVIDIA", 20):
+        fail("the API of the key was not detected:\n" + session.text())
+    screen = session.text()
+    if "NVIDIA NIM" not in screen:
+        fail("the detected API is not shown:\n" + screen)
 
 
 def main():

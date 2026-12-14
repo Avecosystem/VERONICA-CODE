@@ -80,3 +80,14 @@ export function apiIdentity(provider: string, baseUrl: string): ApiIdentity {
 export function providerDisplayName(provider: string, baseUrl: string): string {
   return apiIdentity(provider, baseUrl).name;
 }
+
+/**
+ * The label of the masked key prompt.
+ *
+ * The user must know which API the key belongs to while they paste it: a key
+ * is issued by one API and rejected by every other one, so the prompt names
+ * the API the key will be stored for.
+ */
+export function apiKeyLabel(provider: string, baseUrl: string): string {
+  return `API key for ${providerDisplayName(provider, baseUrl)}: `;
+}

@@ -2,6 +2,7 @@ import React from 'react';
 import {Box, Text} from 'ink';
 import {APP_NAME, theme} from '../theme.js';
 import {fitText} from '../fit.js';
+import {rainbowColors} from '../logo.js';
 
 export interface TopBarProps {
   version: string;
@@ -21,6 +22,28 @@ export interface TopBarProps {
 function shortPath(value: string, max = 42): string {
   if (value.length <= max) return value;
   return `…${value.slice(value.length - max + 1)}`;
+}
+
+/**
+ * The wordmark of the header.
+ *
+ * The big banner and this line are the same mark: the block art of the
+ * startup screen and the name of the tool in the header share one rainbow,
+ * so the header carries the colours of the app at the size that fits on one
+ * line.
+ */
+function RainbowWord({text}: {text: string}): React.ReactElement {
+  const characters = [...text];
+  const colors = rainbowColors(Math.max(1, characters.length));
+  return (
+    <Text bold>
+      {characters.map((character, index) => (
+        <Text key={index} color={colors[index] ?? colors[colors.length - 1]}>
+          {character}
+        </Text>
+      ))}
+    </Text>
+  );
 }
 
 /**
@@ -49,19 +72,24 @@ export function TopBar({
         ? 'error'
         : 'idle';
 
-  const title = `▌ ${APP_NAME.toUpperCase()} │ ${mode}`;
+  const brand = `▌ ${APP_NAME.toUpperCase()}`;
+  const suffix = ` │ ${mode}`;
   const titleBudget = Math.max(8, width - statusText.length - 4);
   const pathBudget = Math.min(42, Math.max(8, Math.floor(width * 0.4)));
   const path = shortPath(workspace, pathBudget);
   const detail = `${providerName} · ${model || 'no model set'}`;
   const detailBudget = Math.max(8, width - path.length - 3);
+  // The name keeps its place in the header when the terminal is narrow: only
+  // the mode is given up, never the wordmark.
+  const visibleBrand = fitText(brand, Math.max(4, titleBudget - suffix.length));
 
   return (
     <Box flexDirection="column" width="100%">
       <Box justifyContent="space-between" width="100%">
         <Box>
+          <RainbowWord text={visibleBrand} />
           <Text bold color={theme.orange}>
-            {fitText(title, titleBudget)}
+            {suffix}
           </Text>
         </Box>
         <Box flexShrink={0}>

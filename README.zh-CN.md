@@ -220,17 +220,21 @@ Planner → Coder → Reviewer → Executor  ·  openrouter · openai/gpt-4o-min
 ```
 /api
 └─ Paste your API key. It is masked while you type, stored locally and never printed.
-   ▌ API key: ••••••••••••••••••••••••••
+   ▌ API key for NVIDIA NIM: ••••••••••••••••••••••••••
+   ✓ This key belongs to NVIDIA NIM — the app switched to it.
    ✓ API key stored locally (never printed).
-   ✓ Model chosen for you: openai/gpt-4o-mini
-   · 431 model(s) available — search and pick one below, or press esc to keep this one.
+   ✓ Model chosen for you: minimaxai/minimax-m3.1-flash
+   · 33 model(s) available — search and pick one below, or press esc to keep this one.
 ╭────────────────────────────────────────────────────────────────────────────╮
-│ models OpenRouter  431 total                                                 │
+│ models NVIDIA NIM  33 total                                                  │
 │ search gpt▌                                                                  │
-│ ❯ gpt-4o-mini                          128k                                   │
-│   gpt-4.1-mini                         128k                                   │
+│ ❯ minimaxai/minimax-m3.1-flash             256k                              │
 ╰────────────────────────────────────────────────────────────────────────────╯
 ```
+
+密钥本身就说明了是哪个 API 签发的 — `nvapi-…` 是 NVIDIA NIM，`sk-or-v1-…` 是 OpenRouter，`sk-ant-…` 是 Anthropic，`hf_…` 是 Hugging Face。Veronica Code **在本机**读取该前缀，并把自身指向对应的 API，因此您看到的模型和标题中的名称都属于签发这把密钥的 API。若密钥没有说明自己来自哪里，绝不会被猜测 — 应用会主动询问（见 [从密钥读出 API](#从密钥读出-api)）。
+
+标题沿用启动横幅的同一个标记：名称以**彩虹色**、按标题的大小书写，其下一行标明真正在用的 API。
 
 密钥存储在平台原生配置目录中，权限为**仅所有者权限 (0600)**。它绝不会被打印、记录，也绝不会发送到您未确认的主机。
 
@@ -473,6 +477,13 @@ Veronica Code 不关心你与谁对话。它支持 **三种线格式** 和
 | Hugging Face | `https://router.huggingface.co/v1` | openai | bearer |
 | GitHub Models | `https://models.github.ai/inference` | openai | bearer |
 | Perplexity | `https://api.perplexity.ai` | openai | bearer |
+| Chutes AI | `https://llm.chutes.ai/v1` | openai | bearer |
+| SambaNova | `https://api.sambanova.ai/v1` | openai | bearer |
+| DeepInfra | `https://api.deepinfra.com/v1/openai` | openai | bearer |
+| Kimi (Moonshot) | `https://api.moonshot.ai/v1` | openai | bearer |
+| Zhipu GLM | `https://open.bigmodel.cn/api/paas/v4` | openai | bearer |
+| Nebius AI Studio | `https://api.studio.nebius.ai/v1` | openai | bearer |
+| MiniMax | `https://api.minimax.io/v1` | openai | bearer |
 | Ollama | `http://127.0.0.1:11434/v1` | openai | bearer（可选） |
 | LM Studio | `http://127.0.0.1:1234/v1` | openai | bearer（可选） |
 | Custom | *你的端点* | 三种格式中的任意一种 | 四种方式中的任意一种 |
@@ -526,6 +537,39 @@ export VERONICA_ALLOW_HOST=my-gateway.internal
 ```
 
 环回地址（`127.0.0.1`、`localhost`）会被自动信任，因此本地模型无需任何额外繁琐步骤即可使用。
+
+### 从密钥读出 API
+
+大多数提供商把自己的服务名直接写在密钥里：
+
+| 密钥开头 | 对应的 API |
+| --- | --- |
+| `nvapi-` | NVIDIA NIM |
+| `sk-or-v1-` | OpenRouter |
+| `sk-ant-` | Anthropic |
+| `sk-proj-`、`sk-svcacct-` | OpenAI |
+| `gsk_` | Groq |
+| `hf_` | Hugging Face |
+| `csk-` | Cerebras |
+| `xai-` | xAI |
+| `pplx-` | Perplexity |
+| `aiza` | Google Gemini |
+
+当您粘贴这样的密钥时，应用会在**本地**读取该前缀（不会有任何请求离开本机），并切换到该 API：端点、模型列表和标题中的名称都跟着密钥走：
+
+```
+/api
+└─ Paste your API key. It is masked while you type, stored locally and never printed.
+   ▌ API key for NVIDIA NIM: ••••••••••••••••••••••••••
+   ✓ This key belongs to NVIDIA NIM — the app switched to it.
+```
+
+两条规则让它保持安全：
+
+- **没有说清楚来源的密钥绝不会被猜测。** 许多提供商共用普通的 `sk-…` 前缀，因此应用不会替您挑选其中之一，而是会询问。在密钥提示框打开时按 `Ctrl+G` 可打开提供商列表 — 您已经粘贴的密钥会保留。
+- **密钥绝不会发往您没有选择的主机。** 检测只是本机上的前缀检查，绝不会拿您的凭据去试探十几个提供商。
+
+如果 API 拒绝了密钥，旧 API 的模型列表会立即清空，应用会说明是哪个 API 拒绝了它，并打开提供商列表，因此其他 API 的模型绝不会留在屏幕上。
 
 ## 8. 命令行选项
 

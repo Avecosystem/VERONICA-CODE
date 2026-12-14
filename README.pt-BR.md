@@ -230,17 +230,28 @@ outro:
 ```
 /api
 └─ Paste your API key. It is masked while you type, stored locally and never printed.
-   ▌ API key: ••••••••••••••••••••••••••
+   ▌ API key for NVIDIA NIM: ••••••••••••••••••••••••••
+   ✓ This key belongs to NVIDIA NIM — the app switched to it.
    ✓ API key stored locally (never printed).
-   ✓ Model chosen for you: openai/gpt-4o-mini
-   · 431 model(s) available — search and pick one below, or press esc to keep this one.
+   ✓ Model chosen for you: minimaxai/minimax-m3.1-flash
+   · 33 model(s) available — search and pick one below, or press esc to keep this one.
 ╭────────────────────────────────────────────────────────────────────────────╮
-│ models OpenRouter  431 total                                                 │
+│ models NVIDIA NIM  33 total                                                  │
 │ search gpt▌                                                                  │
-│ ❯ gpt-4o-mini                          128k                                   │
-│   gpt-4.1-mini                         128k                                   │
+│ ❯ minimaxai/minimax-m3.1-flash             256k                              │
 ╰────────────────────────────────────────────────────────────────────────────╯
 ```
+
+A própria chave diz qual API a emitiu — `nvapi-…` é NVIDIA NIM, `sk-or-v1-…` é
+OpenRouter, `sk-ant-…` é Anthropic, `hf_…` é Hugging Face. O Veronica Code lê
+esse prefixo **na sua própria máquina** e se aponta para a API correspondente,
+então os modelos que você vê e o nome no cabeçalho pertencem à API que emitiu
+sua chave. Uma chave que não diz de onde veio nunca é adivinhada — o app
+pergunta (veja [A API é lida da chave](#a-api-é-lida-da-chave)).
+
+O cabeçalho mantém a mesma marca do banner: o nome é escrito no **arco-íris**,
+no tamanho do cabeçalho, e a linha abaixo dele nomeia a API que está mesmo em
+uso.
 
 A chave é armazenada no diretório de configuração nativo da plataforma com **permissões
 somente para o proprietário (0600)**. Ela nunca é impressa, nunca é registrada em log e
@@ -505,6 +516,13 @@ provedores que as pessoas realmente usam.
 | Hugging Face | `https://router.huggingface.co/v1` | openai | bearer |
 | GitHub Models | `https://models.github.ai/inference` | openai | bearer |
 | Perplexity | `https://api.perplexity.ai` | openai | bearer |
+| Chutes AI | `https://llm.chutes.ai/v1` | openai | bearer |
+| SambaNova | `https://api.sambanova.ai/v1` | openai | bearer |
+| DeepInfra | `https://api.deepinfra.com/v1/openai` | openai | bearer |
+| Kimi (Moonshot) | `https://api.moonshot.ai/v1` | openai | bearer |
+| Zhipu GLM | `https://open.bigmodel.cn/api/paas/v4` | openai | bearer |
+| Nebius AI Studio | `https://api.studio.nebius.ai/v1` | openai | bearer |
+| MiniMax | `https://api.minimax.io/v1` | openai | bearer |
 | Ollama | `http://127.0.0.1:11434/v1` | openai | bearer (opcional) |
 | LM Studio | `http://127.0.0.1:1234/v1` | openai | bearer (opcional) |
 | Personalizado | *seu endpoint* | qualquer um dos três | qualquer uma das quatro |
@@ -566,6 +584,48 @@ export VERONICA_ALLOW_HOST=my-gateway.internal
 
 Endereços de loopback (`127.0.0.1`, `localhost`) são confiáveis automaticamente, o que
 faz os modelos locais funcionarem sem cerimônia extra.
+
+### A API é lida da chave
+
+A maioria dos provedores coloca o nome do próprio serviço dentro da chave:
+
+| O começo da chave | A API é |
+| --- | --- |
+| `nvapi-` | NVIDIA NIM |
+| `sk-or-v1-` | OpenRouter |
+| `sk-ant-` | Anthropic |
+| `sk-proj-`, `sk-svcacct-` | OpenAI |
+| `gsk_` | Groq |
+| `hf_` | Hugging Face |
+| `csk-` | Cerebras |
+| `xai-` | xAI |
+| `pplx-` | Perplexity |
+| `aiza` | Google Gemini |
+
+Quando você cola uma chave assim, o app lê o prefixo **localmente** — nenhuma
+requisição sai da máquina — e muda para aquela API: o endpoint, a lista de
+modelos e o nome no cabeçalho seguem a chave:
+
+```
+/api
+└─ Paste your API key. It is masked while you type, stored locally and never printed.
+   ▌ API key for NVIDIA NIM: ••••••••••••••••••••••••••
+   ✓ This key belongs to NVIDIA NIM — the app switched to it.
+```
+
+Duas regras mantêm isso seguro:
+
+- **Uma chave que não diz nunca é adivinhada.** Muitos provedores compartilham o
+  prefixo `sk-…`, então o app não escolhe um deles por você: ele pergunta.
+  Pressione `Ctrl+G` enquanto o prompt da chave está aberto para ver a lista de
+  provedores — a chave que você já colou é mantida.
+- **Uma chave nunca viaja para um host que você não escolheu.** A detecção é uma
+  verificação de prefixo na sua máquina, não uma sondagem de uma dúzia de
+  provedores com a sua credencial.
+
+Se a API rejeitar a chave, a lista de modelos da API antiga é limpa na hora, o
+app diz qual API recusou a chave e abre a lista de provedores, então os modelos
+de outra API nunca ficam na tela.
 
 ## 8. Opções de linha de comando
 

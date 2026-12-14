@@ -81,7 +81,7 @@ export interface SkillContext {
   setMode(mode: UiMode): void;
   openPalette(): void;
   /** Open the masked key prompt. `autoModel` picks a model right after. */
-  requestKey(options?: {autoModel?: boolean}): void;
+  requestKey(options?: {autoModel?: boolean; detect?: boolean}): void;
   /** Open the full setup wizard (provider, key, endpoint, model, test). */
   openSetup(): void;
   /** Open the model picker: search the catalogue of the API and pick one. */
@@ -535,7 +535,7 @@ export const SKILLS: Skill[] = [
     description: 'Set the API key (stored locally, never printed)',
     category: 'provider',
     run(context) {
-      context.requestKey();
+      context.requestKey({detect: true});
     },
   },
   {
@@ -555,6 +555,9 @@ export const SKILLS: Skill[] = [
       const value = argument.trim();
       const [head = '', ...rest] = value.split(/\s+/);
       const {style, auth} = parseStyleArguments(rest);
+      // An explicit API was named: the key belongs to that one, so the app
+      // does not read the API out of the key.
+      let detect = true;
 
       if (head) {
         const lower = head.toLowerCase();
@@ -571,6 +574,7 @@ export const SKILLS: Skill[] = [
             },
             `API set to ${preset.label} (${preset.baseUrl || 'your endpoint'})`,
           );
+          detect = false;
         } else if (/^https?:\/\//i.test(head)) {
           const detected = detectApiStyle(head);
           switchApi(
@@ -583,6 +587,7 @@ export const SKILLS: Skill[] = [
             },
             `API set to ${head} (${style ?? detected} style)`,
           );
+          detect = false;
           line(context, 'If the host is not a known provider, acknowledge it once: /allowhost <host>');
         } else {
           line(context, `Unknown provider "${head}" — use a preset id or a full API URL.`);
@@ -590,8 +595,13 @@ export const SKILLS: Skill[] = [
         }
       }
 
-      line(context, 'Paste your API key. It is masked while you type, stored locally and never printed.');
-      context.requestKey({autoModel: true});
+      line(
+        context,
+        detect
+          ? 'Paste your API key. It is masked while you type, stored locally and never printed.'
+          : 'Paste the key of this API. It is masked while you type, stored locally and never printed.',
+      );
+      context.requestKey({autoModel: true, detect});
     },
   },
   {

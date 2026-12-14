@@ -18,6 +18,7 @@ import {
   type QuestionRequest,
 } from '../agents/types.js';
 import {LlmClient} from '../llm/client.js';
+import {detectProviderFromKey} from '../llm/keyVendor.js';
 import {filterModels, pickDefaultModel} from '../llm/modelPicker.js';
 import type {ChatMessage, ModelEntry} from '../llm/types.js';
 import {saveStoredConfig, PROVIDER_DEFAULTS, detectApiStyle, type ProviderId, type ResolvedConfig} from '../config.js';
@@ -62,7 +63,7 @@ import {
   type SkillContext,
 } from './skills.js';
 import {loadUserSkills, type UserSkillDefinition} from './userSkills.js';
-import {providerDisplayName} from './providerName.js';
+import {apiKeyLabel, providerDisplayName} from './providerName.js';
 import {modelDetail} from './modelDetail.js';
 import {modelAfterSwitch} from './providerSwitch.js';
 import {MODES, type UiMode} from './theme.js';
@@ -167,10 +168,17 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [paletteIndex, setPaletteIndex] = useState(0);
-  const [keyPrompt, setKeyPrompt] = useState<{active: boolean; value: string; autoModel: boolean}>({
+  const [keyPrompt, setKeyPrompt] = useState<{
+    active: boolean;
+    value: string;
+    autoModel: boolean;
+    /** Read the API out of the key itself (the key says which service issued it). */
+    detect: boolean;
+  }>({
     active: false,
     value: '',
     autoModel: false,
+    detect: false,
   });
   const [userSkills, setUserSkills] = useState<UserSkillDefinition[]>([]);
   const [approvals, setApprovals] = useState(0);
@@ -904,8 +912,32 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
    * them, so the tool is ready to work right after the key is pasted.
    */
   const applyApiKey = useCallback(
-    async (value: string, autoModel: boolean) => {
-      const next = {...settingsRef.current, apiKey: value};
+    async (value: string, autoModel: boolean, detect: boolean) => {
+      const current = settingsRef.current;
+
+      // A key says which API issued it: NVIDIA writes `nvapi-`, OpenRouter
+      // writes `sk-or-v1-`. The prefix is read here, on this machine, so the
+      // app points itself at the right API instead of keeping the old one —
+      // that is what makes the models of the API show up, and the header name
+      // match. A key that does not say (a shared `sk-…`) is left alone: the
+      // app asks instead of guessing.
+      let next = {...current, apiKey: value};
+      if (detect) {
+        const detected = detectProviderFromKey(value);
+        const preset = detected ? PROVIDER_DEFAULTS[detected] : undefined;
+        if (preset && preset.id !== current.provider) {
+          next = {
+            ...next,
+            provider: preset.id,
+            baseUrl: preset.baseUrl,
+            model: '',
+            apiStyle: preset.style,
+            authStyle: preset.auth,
+          };
+          pushEntry('success', `This key belongs to ${preset.label} — the app switched to it.`);
+        }
+      }
+
       settingsRef.current = next;
       setSettings(next);
       try {
@@ -968,6 +1000,18 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         void openModelPicker();
       } catch (error) {
         const code = (error as {code?: string}).code;
+        const status = (error as {status?: number}).status;
+        const name = providerDisplayName(next.provider, next.baseUrl);
+        // The models of the old API must not stay on the screen: they belong
+        // to an API the user just left.
+        setModels([]);
+        modelsRef.current = [];
+        if (status === 401 || status === 403) {
+          pushEntry('error', `${name} did not accept this key.`);
+          pushEntry('system', 'Pick the API this key belongs to — ctrl+g opens the provider list.');
+          setMode('providers');
+          return;
+        }
         pushEntry(
           'error',
           code === 'no-catalogue'
@@ -1018,7 +1062,15 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     if (changed) pushEntry('system', `API changed to ${name} — fetching its model list…`);
 
     // Without a key there is nothing to fetch — and nothing to complain about.
-    if (!settingsRef.current.apiKey) return;
+    // After a switch, though, the key prompt opens: the new API needs its own
+    // key, and a key belongs to the API that issued it.
+    if (!settingsRef.current.apiKey) {
+      if (changed) {
+        pushEntry('system', `Paste the ${name} key to load its models.`);
+        setKeyPrompt((current) => ({...current, active: true, autoModel: true, detect: false}));
+      }
+      return;
+    }
 
     let cancelled = false;
     const fetchCatalogue = async () => {
@@ -1043,6 +1095,23 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       } catch (error) {
         if (cancelled) return;
         const code = (error as {code?: string}).code;
+        const status = (error as {status?: number}).status;
+        // The models of the old API must not stay on the screen: they belong
+        // to an API the user just left.
+        setModels([]);
+        modelsRef.current = [];
+        if (status === 401 || status === 403) {
+          if (changed) {
+            // The API was just chosen, so its own key is what is missing.
+            pushEntry('error', `${name} did not accept the stored key.`);
+            pushEntry('system', `Paste the ${name} key — it is masked and never printed.`);
+            setKeyPrompt((current) => ({...current, active: true, autoModel: true, detect: false}));
+          } else {
+            pushEntry('error', `${name} did not accept the stored key.`);
+            pushEntry('system', `Paste the ${name} key with /api, or pick the API with ctrl+g.`);
+          }
+          return;
+        }
         // A failed cold-start read is not worth a line on the screen.
         if (!changed) return;
         pushEntry(
@@ -1203,7 +1272,12 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         setPaletteIndex(0);
       },
       requestKey: (options) => {
-        setKeyPrompt({active: true, value: '', autoModel: Boolean(options?.autoModel)});
+        setKeyPrompt({
+          active: true,
+          value: '',
+          autoModel: Boolean(options?.autoModel),
+          detect: Boolean(options?.detect),
+        });
       },
       openSetup: () => setMode('setup'),
       openModelPicker: () => {
@@ -1483,23 +1557,33 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       // The masked API key prompt owns the keyboard while it is open.
       if (keyPromptRef.current.active) {
         if (key.ctrl && typed === 'c') {
-          setKeyPrompt({active: false, value: '', autoModel: false});
+          setKeyPrompt({active: false, value: '', autoModel: false, detect: false});
+          return;
+        }
+        if (key.ctrl && typed === 'g') {
+          // The API is chosen while the key is being typed: the key is kept,
+          // so nothing the user typed is lost.
+          setProviderQuery('');
+          setProviderCursor(0);
+          setProviderIndex(0);
+          setMode('providers');
           return;
         }
         if (key.escape) {
-          setKeyPrompt({active: false, value: '', autoModel: false});
+          setKeyPrompt({active: false, value: '', autoModel: false, detect: false});
           pushEntry('system', 'API key entry cancelled.');
           return;
         }
         if (key.return) {
           const value = keyPromptRef.current.value.trim();
           const autoModel = keyPromptRef.current.autoModel;
-          setKeyPrompt({active: false, value: '', autoModel: false});
+          const detect = keyPromptRef.current.detect;
+          setKeyPrompt({active: false, value: '', autoModel: false, detect: false});
           if (!value) {
             pushEntry('error', 'No key entered.');
             return;
           }
-          void applyApiKey(value, autoModel);
+          void applyApiKey(value, autoModel, detect);
           return;
         }
         if (key.backspace || key.delete) {
@@ -2093,7 +2177,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
             caretOn={caretOn}
             {...(question ? {question: question.question} : {})}
             {...(keyPrompt.active
-              ? {secret: {label: 'API key: ', value: keyPrompt.value}}
+              ? {secret: {label: apiKeyLabel(settings.provider, settings.baseUrl), value: keyPrompt.value}}
               : {})}
           />
         </Box>
@@ -2105,17 +2189,19 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
             hints={
               question
                 ? 'the agent asked a question · type your answer · enter sends it · esc cancels'
-                : sidebarFocus
-                  ? '↑↓ move · enter open · esc back'
-                  : choice
-                    ? '↑↓ move · enter choose · 1-9 pick · esc cancel'
-                    : pickerOpen
-                      ? 'type to search · ↑↓ move · enter select · esc cancel'
-                      : providerPickerOpen
+                : keyPrompt.active
+                  ? `paste the ${providerName} key · enter stores it · ctrl+g picks another API`
+                  : sidebarFocus
+                    ? '↑↓ move · enter open · esc back'
+                    : choice
+                      ? '↑↓ move · enter choose · 1-9 pick · esc cancel'
+                      : pickerOpen
                         ? 'type to search · ↑↓ move · enter select · esc cancel'
-                        : busy
-                          ? 'ctrl+c cancels · wheel/pageup scrolls · y/n approve'
-                          : 'enter sends · ↑↓ scrolls · shift+tab mode · ctrl+p commands · ctrl+g sidebar'
+                        : providerPickerOpen
+                          ? 'type to search · ↑↓ move · enter select · esc cancel'
+                          : busy
+                            ? 'ctrl+c cancels · wheel/pageup scrolls · y/n approve'
+                            : 'enter sends · ↑↓ scrolls · shift+tab mode · ctrl+p commands · ctrl+g sidebar'
             }
           />
         </Box>

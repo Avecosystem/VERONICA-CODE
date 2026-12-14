@@ -152,10 +152,22 @@ export function PromptCard({
               <Text color={theme.faint}> · </Text>
               <Text color={theme.orangeBright}>{fitText(folder, folderWidth)}</Text>
               <Text color={theme.faint}> · </Text>
+              {/* The API comes first: it is the one thing that must never be
+                  trimmed away, because a model id only means something
+                  together with the API that published it. */}
+              <Text color={theme.info}>{fitText(providerName, Math.max(6, Math.floor(content / 4)))}</Text>
+              <Text color={theme.faint}> · </Text>
               <Text color={theme.text}>
                 {fitText(
-                  `${model || 'no model set'}${modelNote ? ` · ${modelNote}` : ''} · ${providerName}`,
-                  Math.max(4, content - modeLabel.length - Math.min(folder.length, folderWidth) - 9),
+                  `${model || 'no model set'}${modelNote ? ` · ${modelNote}` : ''}`,
+                  Math.max(
+                    4,
+                    content -
+                      modeLabel.length -
+                      Math.min(folder.length, folderWidth) -
+                      Math.min(providerName.length, Math.floor(content / 4)) -
+                      12,
+                  ),
                 )}
               </Text>
             </>

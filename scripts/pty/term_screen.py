@@ -23,6 +23,9 @@ class Screen:
         self.grid = [[" "] * width for _ in range(height)]
         self.x = 0
         self.y = 0
+        # An escape sequence can be cut in half by the read that delivers it.
+        # The rest of it arrives with the next read, so the tail waits here.
+        self.pending = ""
 
     # -- helpers ---------------------------------------------------------
 
@@ -36,21 +39,54 @@ class Screen:
 
     # -- writing ---------------------------------------------------------
 
+    def _pending_tail(self, buffer: str, index: int) -> str:
+        """The part of an escape sequence that has not arrived yet.
+
+        A read can end in the middle of `ESC [ 2 J`. Writing the half that
+        arrived would put the letters `[2` on the screen and lose the clear,
+        so the tail is kept until the rest of the sequence shows up.
+        """
+        rest = buffer[index:]
+        if len(rest) < 2:
+            return rest
+        if rest[1] == "[":
+            # A control sequence ends with a byte in the range 0x40..0x7e.
+            for offset in range(2, len(rest)):
+                if 0x40 <= ord(rest[offset]) <= 0x7e:
+                    return ""
+            return rest
+        if rest[1] == "]":
+            # An operating system command ends with BEL or ST.
+            for offset in range(2, len(rest)):
+                if rest[offset] == "\x07":
+                    return ""
+                if rest[offset] == "\x1b" and offset + 1 < len(rest) and rest[offset + 1] == "\\":
+                    return ""
+            return rest
+        return ""
+
     def write(self, data: str) -> None:
+        buffer = self.pending + data
+        self.pending = ""
         index = 0
-        length = len(data)
+        length = len(buffer)
         while index < length:
-            char = data[index]
+            char = buffer[index]
             if char == "\x1b":
-                match = CSI.match(data, index)
+                match = CSI.match(buffer, index)
                 if match:
                     self._csi(match.group(1), match.group(2))
                     index = match.end()
                     continue
+                # The sequence is not complete yet: keep it for the next read.
+                tail = self._pending_tail(buffer, index)
+                if tail:
+                    self.pending = tail
+                    return
                 # OSC and the other escape forms: skip to the terminator.
                 cursor = index + 1
-                if cursor < length and data[cursor] == "]":
-                    while cursor < length and data[cursor] != "\x07":
+                if cursor < length and buffer[cursor] == "]":
+                    while cursor < length and buffer[cursor] != "\x07":
                         cursor += 1
                     index = cursor + 1
                     continue

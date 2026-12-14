@@ -307,17 +307,29 @@ another one:
 ```
 /api
 └─ Paste your API key. It is masked while you type, stored locally and never printed.
-   ▌ API key: ••••••••••••••••••••••••••
+   ▌ API key for NVIDIA NIM: ••••••••••••••••••••••••••
+   ✓ This key belongs to NVIDIA NIM — the app switched to it.
    ✓ API key stored locally (never printed).
-   ✓ Model chosen for you: openai/gpt-4o-mini
-   · 431 model(s) available — search and pick one below, or press esc to keep this one.
+   ✓ Model chosen for you: minimaxai/minimax-m3.1-flash
+   · 33 model(s) available — search and pick one below, or press esc to keep this one.
 ╭────────────────────────────────────────────────────────────────────────────╮
-│ models OpenRouter  431 total                                                 │
+│ models NVIDIA NIM  33 total                                                  │
 │ search gpt▌                                                                  │
-│ ❯ gpt-4o-mini                          128k                                   │
-│   gpt-4.1-mini                         128k                                   │
+│ ❯ minimaxai/minimax-m3.1-flash             256k                              │
 ╰────────────────────────────────────────────────────────────────────────────╯
 ```
+
+The key itself says which API issued it — `nvapi-…` is NVIDIA NIM,
+`sk-or-v1-…` is OpenRouter, `sk-ant-…` is Anthropic, `hf_…` is Hugging Face.
+Veronica Code reads that prefix **on your machine** and points itself at the
+matching API, so the models you see and the name in the header belong to the
+API that issued your key. A key that does not say where it is from is never
+guessed; the app asks instead (see
+[The API is read out of the key](#the-api-is-read-out-of-the-key)).
+
+The header keeps the same mark as the banner: the name is written in the
+**rainbow**, at the size of the header, and the row under it names the API
+that is really in use.
 
 The key is stored in the platform-native config directory with **owner-only
 permissions (0600)**. It is never printed, never logged and never sent to a
@@ -784,6 +796,13 @@ providers people actually use.
 | Hugging Face | `https://router.huggingface.co/v1` | openai | bearer |
 | GitHub Models | `https://models.github.ai/inference` | openai | bearer |
 | Perplexity | `https://api.perplexity.ai` | openai | bearer |
+| Chutes AI | `https://llm.chutes.ai/v1` | openai | bearer |
+| SambaNova | `https://api.sambanova.ai/v1` | openai | bearer |
+| DeepInfra | `https://api.deepinfra.com/v1/openai` | openai | bearer |
+| Kimi (Moonshot) | `https://api.moonshot.ai/v1` | openai | bearer |
+| Zhipu GLM | `https://open.bigmodel.cn/api/paas/v4` | openai | bearer |
+| Nebius AI Studio | `https://api.studio.nebius.ai/v1` | openai | bearer |
+| MiniMax | `https://api.minimax.io/v1` | openai | bearer |
 | Ollama | `http://127.0.0.1:11434/v1` | openai | bearer (optional) |
 | LM Studio | `http://127.0.0.1:1234/v1` | openai | bearer (optional) |
 | Custom | *your endpoint* | any of the three | any of the four |
@@ -859,6 +878,47 @@ the endpoint cannot make the interface lie about which API is in use.
 | `https://openrouter.ai/api/v1` | OpenRouter |
 | `http://127.0.0.1:11434/v1` | Ollama (local) |
 | a host nobody knows | the host itself, e.g. `my-gateway.internal` |
+
+### The API is read out of the key
+
+Most providers put the name of their service into the key itself:
+
+| The key starts with | The API is |
+| --- | --- |
+| `nvapi-` | NVIDIA NIM |
+| `sk-or-v1-` | OpenRouter |
+| `sk-ant-` | Anthropic |
+| `sk-proj-`, `sk-svcacct-` | OpenAI |
+| `gsk_` | Groq |
+| `hf_` | Hugging Face |
+| `csk-` | Cerebras |
+| `xai-` | xAI |
+| `pplx-` | Perplexity |
+| `aiza` | Google Gemini |
+
+When you paste such a key, the app reads the prefix **locally** — no request
+leaves the machine — and switches to that API: the endpoint, the model list and
+the name in the header all follow the key:
+
+```
+/api
+└─ Paste your API key. It is masked while you type, stored locally and never printed.
+   ▌ API key for NVIDIA NIM: ••••••••••••••••••••••••••
+   ✓ This key belongs to NVIDIA NIM — the app switched to it.
+```
+
+Two rules keep this safe:
+
+- **A key that does not say is never guessed.** Many providers share the plain
+  `sk-…` prefix, so the app does not pick one of them for you: it asks. Press
+  `Ctrl+G` while the key prompt is open to get the provider list — the key you
+  already pasted is kept.
+- **A key never travels to a host you did not choose.** Detection is a prefix
+  check on your machine, not a probe of a dozen providers with your credential.
+
+If the API rejects the key, the model list of the old API is cleared at once,
+the app says which API refused it and opens the provider list, so the models
+of another API can never stay on the screen.
 
 A **custom** endpoint has to be acknowledged once, because a credential should
 never be sent to a host you did not choose:
