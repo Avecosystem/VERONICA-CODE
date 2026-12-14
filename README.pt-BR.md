@@ -207,6 +207,14 @@ mostrada na barra superior, no rodapé **e no cartão do prompt**, então a caix
 sempre indica em qual pasta a próxima tarefa atuará. Alterne depois com
 `/workspace`, ou passe `--workspace <dir>` para pular a pergunta completamente.
 
+**Nada é criado nas suas costas.** O Veronica Code nunca escolhe uma pasta por
+você e nunca escreve em uma por conta própria. Cada arquivo novo espera pela
+janela de aprovação — e o mesmo vale para cada **pasta nova** que vem junto: a
+janela diz o nome da pasta que vai criar, para você ver a mudança inteira antes
+de dizer sim. O aplicativo não tem lugar preferido e nunca procura
+`~/Desktop` sozinho; deixe o trabalho onde você quiser, dentro do seu próprio
+dispositivo.
+
 Inicie a ferramenta e o banner aparece — o nome é desenhado como um logotipo em bloco
 que vai do laranja ao rosa, e se adapta à largura do terminal:
 

@@ -22,7 +22,7 @@ import {detectProviderFromKey} from '../llm/keyVendor.js';
 import {filterModels, pickDefaultModel} from '../llm/modelPicker.js';
 import type {ChatMessage, ModelEntry} from '../llm/types.js';
 import {saveStoredConfig, PROVIDER_DEFAULTS, detectApiStyle, type ProviderId, type ResolvedConfig} from '../config.js';
-import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
+import {folderToCreate, listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
 import {validateEndpoint} from '../safety/endpoint.js';
 import {readTextFile, writeTextFileAtomic} from '../tools/fsTools.js';
 import {previewState, stopPreview} from '../tools/preview.js';
@@ -1220,6 +1220,12 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         path: resolution.absolute,
         preview: content.split(/\r?\n/).slice(0, 12),
       };
+      // A skill that writes into a new folder creates that folder too. The
+      // approval has to name it, exactly like the agents' approval does.
+      const newFolder = folderToCreate(workspacePath, resolution.absolute);
+      if (newFolder) {
+        request.detail = `${request.detail} This will also create the folder "${newFolder}".`;
+      }
       const approved = await gate.request(request);
       if (!approved) return {ok: false, reason: 'the write was declined'};
       const result = writeTextFileAtomic(resolution.absolute, content);

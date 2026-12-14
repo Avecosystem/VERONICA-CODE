@@ -279,6 +279,14 @@ shown in the top bar, the footer **and the prompt card**, so the input box
 always says which folder the next task will touch. Switch later with
 `/workspace`, or pass `--workspace <dir>` to skip the question entirely.
 
+**Nothing is created behind your back.** Veronica Code never picks a folder for
+you and never writes into one on its own. Every new file waits for the approval
+dialog — and so does every **new folder** that comes with it: the dialog names
+the folder it is about to create, so you can see the whole change before you
+say yes. The app has no favourite place of its own and never reaches for
+`~/Desktop` behind your back; keep the work wherever you want it inside your
+own device.
+
 Start the tool and the banner comes up — the name is drawn as a block wordmark
 in **full colour**: every column of the art walks through the rainbow, from
 rose through orange, amber, green, cyan and blue to violet. It adapts to the
@@ -972,7 +980,7 @@ The line under the model is not written by Veronica Code — it is what the
 provider publishes about that model, taken from its own catalogue:
 
 ```
-Build · ~/Desktop/cow · nvidia/nemotron-3-ultra-550b-a55b:free · NVIDIA: Nemotron 3 Ultra (free) · 977k ctx
+Build · ~/projects/veronica-demo · nvidia/nemotron-3-ultra-550b-a55b:free · NVIDIA: Nemotron 3 Ultra (free) · 977k ctx
 ```
 
 The provider's own name for the model and its context window are shown when it

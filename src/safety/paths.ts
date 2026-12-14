@@ -99,6 +99,49 @@ function nearestExistingAncestor(target: string): string {
 }
 
 /**
+ * The folder a write would have to create, if any.
+ *
+ * A write to `src/app/main.ts` in an empty workspace creates `src/app` on the
+ * way. The user is asked to approve that write, so the dialog has to say what
+ * else appears on the disk — a folder that nobody mentioned is still a folder
+ * that was created on the user's machine.
+ *
+ * The answer is the **first** missing folder on the way, not the last one:
+ * `src/app` is what the user has to picture, `src/app/main.ts` is already on
+ * the screen.
+ */
+export function folderToCreate(root: string, absolutePath: string): string | null {
+  const parent = path.dirname(absolutePath);
+  if (fs.existsSync(parent)) return null;
+  // The root can be reached through a symlink (`/tmp` is a link on macOS),
+  // while the path that comes back from the resolver is the real one. Both
+  // sides have to be spelled the same way before they can be compared.
+  let rootReal = root;
+  try {
+    rootReal = fs.realpathSync(root);
+  } catch {
+    // A root that does not exist has no real path; the comparison below will
+    // simply find nothing inside it.
+  }
+  // Canonicalise the parent: the part that exists is resolved through its
+  // symlinks, the part that does not is kept as it was written.
+  const ancestor = nearestExistingAncestor(parent);
+  let ancestorReal: string;
+  try {
+    ancestorReal = fs.realpathSync(ancestor);
+  } catch {
+    return null;
+  }
+  const tail = path.relative(ancestor, parent).split(path.sep).filter(Boolean);
+  if (tail.length === 0) return null;
+  // The first folder that does not exist yet — the one the write would create.
+  const firstMissing = path.join(ancestorReal, tail[0] as string);
+  const relative = path.relative(rootReal, firstMissing);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+  return relative;
+}
+
+/**
  * Resolve a candidate path (from the model) to an absolute path inside the
  * workspace. Symlinks are followed and checked so a link cannot be used to
  * escape the workspace.

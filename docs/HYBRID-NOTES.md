@@ -203,6 +203,44 @@ teach the screen buffer to keep an escape sequence that was cut in half by the
 read that delivered it. A test harness that lies about the screen is worse than
 no test at all.
 
+## Round ten — the workspace belongs to the user, and the CI learned to be quiet
+
+The tenth round was a complaint, not a feature request: the assistant kept
+opening and recreating a folder on the user's Desktop, and the user asked for
+that to stop — the work stays inside the device, and the CLI is reinstalled and
+the repository brought up to date on GitHub.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| "Why do you keep taking a folder to my Desktop?" | The workspace is **the user's choice**. `veronica` without `--workspace` opens the folder picker, the picker never invents a path, and the only Desktop reference in the whole repository (a README example) is gone. | `src/ui/components/WorkspacePicker.tsx`, `README.md` |
+| "When files are needed, use the 1-2 approval option" | The approval dialog now names **every** folder the write would create, not only the file. A write to `src/app/main.ts` in an empty workspace creates `src/app` — the dialog says so before you press `y`. | `src/safety/paths.ts`, `src/agents/orchestrator.ts`, `src/ui/App.tsx` |
+| "Install the CLI again" | The package is rebuilt and linked again, so the global `veronica` is the current build. | `npm run setup` |
+| "Update GitHub properly so this does not happen again" | The workflow uses the current actions (`checkout@v7`, `setup-node@v7` — no more forced Node 20 runtime), gives every job a timeout, and cancels a superseded run instead of letting two of them finish. | `.github/workflows/ci.yml` |
+
+### The rule that came out of it
+
+The app was never the problem here. It has always refused a missing workspace,
+always asked before it creates a folder, and always contained every write
+inside the chosen folder. The folder on the Desktop was created by the
+assistant running the tool — the same hands, not the same code.
+
+That is worth writing down, because it is the kind of rule a tool cannot
+enforce on its own: **an assistant that works on a user's machine works on
+their disk.** A folder that appears in `~/Desktop` is not a harmless side
+effect — it is a change to the user's computer that nobody asked for. The
+repair is a habit, not a patch: use the folder the user named, or the folder
+the picker asks for, and never a convenient path of your own.
+
+### A cancelled CI job is not a failing test
+
+The macOS job of the round-nine run sat in the GitHub queue for fifteen
+minutes and was then cancelled — with **no step ever executed**, which is a
+different thing from a test that fails. The culprit was the way it was
+watched: `gh run watch` cancels the run when it is interrupted, and the watch
+was interrupted by its own timeout. The honest lesson is that a cancelled job
+says nothing about the code, and that a watcher which can cancel what it
+watches should not be left in a pipeline that gets killed.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |

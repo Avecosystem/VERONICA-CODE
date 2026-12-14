@@ -18,7 +18,7 @@ import {LlmClient} from '../llm/client.js';
 import type {ChatMessage} from '../llm/types.js';
 import {UserAbortError} from '../llm/types.js';
 import {checkCommand} from '../safety/commands.js';
-import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
+import {folderToCreate, listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
 import {readTextFile, writeTextFileAtomic} from '../tools/fsTools.js';
 import {runCommand} from '../tools/exec.js';
 import {logger} from '../util/logger.js';
@@ -739,6 +739,12 @@ export class Orchestrator {
       path: resolution.relative,
       preview: content.split(/\r?\n/).slice(0, 10),
     };
+    // A new folder appears on the disk together with the file. Say so, so the
+    // dialog shows every change the approval is really about.
+    const newFolder = folderToCreate(this.workspace, resolution.absolute);
+    if (newFolder) {
+      request.detail = `${request.detail} This will also create the folder "${newFolder}".`;
+    }
     this.emitEvent({type: 'approval', request});
     const approved = await this.gate.request(request);
     this.emitEvent({type: 'approval-resolved', request, approved});
