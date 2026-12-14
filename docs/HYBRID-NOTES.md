@@ -283,6 +283,24 @@ them once, at import time, and the tests walk the joined table and check that
 every prefix has an `https` base URL and a credential header. A prefix added
 without a preset is a test failure, not a silent dead end at runtime.
 
+### The macOS job was not failing — it was waiting
+
+Two rounds in a row the macOS job of a finished run showed up as *cancelled*.
+The details said why: `runner_name` empty, `steps` empty, and exactly **15
+minutes and one second** between the queue time and the cancellation. No test
+had ever run. A test that fails leaves a log; this left nothing at all.
+
+The cause was the image, not the code. `macos-latest` had just moved to the
+newest arm64 image (macOS 26), and that pool was the one that sat in the
+queue — while the older `macos-15` image got a runner **in the same second**
+the job was queued. The workflow now pins `macos-15`, and a test reads the
+matrix and fails if the image ever floats back to `macos-latest`.
+
+Pinning a runner image is good practice on its own — GitHub's own migration
+notes recommend it, because `-latest` moves under your feet — but here it also
+turned a recurring red cross into a green one without touching a line of the
+application.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |
