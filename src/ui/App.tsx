@@ -18,8 +18,8 @@ import {
   type QuestionRequest,
 } from '../agents/types.js';
 import {LlmClient} from '../llm/client.js';
-import {detectProviderFromKey} from '../llm/keyVendor.js';
 import {filterModels, pickDefaultModel} from '../llm/modelPicker.js';
+import {routeForKey, type ProviderRoute} from '../llm/router.js';
 import type {ChatMessage, ModelEntry} from '../llm/types.js';
 import {saveStoredConfig, PROVIDER_DEFAULTS, detectApiStyle, type ProviderId, type ResolvedConfig} from '../config.js';
 import {folderToCreate, listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
@@ -922,19 +922,31 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       // match. A key that does not say (a shared `sk-…`) is left alone: the
       // app asks instead of guessing.
       let next = {...current, apiKey: value};
+      // A key says which API issued it: NVIDIA writes `nvapi-`, OpenRouter
+      // writes `sk-or-v1-`. The prefix is read here, on this machine, so the
+      // app points itself at the right API instead of keeping the old one —
+      // that is what makes the models of the API show up, and the header name
+      // match. A key that does not say (a shared `sk-…`) is not guessed: it is
+      // verified against the endpoint that is already in use, and the user is
+      // asked when that endpoint does not accept it.
+      let namedRoute: ProviderRoute | null = null;
       if (detect) {
-        const detected = detectProviderFromKey(value);
-        const preset = detected ? PROVIDER_DEFAULTS[detected] : undefined;
-        if (preset && preset.id !== current.provider) {
+        namedRoute = routeForKey(value);
+        if (namedRoute && namedRoute.id !== current.provider) {
           next = {
             ...next,
-            provider: preset.id,
-            baseUrl: preset.baseUrl,
+            provider: namedRoute.id as ProviderId,
+            baseUrl: namedRoute.baseUrl,
             model: '',
-            apiStyle: preset.style,
-            authStyle: preset.auth,
+            apiStyle: namedRoute.apiStyle,
+            authStyle: namedRoute.authStyle,
           };
-          pushEntry('success', `This key belongs to ${preset.label} — the app switched to it.`);
+          pushEntry('success', `This key belongs to ${namedRoute.label} — the app switched to it.`);
+        } else if (!namedRoute) {
+          pushEntry(
+            'system',
+            `This key does not name its API — the app will verify it against ${providerDisplayName(current.provider, current.baseUrl)}.`,
+          );
         }
       }
 

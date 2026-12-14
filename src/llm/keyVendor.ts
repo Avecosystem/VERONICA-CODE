@@ -15,7 +15,7 @@
 import type {ProviderId} from '../config.js';
 
 /** The prefix a service writes at the start of its keys, and the API behind it. */
-const KEY_PREFIXES: ReadonlyArray<{prefix: string; provider: ProviderId}> = [
+export const KEY_PREFIXES: ReadonlyArray<{prefix: string; provider: ProviderId}> = [
   {prefix: 'nvapi-', provider: 'nvidia'},
   {prefix: 'sk-or-v1-', provider: 'openrouter'},
   {prefix: 'sk-ant-', provider: 'anthropic'},

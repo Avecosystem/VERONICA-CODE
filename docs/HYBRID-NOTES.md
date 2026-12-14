@@ -241,6 +241,48 @@ was interrupted by its own timeout. The honest lesson is that a cancelled job
 says nothing about the code, and that a watcher which can cancel what it
 watches should not be left in a pipeline that gets killed.
 
+## Round eleven — the router, and the endpoint you chose
+
+The eleventh round was a specification rather than a complaint: implement a
+**dynamic, provider-agnostic LLM router** inside the CLI. A registry that maps
+key prefixes to provider base URLs and headers, a fallback for keys that name
+nothing, an asynchronous parallel model fetch with normalised output, and the
+models handed to the user for selection. Strictly in-memory — no database.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| "Registry mapping known API key prefixes to base URLs and headers" | One table that joins the prefix list with the provider presets, so a route carries the **base URL**, the **wire format** and the **header** the credential goes into. The prefix is read on this machine; nothing is sent to find out. | `src/llm/router.ts`, `src/llm/keyVendor.ts` |
+| "Unknown prefix ⇒ assume OpenAI-compatible and ping `/v1/models`" | A key that names nothing is verified against **the endpoint the user chose** — `/models` and `/v1/models`, both asked at once. The key is never sprayed across a list of hosts to see who answers. If the endpoint refuses it, the provider list opens. | `src/llm/router.ts`, `src/ui/App.tsx` |
+| "Async, parallel requests, normalised into model ids" | `Promise.any` over the catalogue candidates, with the response read through one normaliser: `data`, `models`, `result`, `items`, a bare array, `models/<id>` names, context windows under five different names. Gemini's embedding-only models are filtered out. | `src/llm/router.ts`, `src/llm/client.ts` |
+| "Present the models so the user can select one" | The picker receives one list of model entries, whatever shape the provider published. A model id, label or context window the provider does not publish is simply not shown. | `src/ui/App.tsx` |
+
+### The idea behind verifying instead of guessing
+
+The spec said "assume it is OpenAI-compatible and ping the standard endpoint".
+Taken literally, that turns one pasted key into a shotgun: try a dozen hosts
+until one answers and tell the user who it was. That is exactly the behaviour
+round nine removed, and it would send a credential to hosts the user never
+chose.
+
+The router keeps the useful half of the idea and drops the dangerous half. A
+key that does not name its service is indeed treated as OpenAI-compatible — but
+it is verified against **one** endpoint, the one in use, and the request asks
+for the catalogue rather than a completion. The parallelism moved *inside* the
+endpoint: `/models` and `/v1/models` are two shapes of the same host, so both
+can be asked at once without a second host ever being contacted.
+
+The result is the same in the screen: the user pastes a key, the app verifies
+it, and the models of the API they are actually talking to appear. The
+difference is that the user's credential never leaves the endpoint they chose.
+
+### The registry is one table, not two
+
+The prefixes lived in `keyVendor.ts` and the endpoints in `config.ts`, and
+keeping the two in step by hand was a bug waiting to happen. The router joins
+them once, at import time, and the tests walk the joined table and check that
+every prefix has an `https` base URL and a credential header. A prefix added
+without a preset is a test failure, not a silent dead end at runtime.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |

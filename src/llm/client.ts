@@ -12,6 +12,12 @@
  *   missing model catalogue does not stop the tool.
  */
 import {adapterForStyle, normaliseBaseUrl} from './providers.js';
+import {
+  modelCatalogueBases,
+  normalizeModelEntries,
+  probeModelCatalogue,
+  type CatalogueProbe,
+} from './router.js';
 import type {
   ChatMessage,
   HttpRequest,
@@ -192,49 +198,53 @@ export class LlmClient {
   }
 
   async listModels(options: {signal?: AbortSignal; onRetry?: (info: RetryInfo) => void} = {}): Promise<ModelEntry[]> {
-    const candidates = this.baseUrlCandidates();
-    let lastError: LlmError | undefined;
-
-    for (const base of candidates) {
-      const request = this.adapter.buildModelsRequest(base, this.apiKey);
-      if (!request) {
-        throw new LlmErrorClass('This provider does not expose a model catalogue endpoint.', {
-          providerId: this.providerId,
-          code: 'no-catalogue',
-        });
+    // The catalogue is read through the router: every base URL is asked for at
+    // the same time and the first answer that carries models wins. A provider
+    // that publishes `/v1/models` is not made to wait for a `/models` attempt
+    // to fail first.
+    let probe: CatalogueProbe;
+    try {
+      probe = await probeModelCatalogue({
+        bases: modelCatalogueBases(this.baseUrl),
+        send: async (base) => {
+          const request = this.adapter.buildModelsRequest(base, this.apiKey);
+          if (!request) {
+            throw new LlmErrorClass('This provider does not expose a model catalogue endpoint.', {
+              providerId: this.providerId,
+              code: 'no-catalogue',
+            });
+          }
+          return this.send(request, options);
+        },
+        parse: (payload) => {
+          // The adapter knows its own format; the shared normaliser catches the
+          // providers that write their catalogue in a different shape.
+          const models = this.adapter.parseModelsResponse(payload);
+          return models.length > 0 ? models : normalizeModelEntries(payload);
+        },
+      });
+    } catch (error) {
+      if (error instanceof LlmErrorClass && error.code === 'no-catalogue') throw error;
+      const status = (error as {status?: number} | undefined)?.status;
+      if (status === 404) {
+        throw new LlmErrorClass(
+          'This endpoint does not publish a model catalogue. Set the model id directly with /model <id>.',
+          {providerId: this.providerId, status: 404, code: 'no-catalogue'},
+        );
       }
-      let body: unknown;
-      try {
-        body = await this.send(request, options);
-      } catch (error) {
-        if (error instanceof LlmErrorClass && error.status === 404 && base !== candidates.at(-1)) {
-          lastError = error;
-          continue;
-        }
-        if (error instanceof LlmErrorClass && error.status === 404) {
-          throw new LlmErrorClass(
-            'This endpoint does not publish a model catalogue. Set the model id directly with /model <id>.',
-            {providerId: this.providerId, status: 404, code: 'no-catalogue'},
-          );
-        }
-        throw error;
-      }
-      const models = this.adapter.parseModelsResponse(body);
-      const seen = new Set<string>();
-      const unique: ModelEntry[] = [];
-      for (const model of models) {
-        if (!model.id || seen.has(model.id)) continue;
-        seen.add(model.id);
-        unique.push(model);
-      }
-      unique.sort((a, b) => a.id.localeCompare(b.id));
-      return unique;
+      if (error instanceof Error) throw error;
+      throw new LlmErrorClass('The model catalogue could not be read.', {providerId: this.providerId, code: 'no-catalogue'});
     }
 
-    throw (
-      lastError ??
-      new LlmErrorClass('The model catalogue could not be read.', {providerId: this.providerId, code: 'no-catalogue'})
-    );
+    const seen = new Set<string>();
+    const unique: ModelEntry[] = [];
+    for (const model of probe.models) {
+      if (!model.id || seen.has(model.id)) continue;
+      seen.add(model.id);
+      unique.push(model);
+    }
+    unique.sort((a, b) => a.id.localeCompare(b.id));
+    return unique;
   }
 
   /** Perform the request with retries. Returns the parsed JSON body. */

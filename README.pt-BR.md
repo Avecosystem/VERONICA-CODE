@@ -635,6 +635,22 @@ Se a API rejeitar a chave, a lista de modelos da API antiga é limpa na hora, o
 app diz qual API recusou a chave e abre a lista de provedores, então os modelos
 de outra API nunca ficam na tela.
 
+### O roteador: como uma chave vira uma requisição
+
+Tudo sobre "qual API é esta, e como eu falo com ela" mora em um único módulo,
+`src/llm/router.ts`. Ele é puro e vive apenas na memória — sem banco de dados,
+sem cache em disco, sem estado que sobreviva ao processo.
+
+| Etapa | O que acontece |
+| --- | --- |
+| **Inspeção da chave** | O prefixo da chave é lido **nesta máquina**: `nvapi-` → NVIDIA NIM, `sk-ant-` → Anthropic, `sk-or-v1-` → OpenRouter, `gsk_` → Groq, `hf_` → Hugging Face, `aiza` → Gemini, e mais. A tabela de prefixos é unida aos presets de provedor, então o registro conhece a **URL base**, o **formato de wire** e o **cabeçalho** em que a credencial entra. |
+| **Fallback** | Uma chave que não diz de qual serviço veio é assumida como **compatível com OpenAI** e verificada contra o endpoint **que você escolheu**: o roteador chama `/models` e `/v1/models` e fica com a resposta que traz modelos. Uma chave nunca é jogada contra uma lista de hosts para ver quem responde — um endpoint, o que está em uso. Se esse endpoint recusar a chave, a lista de provedores abre. |
+| **Busca paralela** | As duas formas de catálogo de um endpoint são pedidas **ao mesmo tempo**, então um provedor que publica `/v1/models` não precisa esperar a tentativa em `/models` falhar antes. |
+| **Normalização** | `data`, `models`, `result`, `items`, um array puro, nomes `models/<id>`, janelas de contexto sob cinco nomes diferentes — toda resposta vira a mesma lista de entradas de modelo, então o seletor nunca precisa saber quem publicou. |
+
+O roteador nunca inventa: um id de modelo, um rótulo ou uma janela de contexto
+que o provedor não publica simplesmente não aparece.
+
 ## 8. Opções de linha de comando
 
 ```

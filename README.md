@@ -994,6 +994,22 @@ restart brings it back. The catalogue is also read when the app starts, so the
 line above is already there before the first task — quietly, without putting a
 single line on the screen and without changing the model the user chose.
 
+### The router: how a key becomes a request
+
+Everything about "which API is this, and how do I talk to it" lives in one
+module, `src/llm/router.ts`. It is pure and in-memory — no database, no cache
+on disk, no state that outlives the process.
+
+| Step | What happens |
+| --- | --- |
+| **Key inspection** | The prefix of the key is read **on this machine**: `nvapi-` → NVIDIA NIM, `sk-ant-` → Anthropic, `sk-or-v1-` → OpenRouter, `gsk_` → Groq, `hf_` → Hugging Face, `aiza` → Gemini, and more. The prefix table is joined with the provider presets, so the registry knows the **base URL**, the **wire format** and the **header** the credential goes into. |
+| **Fallback** | A key that does not name its service is assumed to be **OpenAI-compatible** and is verified against the endpoint **you** chose: the router pings `/models` and `/v1/models` and takes the answer that carries models. A key is never sprayed across a list of hosts to see who answers — one endpoint, the one in use. If that endpoint refuses the key, the provider list opens. |
+| **Parallel fetch** | The two catalogue shapes of an endpoint are asked for **at the same time**, so a provider that publishes `/v1/models` is not made to wait for a `/models` attempt to fail first. |
+| **Normalisation** | `data`, `models`, `result`, `items`, a bare array, `models/<id>` names, context windows under five different names — every answer becomes the same list of model entries, so the picker never has to know who published it. |
+
+The router never invents: a model id, a label or a context window that the
+provider does not publish is simply not shown.
+
 ## 8. Command-line options
 
 ```
