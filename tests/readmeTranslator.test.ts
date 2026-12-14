@@ -30,7 +30,7 @@ const README = [
   '',
   '## Use',
   '',
-  'Run `vero` and talk to the agents.',
+  'Run `veronica` and talk to the agents.',
 ].join('\n');
 
 test('the code blocks are cut out of the prose', () => {

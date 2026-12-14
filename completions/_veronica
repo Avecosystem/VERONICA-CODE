@@ -1,4 +1,4 @@
-#compdef vero veronica veronika
+#compdef veronica
 
 _veronica_code() {
   local -a commands providers flags

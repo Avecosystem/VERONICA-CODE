@@ -74,7 +74,7 @@ def app_env(home):
 
 
 def workspace():
-    root = tempfile.mkdtemp(prefix="vero-pty-")
+    root = tempfile.mkdtemp(prefix="veronica-pty-")
     with open(os.path.join(root, "index.html"), "w", encoding="utf-8") as handle:
         handle.write("<h1>demo</h1>")
     return root
@@ -376,7 +376,7 @@ def main():
         threading.Thread(target=instance.serve_forever, daemon=True).start()
     time.sleep(0.4)
 
-    home = tempfile.mkdtemp(prefix="vero-pty-home-")
+    home = tempfile.mkdtemp(prefix="veronica-pty-home-")
     work = workspace()
     session = start_app(home, work)
     passed = 0

@@ -7,7 +7,7 @@ import {expandHome, inspectWorkspace} from '../src/ui/workspacePath.js';
 import {findSkill} from '../src/ui/skills.js';
 
 function sandbox(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'vero-workspace-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-workspace-'));
 }
 
 test('a home-relative path is expanded, a bare home returns the home folder', () => {

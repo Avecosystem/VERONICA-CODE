@@ -26,8 +26,8 @@ interface Sandbox {
  * skills directory, so the real user configuration directory is never touched.
  */
 async function withSandbox(run: (sandbox: Sandbox) => void | Promise<void>): Promise<void> {
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-skills-workspace-'));
-  const configRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-skills-config-'));
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-skills-workspace-'));
+  const configRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-skills-config-'));
   const previous = process.env.VERONICA_CONFIG_DIR;
   process.env.VERONICA_CONFIG_DIR = configRoot;
   try {

@@ -9,7 +9,7 @@ import {buildChildEnv} from '../src/safety/env.js';
 import {validateEndpoint} from '../src/safety/endpoint.js';
 
 function tempWorkspace(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'vero-test-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-test-'));
 }
 
 test('command policy allows verification commands', () => {

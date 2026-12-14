@@ -1,7 +1,7 @@
 # fish completion for Veronica Code
-# Install: copy to ~/.config/fish/completions/vero.fish
+# Install: copy to ~/.config/fish/completions/veronica.fish
 
-for cmd in vero veronica veronika
+for cmd in veronica
     complete -c $cmd -f
     complete -c $cmd -l version -d 'print the version'
     complete -c $cmd -l help -d 'print the help'

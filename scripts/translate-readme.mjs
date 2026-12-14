@@ -282,7 +282,7 @@ async function translate(lang, force, dryRun) {
   const config = resolveConfig({workspace: root});
   if (!config.apiKey && config.provider !== 'ollama' && config.provider !== 'lmstudio') {
     throw new Error(
-      `No API key configured (${configPath()}). Run "vero" once and use /api, or set VERONICA_API_KEY.`,
+      `No API key configured (${configPath()}). Run "veronica" once and use /api, or set VERONICA_API_KEY.`,
     );
   }
   const client = new LlmClient({

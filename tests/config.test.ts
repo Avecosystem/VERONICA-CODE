@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 
-const temporaryHome = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-home-'));
+const temporaryHome = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-home-'));
 process.env.HOME = temporaryHome;
 process.env.USERPROFILE = temporaryHome;
 process.env.APPDATA = path.join(temporaryHome, 'AppData', 'Roaming');

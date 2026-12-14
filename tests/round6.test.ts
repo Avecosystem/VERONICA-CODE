@@ -147,7 +147,7 @@ test('the planner asks one question before it plans anything', async () => {
 });
 
 test('the executor repairs a failed command and runs it again', async () => {
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-repair-'));
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-repair-'));
   const events: OrchestratorEvent[] = [];
   const approvals: string[] = [];
   // 0 = the first attempt, 1 = the repair pass, 2 = the report.
@@ -215,7 +215,7 @@ test('the executor repairs a failed command and runs it again', async () => {
 });
 
 test('the executor may not write outside the repair pass', async () => {
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-nowrite-'));
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-nowrite-'));
   const events: OrchestratorEvent[] = [];
   const orchestrator = new Orchestrator({
     client: {
@@ -267,7 +267,7 @@ test('an mcp action is read from the agent turn', () => {
 });
 
 test('the mcp client talks to a server over stdio', async () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-mcp-'));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-mcp-'));
   const script = path.join(folder, 'fake-server.mjs');
   fs.writeFileSync(
     script,

@@ -29,8 +29,8 @@ _veronica_code_completions() {
     return 0
   fi
 
-  COMPREPLY=( $(compgen -W "vero veronica veronika" -- "${cur}") )
+  COMPREPLY=( $(compgen -W "veronica" -- "${cur}") )
   return 0
 }
 
-complete -F _veronica_code_completions vero veronica veronika
+complete -F _veronica_code_completions veronica

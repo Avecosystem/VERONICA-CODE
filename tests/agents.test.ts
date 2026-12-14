@@ -144,7 +144,7 @@ test('a stage that runs out of turns keeps what the model said', async () => {
       chat: async () =>
         JSON.stringify({thought: 'I still need the file list.', actions: [{type: 'list_dir', path: '.'}]}),
     } as never,
-    workspace: '/tmp/vero-nonexistent-workspace',
+    workspace: '/tmp/veronica-nonexistent-workspace',
     gate: {request: async () => false},
     emit: (event) => {
       if (event.type === 'phase' && event.status === 'completed' && event.agent === 'planner') {
@@ -169,7 +169,7 @@ test('the planner may inspect the workspace before it plans', async () => {
         return JSON.stringify({thought: 'looking', actions: [{type: 'list_dir', path: '.'}]});
       },
     } as never,
-    workspace: '/tmp/vero-nonexistent-workspace',
+    workspace: '/tmp/veronica-nonexistent-workspace',
     gate: {request: async () => false},
     emit: () => undefined,
     plannerTurns: 3,
@@ -179,7 +179,7 @@ test('the planner may inspect the workspace before it plans', async () => {
 });
 
 test('a declined file is not requested a second time', async () => {
-  const workspace = await mkdtemp(path.join(tmpdir(), 'vero-denied-'));
+  const workspace = await mkdtemp(path.join(tmpdir(), 'veronica-denied-'));
   const events: OrchestratorEvent[] = [];
   let approvals = 0;
 

@@ -58,10 +58,10 @@ jobs:
           cp staging/*.tgz bundle/
           cp package.json README.md LICENSE SECURITY.md bundle/
           cp -r dist bundle/dist
-          printf '%s\n' '#!/usr/bin/env sh' 'exec node "$(dirname "$0")/dist/src/index.js" "$@"' > bundle/vero
-          chmod +x bundle/vero
+          printf '%s\n' '#!/usr/bin/env sh' 'exec node "$(dirname "$0")/dist/src/index.js" "$@"' > bundle/veronica
+          chmod +x bundle/veronica
           if [ "${{ runner.os }}" = "Windows" ]; then
-            printf '%s\n' '@echo off' 'node "%~dp0dist\src\index.js" %*' > bundle/vero.cmd
+            printf '%s\n' '@echo off' 'node "%~dp0dist\src\index.js" %*' > bundle/veronica.cmd
             cd bundle && zip -r ../veronica-code-${{ matrix.target }}.zip . && cd ..
           else
             tar -czf veronica-code-${{ matrix.target }}.tar.gz -C bundle .
@@ -138,7 +138,7 @@ jobs:
           body: |
             Veronica Code — terminal AI coding agent.
 
-            Download the bundle for your platform, unpack it, and run `vero`
-            (or `veronica` / `veronika`). Node.js 18 or newer is required.
+            Download the bundle for your platform, unpack it, and run `veronica`.
+            Node.js 18 or newer is required.
 
             Verify a download with `SHA256SUMS`.

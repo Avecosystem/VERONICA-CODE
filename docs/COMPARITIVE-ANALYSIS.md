@@ -52,7 +52,7 @@ The result is that a weak model is merely *less useful*, not *dangerous*.
 | --- | --- |
 | **Provider neutrality** | one `openai-compatible` adapter covers OpenRouter, OpenAI, Ollama, LM Studio, vLLM, Together, Groq and private gateways; Anthropic and Gemini have their own adapters |
 | **Model catalogue at runtime** | `/models` asks the provider what it has, so a new model needs no release from us |
-| **Three names, one binary** | `vero`, `veronica`, `veronika` — the command you remember is the command you get |
+| **One name, one binary** | `veronica` — the only command, so there is never a second one to remember |
 | **Nothing to install but Node** | no Python environment, no Docker, no virtualenv, no editor plugin |
 | **Pure text protocol** | the agents speak one small JSON format, which makes the orchestrator deterministic and the whole system testable without a provider |
 

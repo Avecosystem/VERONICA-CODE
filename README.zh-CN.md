@@ -154,8 +154,7 @@ cd VERONICA-CODE
 ./install.sh --check  # 只检查，不安装
 ```
 
-安装器会安装三个命令——`vero`、`veronica` 和 `veronika`——它们是
-同一个程序，并会安装 `bash` 和 `fish` 的补全。
+安装器只安装一个命令——`veronica`——并会安装 `bash` 和 `fish` 的补全。
 
 ### 从源码安装
 
@@ -163,10 +162,10 @@ cd VERONICA-CODE
 git clone https://github.com/Avecosystem/VERONICA-CODE.git
 cd VERONICA-CODE
 npm install
-npm run setup       # builds and links `vero` globally
+npm run setup       # builds and links `veronica` globally
 ```
 
-`npm run setup` 会运行 `npm run build` 和 `npm link`。之后，`vero` 就可以在你的 `PATH` 中的任何位置使用。
+`npm run setup` 会运行 `npm run build` 和 `npm link`。之后，`veronica` 就可以在你的 `PATH` 中的任何位置使用。
 
 ### 系统要求
 
@@ -177,15 +176,15 @@ npm run setup       # builds and links `vero` globally
 
 | 平台 | 说明 |
 | --- | --- |
-| **macOS** | 如果你是手动复制的启动器，请对其执行 `chmod +x`。未签名的下载可能需要执行 `xattr -d com.apple.quarantine /usr/local/bin/vero`。 |
+| **macOS** | 如果你是手动复制的启动器，请对其执行 `chmod +x`。未签名的下载可能需要执行 `xattr -d com.apple.quarantine /usr/local/bin/veronica`。 |
 | **Linux** | 启动器是一个 `#!/usr/bin/env node` 脚本；请保留可执行位。 |
-| **Windows** | `npm install -g` 可在 CMD、PowerShell 和 Git Bash 中使用。启动器是 `vero.cmd`；`veronica` 和 `veronika` 会被创建为 shim。 |
+| **Windows** | `npm install -g` 可在 CMD、PowerShell 和 Git Bash 中使用。启动器是 `veronica.cmd`。 |
 
 ## 5. 首次运行
 
 ### 我应该在哪里工作？
 
-如果您在不带 `--workspace` 的情况下启动 `vero`，第一个界面会询问代理可以访问哪个文件夹：
+如果您在不带 `--workspace` 的情况下启动 `veronica`，第一个界面会询问代理可以访问哪个文件夹：
 
 ```
 Where should I work?
@@ -482,7 +481,7 @@ Veronica Code 不关心你与谁对话。它支持 **三种线格式** 和
 格式和凭据样式：
 
 ```bash
-vero --provider custom \
+veronica --provider custom \
      --base-url https://my-gateway.internal/v1 \
      --api-style anthropic --auth-style bearer \
      --model my-model --configure
@@ -519,7 +518,7 @@ Gemini 的密钥通过请求头发送，绝不作为查询参数发送，因此�
 **自定义**端点需要确认一次，因为凭据绝不应发送到你未选择的主机：
 
 ```bash
-vero --allow-host my-gateway.internal
+veronica --allow-host my-gateway.internal
 # or
 export VERONICA_ALLOW_HOST=my-gateway.internal
 # or inside the TUI
@@ -531,11 +530,11 @@ export VERONICA_ALLOW_HOST=my-gateway.internal
 ## 8. 命令行选项
 
 ```
-vero [options]                 start the terminal UI
-vero --configure               save the configuration without starting the UI
-vero --list-models             list the models the provider offers
-vero --list-providers          list every built-in provider preset
-vero --check                   verify the configuration and the connection
+veronica [options]                 start the terminal UI
+veronica --configure               save the configuration without starting the UI
+veronica --list-models             list the models the provider offers
+veronica --list-providers          list every built-in provider preset
+veronica --check                   verify the configuration and the connection
 
   -v, --version                 print the version
   -h, --help                    print the help
@@ -557,7 +556,7 @@ vero --check                   verify the configuration and the connection
 出于刻意设计，**没有 `--api-key` 选项**：命令行中的密钥会进入 shell 历史记录和进程列表。请使用向导、`/key` 或环境变量：
 
 ```bash
-VERONICA_API_KEY='…' vero --provider openrouter \
+VERONICA_API_KEY='…' veronica --provider openrouter \
   --base-url https://openrouter.ai/api/v1 \
   --model openai/gpt-4o-mini --configure
 ```
@@ -714,18 +713,18 @@ npm run selftest
 | --- | --- |
 | 全局安装它 | `./install.sh` —— npm 包尚未发布 |
 | 从此仓库安装它 | `npm install && npm run setup` |
-| 启动 UI | `vero` |
+| 启动 UI | `veronica` |
 | 添加 API 密钥（简便方法） | 在 TUI 中输入 `/api` → 粘贴密钥 → 系统会为你选择模型 |
 | 打开完整的设置向导 | 在 TUI 中输入 `/setup` |
 | 更改模型 | `/model` 打开选择器（搜索 + 回车），`/model <id>` 直接设置，`/use <n>` 选择第 n 个模型 |
 | 提问而不触碰你的文件 | 直接输入即可 — Planner 会回答，Coder 不会启动 |
 | 要求构建某些内容 | “在这个文件夹中创建一个 BMW 网站” — 完整流水线将运行，每次写入都会请求批准 |
 | 确保整个系统正常工作 | `npm run selftest` |
-| 仅检查配置和连接 | `vero --check` |
-| 切换到其他提供商 | `vero --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
-| 存储密钥 | `VERONICA_API_KEY='…' vero --provider openrouter --configure`，或在 TUI 中输入 `/api` |
-| 查看有哪些模型 | `vero --list-models`，或在 TUI 中输入 `/models` 在目录中搜索 |
-| 查看有哪些提供商 | `vero --list-providers`，或 `/providers` |
+| 仅检查配置和连接 | `veronica --check` |
+| 切换到其他提供商 | `veronica --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
+| 存储密钥 | `VERONICA_API_KEY='…' veronica --provider openrouter --configure`，或在 TUI 中输入 `/api` |
+| 查看有哪些模型 | `veronica --list-models`，或在 TUI 中输入 `/models` 在目录中搜索 |
+| 查看有哪些提供商 | `veronica --list-providers`，或 `/providers` |
 | 编写你自己的技能 | `/skill new deploy` → 编辑文件 → 运行 `/deploy` |
 | 下载技能 | `/skill install https://example.com/skill.md` → 按名称运行它 |
 | 仅规划，不做任何更改 | `/plan add a health endpoint`（或 `Shift+Tab` → **Plan**） |
@@ -745,7 +744,7 @@ npm run selftest
 | `npm test` | 构建 + 单元测试套件 |
 | `npm run selftest` | 构建 + 使用你已存储的密钥和提供商进行实时测试 |
 | `npm run typecheck` | 仅检查类型，不生成输出 |
-| `npm run setup` | 构建 + `npm link` → 将 `vero` 放到你的 `PATH` 中 |
+| `npm run setup` | 构建 + `npm link` → 将 `veronica` 放到你的 `PATH` 中 |
 | `node dist/src/index.js --check` | 配置 + 端点信任 + 连接 |
 
 ### 11.3 重要的代码
@@ -815,7 +814,7 @@ for (const agent of PIPELINE) {
 
 | 症状 | 修复方法 |
 | --- | --- |
-| "the endpoint is not trusted" | `vero --allow-host <host>` 或 `/allowhost <host>` |
+| "the endpoint is not trusted" | `veronica --allow-host <host>` 或 `/allowhost <host>` |
 | "no model catalogue" | 提供商没有 `/models` 端点 — 使用 `/model <id>` 设置 id |
 | 首次调用时出现 404 | 客户端已使用 `/v1` 重试；如果仍失败，请检查 URL |
 | 401 / 403 | 该端点的密钥错误 — 使用 `/api` 替换 |

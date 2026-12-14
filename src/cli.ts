@@ -101,11 +101,11 @@ export function helpText(): string {
   Planner → Coder → Reviewer → Executor, with a human approval gate.
 
 Usage
-  vero [options]                 start the terminal UI
-  vero --configure               save the settings and exit (no UI)
-  vero --list-models             list the models the provider offers
-  vero --list-providers          show every supported provider preset
-  vero --check                   verify the configuration and the connection
+  veronica [options]                 start the terminal UI
+  veronica --configure               save the settings and exit (no UI)
+  veronica --list-models             list the models the provider offers
+  veronica --list-providers          show every supported provider preset
+  veronica --check                   verify the configuration and the connection
 
 Options
   -v, --version                 print the version
@@ -275,7 +275,7 @@ async function runListModels(options: CliOptions): Promise<number> {
     const code = (error as {code?: string}).code;
     if (code === 'no-catalogue') {
       spinner.warn('This endpoint does not publish a model catalogue.');
-      console.log('  Set the model id directly: vero --model <id>');
+      console.log('  Set the model id directly: veronica --model <id>');
       return 0;
     }
     spinner.fail(error instanceof Error ? error.message : String(error));
@@ -305,7 +305,7 @@ function runConfigure(options: CliOptions): number {
     });
     console.log(`Settings saved to ${configPath()}`);
     console.log(`Provider: ${config.provider} · model: ${config.model || '(not set)'}`);
-    console.log('Run "vero" to start the terminal UI.');
+    console.log('Run "veronica" to start the terminal UI.');
     return 0;
   } catch (error) {
     console.error(`Could not save the settings: ${error instanceof Error ? error.message : String(error)}`);
@@ -329,9 +329,9 @@ async function runInteractive(options: CliOptions): Promise<number> {
         '',
         'Start it from Terminal.app, iTerm2, Windows Terminal or a real shell tab.',
         'For scripts and CI use the non-interactive commands instead:',
-        '  vero --check          verify the configuration and the connection',
-        '  vero --list-models    print the model catalogue',
-        '  vero --configure      save the settings and exit',
+        '  veronica --check          verify the configuration and the connection',
+        '  veronica --list-models    print the model catalogue',
+        '  veronica --configure      save the settings and exit',
       ].join('\n'),
     );
     return 1;

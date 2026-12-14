@@ -204,14 +204,14 @@ See [SECURITY.md](SECURITY.md) for the full model.
 > does not work today — the registry has no such package. The release job
 > publishes it as soon as an npm token is configured, and this section is
 > updated the moment it is. Until then, use one of the two ways below; both
-> install the same three commands — `vero`, `veronica` and `veronika`.
+> install the same single command — `veronica`.
 
 ### With the installer (any platform)
 
 ```bash
 git clone https://github.com/Avecosystem/VERONICA-CODE.git
 cd VERONICA-CODE
-./install.sh            # installs `vero` globally from this checkout
+./install.sh            # installs `veronica` globally from this checkout
 ./install.sh --check    # verifies the checkout without installing
 ```
 
@@ -227,10 +227,10 @@ reads, so nothing is created behind your back.
 git clone https://github.com/Avecosystem/VERONICA-CODE.git
 cd VERONICA-CODE
 npm install
-npm run setup       # builds and links `vero` globally
+npm run setup       # builds and links `veronica` globally
 ```
 
-`npm run setup` runs `npm run build` and `npm link`. After that `vero` works
+`npm run setup` runs `npm run build` and `npm link`. After that `veronica` works
 anywhere on your `PATH`.
 
 ### Requirements
@@ -242,25 +242,23 @@ anywhere on your `PATH`.
 
 | Platform | Notes |
 | --- | --- |
-| **macOS** | `chmod +x` the launcher if you copied it manually. Unsigned downloads may need `xattr -d com.apple.quarantine /usr/local/bin/vero`. |
+| **macOS** | `chmod +x` the launcher if you copied it manually. Unsigned downloads may need `xattr -d com.apple.quarantine /usr/local/bin/veronica`. |
 | **Linux** | The launcher is a `#!/usr/bin/env node` script; keep the executable bit. |
-| **Windows** | `npm install -g` works in CMD, PowerShell and Git Bash. The launcher is `vero.cmd`; `veronica` and `veronika` are created as shims. Use `npm run setup` or `npm link` while the package is not on npm. |
+| **Windows** | `npm install -g` works in CMD, PowerShell and Git Bash. The launcher is `veronica.cmd`. Use `npm run setup` or `npm link` while the package is not on npm. |
 
 ### The commands
 
 | Command | What it is |
 | --- | --- |
-| `vero` | the tool |
-| `veronica` | the same program |
-| `veronika` | the same program |
+| `veronica` | the tool — the one and only name |
 
-`vero --version` prints the build, `vero --help` prints every option.
+`veronica --version` prints the build, `veronica --help` prints every option.
 
 ## 5. First run
 
 ### Where should I work?
 
-If you start `vero` without `--workspace`, the first screen asks which folder
+If you start `veronica` without `--workspace`, the first screen asks which folder
 the agents may touch:
 
 ```
@@ -794,7 +792,7 @@ Anything that is not on the list still works — pick **Custom** and choose the
 format and the credential style:
 
 ```bash
-vero --provider custom \
+veronica --provider custom \
      --base-url https://my-gateway.internal/v1 \
      --api-style anthropic --auth-style bearer \
      --model my-model --configure
@@ -866,7 +864,7 @@ A **custom** endpoint has to be acknowledged once, because a credential should
 never be sent to a host you did not choose:
 
 ```bash
-vero --allow-host my-gateway.internal
+veronica --allow-host my-gateway.internal
 # or
 export VERONICA_ALLOW_HOST=my-gateway.internal
 # or inside the TUI
@@ -931,11 +929,11 @@ single line on the screen and without changing the model the user chose.
 ## 8. Command-line options
 
 ```
-vero [options]                 start the terminal UI
-vero --configure               save the configuration without starting the UI
-vero --list-models             list the models the provider offers
-vero --list-providers          list every built-in provider preset
-vero --check                   verify the configuration and the connection
+veronica [options]                 start the terminal UI
+veronica --configure               save the configuration without starting the UI
+veronica --list-models             list the models the provider offers
+veronica --list-providers          list every built-in provider preset
+veronica --check                   verify the configuration and the connection
 
   -v, --version                 print the version
   -h, --help                    print the help
@@ -959,7 +957,7 @@ in the shell history and in the process list. Use the wizard, `/key`, or the
 environment variable:
 
 ```bash
-VERONICA_API_KEY='…' vero --provider openrouter \
+VERONICA_API_KEY='…' veronica --provider openrouter \
   --base-url https://openrouter.ai/api/v1 \
   --model openai/gpt-4o-mini --configure
 ```
@@ -1000,7 +998,7 @@ both files at once — useful for a test run that must not touch your real
 settings:
 
 ```bash
-VERONICA_CONFIG_DIR=/tmp/vero-test vero --check
+VERONICA_CONFIG_DIR=/tmp/veronica-test veronica --check
 ```
 
 ## 10. Development
@@ -1153,7 +1151,7 @@ here, so nothing important stays hidden in a folder:
 | [`docs/OPENCODE-NOTES.md`](docs/OPENCODE-NOTES.md) | the first research round: opencode, Codex and Claude Code |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | the licences of everything that is not ours |
 | [`install.sh`](install.sh) | the installer — `./install.sh` or `./install.sh --check` |
-| [`completions/`](completions) | shell completions for `bash` and `fish` (`completions/vero.bash`, `completions/vero.fish`) |
+| [`completions/`](completions) | shell completions for `bash` and `fish` (`completions/veronica.bash`, `completions/veronica.fish`) |
 | [`skills/`](skills) | the pre-installed build briefs, generated from the code — never edited by hand |
 | [`assets/`](assets) | the logo |
 
@@ -1161,9 +1159,9 @@ To install the completions yourself:
 
 ```bash
 # bash
-cp completions/vero.bash ~/.local/share/bash-completion/completions/vero
+cp completions/veronica.bash ~/.local/share/bash-completion/completions/veronica
 # fish
-cp completions/vero.fish ~/.config/fish/completions/vero.fish
+cp completions/veronica.fish ~/.config/fish/completions/veronica.fish
 ```
 
 ### The interactive smoke test
@@ -1256,7 +1254,7 @@ npm package does not exist yet.
 | --- | --- |
 | Install it globally | `./install.sh` — the npm package is not published yet |
 | Install it from this repository | `npm install && npm run setup` |
-| Start the UI | `vero` |
+| Start the UI | `veronica` |
 | Add the API key (the easy way) | `/api` inside the TUI → paste the key → the model is picked for you |
 | Open the full setup wizard | `/setup` inside the TUI |
 | Change the model | `/model` opens the picker (search + enter), `/model <id>` sets it directly, `/use <n>` picks the nth model |
@@ -1265,12 +1263,12 @@ npm package does not exist yet.
 | Change the provider without a command | `Ctrl+G` focuses the sidebar → `↑`/`↓` to **PROVIDER** → `Enter` opens the picker → type a URL for any endpoint |
 | Let the agent look at the page it built | `/mcp add browser npx -y @playwright/mcp@latest` — every browser call still asks for approval |
 | Make sure the whole thing works | `npm run selftest` |
-| Check only the configuration and the connection | `vero --check` |
-| Switch to another provider | `vero --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
+| Check only the configuration and the connection | `veronica --check` |
+| Switch to another provider | `veronica --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
 | Switch to another API while the app is open | `/api https://api.groq.com/openai/v1` — the key is asked for, the new catalogue is read and the choice is saved |
-| Store a key | `VERONICA_API_KEY='…' vero --provider openrouter --configure`, or `/api` inside the TUI |
-| See which models exist | `vero --list-models`, or `/models` to search the catalogue in the TUI |
-| See which providers exist | `vero --list-providers`, or `/providers` |
+| Store a key | `VERONICA_API_KEY='…' veronica --provider openrouter --configure`, or `/api` inside the TUI |
+| See which models exist | `veronica --list-models`, or `/models` to search the catalogue in the TUI |
+| See which providers exist | `veronica --list-providers`, or `/providers` |
 | Write a skill of your own | `/skill new deploy` → edit the file → run `/deploy` |
 | Download a skill | `/skill install https://example.com/skill.md` → run it by name |
 | Plan without changing anything | `/plan add a health endpoint` (or `Shift+Tab` → **Talking**) |
@@ -1293,7 +1291,7 @@ npm package does not exist yet.
 | `npm run pty:regression` | build + the terminal regression (banner, wheel, palette, API switch, sidebar, `/mcp`, `/run`) |
 | `npm run selftest` | build + a live test against your stored key and provider |
 | `npm run typecheck` | types only, no emit |
-| `npm run setup` | build + `npm link` → `vero` on your `PATH` |
+| `npm run setup` | build + `npm link` → `veronica` on your `PATH` |
 | `node dist/src/index.js --check` | configuration + endpoint trust + connection |
 
 ### 11.3 The code that matters
@@ -1378,7 +1376,7 @@ for (const agent of PIPELINE) {
 
 | Symptom | Fix |
 | --- | --- |
-| "the endpoint is not trusted" | `vero --allow-host <host>` or `/allowhost <host>` |
+| "the endpoint is not trusted" | `veronica --allow-host <host>` or `/allowhost <host>` |
 | "no model catalogue" | the provider has no `/models` endpoint — set the id with `/model <id>` |
 | 404 on the first call | the client already retries with `/v1`; if it still fails, check the URL |
 | 401 / 403 | wrong key for that endpoint — replace it with `/api` |

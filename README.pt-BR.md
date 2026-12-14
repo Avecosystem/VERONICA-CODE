@@ -155,8 +155,7 @@ cd VERONICA-CODE
 ./install.sh --check  # verifica o checkout sem instalar
 ```
 
-O instalador instala três comandos — `vero`, `veronica` e `veronika` — eles são o
-mesmo programa, e instala as completion para `bash` e `fish`.
+O instalador instala um único comando — `veronica` — e instala as completion para `bash` e `fish`.
 
 ### A partir do código-fonte
 
@@ -164,10 +163,10 @@ mesmo programa, e instala as completion para `bash` e `fish`.
 git clone https://github.com/Avecosystem/VERONICA-CODE.git
 cd VERONICA-CODE
 npm install
-npm run setup       # builds and links `vero` globally
+npm run setup       # builds and links `veronica` globally
 ```
 
-`npm run setup` executa `npm run build` e `npm link`. Depois disso, `vero` funciona
+`npm run setup` executa `npm run build` e `npm link`. Depois disso, `veronica` funciona
 em qualquer lugar no seu `PATH`.
 
 ### Requisitos
@@ -179,15 +178,15 @@ em qualquer lugar no seu `PATH`.
 
 | Plataforma | Notas |
 | --- | --- |
-| **macOS** | Use `chmod +x` no launcher se você o copiou manualmente. Downloads não assinados podem precisar de `xattr -d com.apple.quarantine /usr/local/bin/vero`. |
+| **macOS** | Use `chmod +x` no launcher se você o copiou manualmente. Downloads não assinados podem precisar de `xattr -d com.apple.quarantine /usr/local/bin/veronica`. |
 | **Linux** | O launcher é um script `#!/usr/bin/env node`; mantenha o bit executável. |
-| **Windows** | `npm install -g` funciona no CMD, PowerShell e Git Bash. O launcher é `vero.cmd`; `veronica` e `veronika` são criados como shims. |
+| **Windows** | `npm install -g` funciona no CMD, PowerShell e Git Bash. O launcher é `veronica.cmd`. |
 
 ## 5. Primeira execução
 
 ### Onde devo trabalhar?
 
-Se você iniciar `vero` sem `--workspace`, a primeira tela pergunta em qual pasta
+Se você iniciar `veronica` sem `--workspace`, a primeira tela pergunta em qual pasta
 os agentes podem atuar:
 
 ```
@@ -514,7 +513,7 @@ Qualquer coisa que não esteja na lista ainda funciona — escolha **Personaliza
 formato e o estilo de credencial:
 
 ```bash
-vero --provider custom \
+veronica --provider custom \
      --base-url https://my-gateway.internal/v1 \
      --api-style anthropic --auth-style bearer \
      --model my-model --configure
@@ -558,7 +557,7 @@ Um endpoint **personalizado** precisa ser confirmado uma vez, porque uma credenc
 ser enviada para um host que você não escolheu:
 
 ```bash
-vero --allow-host my-gateway.internal
+veronica --allow-host my-gateway.internal
 # or
 export VERONICA_ALLOW_HOST=my-gateway.internal
 # or inside the TUI
@@ -571,11 +570,11 @@ faz os modelos locais funcionarem sem cerimônia extra.
 ## 8. Opções de linha de comando
 
 ```
-vero [options]                 start the terminal UI
-vero --configure               save the configuration without starting the UI
-vero --list-models             list the models the provider offers
-vero --list-providers          list every built-in provider preset
-vero --check                   verify the configuration and the connection
+veronica [options]                 start the terminal UI
+veronica --configure               save the configuration without starting the UI
+veronica --list-models             list the models the provider offers
+veronica --list-providers          list every built-in provider preset
+veronica --check                   verify the configuration and the connection
 
   -v, --version                 print the version
   -h, --help                    print the help
@@ -597,7 +596,7 @@ vero --check                   verify the configuration and the connection
 Deliberadamente, não há **nenhuma flag `--api-key`**: uma chave na linha de comando acaba no histórico do shell e na lista de processos. Use o assistente, `/key` ou a variável de ambiente:
 
 ```bash
-VERONICA_API_KEY='…' vero --provider openrouter \
+VERONICA_API_KEY='…' veronica --provider openrouter \
   --base-url https://openrouter.ai/api/v1 \
   --model openai/gpt-4o-mini --configure
 ```
@@ -761,18 +760,18 @@ checks passed` e sai com código diferente de zero se algo estiver quebrado.
 | --- | --- |
 | Instalar globalmente | `./install.sh` — o pacote npm ainda não foi publicado |
 | Instalar a partir deste repositório | `npm install && npm run setup` |
-| Iniciar a UI | `vero` |
+| Iniciar a UI | `veronica` |
 | Adicionar a chave de API (o jeito fácil) | `/api` dentro da TUI → cole a chave → o modelo é escolhido para você |
 | Abrir o assistente de configuração completo | `/setup` dentro da TUI |
 | Mudar o modelo | `/model` abre o seletor (busca + enter), `/model <id>` define diretamente, `/use <n>` escolhe o n-ésimo modelo |
 | Fazer uma pergunta sem tocar nos seus arquivos | apenas digite — o Planner responde e o Coder nunca é iniciado |
 | Pedir para construir algo | "crie um site da BMW nesta pasta" — o pipeline completo é executado, cada escrita pede aprovação |
 | Garantir que tudo funciona | `npm run selftest` |
-| Verificar apenas a configuração e a conexão | `vero --check` |
-| Mudar para outro provedor | `vero --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
-| Armazenar uma chave | `VERONICA_API_KEY='…' vero --provider openrouter --configure`, ou `/api` dentro da TUI |
-| Ver quais modelos existem | `vero --list-models`, ou `/models` para buscar no catálogo na TUI |
-| Ver quais provedores existem | `vero --list-providers`, ou `/providers` |
+| Verificar apenas a configuração e a conexão | `veronica --check` |
+| Mudar para outro provedor | `veronica --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
+| Armazenar uma chave | `VERONICA_API_KEY='…' veronica --provider openrouter --configure`, ou `/api` dentro da TUI |
+| Ver quais modelos existem | `veronica --list-models`, ou `/models` para buscar no catálogo na TUI |
+| Ver quais provedores existem | `veronica --list-providers`, ou `/providers` |
 | Escrever uma skill própria | `/skill new deploy` → edite o arquivo → execute `/deploy` |
 | Baixar uma skill | `/skill install https://example.com/skill.md` → execute-a pelo nome |
 | Planejar sem alterar nada | `/plan add a health endpoint` (ou `Shift+Tab` → **Plan**) |
@@ -792,7 +791,7 @@ checks passed` e sai com código diferente de zero se algo estiver quebrado.
 | `npm test` | build + as suítes unitárias |
 | `npm run selftest` | build + um teste ao vivo contra sua chave e provedor armazenados |
 | `npm run typecheck` | apenas tipos, sem emissão |
-| `npm run setup` | build + `npm link` → `vero` no seu `PATH` |
+| `npm run setup` | build + `npm link` → `veronica` no seu `PATH` |
 | `node dist/src/index.js --check` | configuração + confiança no endpoint + conexão |
 
 ### 11.3 O código que importa
@@ -865,7 +864,7 @@ for (const agent of PIPELINE) {
 
 | Sintoma | Correção |
 | --- | --- |
-| "the endpoint is not trusted" | `vero --allow-host <host>` ou `/allowhost <host>` |
+| "the endpoint is not trusted" | `veronica --allow-host <host>` ou `/allowhost <host>` |
 | "no model catalogue" | o provedor não tem um endpoint `/models` — defina o id com `/model <id>` |
 | 404 na primeira chamada | o cliente já tenta novamente com `/v1`; se ainda falhar, verifique a URL |
 | 401 / 403 | chave errada para aquele endpoint — substitua-a com `/api` |

@@ -69,7 +69,7 @@ console.log(`   model       : ${config.model}`);
 console.log(`   wire format : ${config.apiStyle} · credential ${config.authStyle}`);
 console.log(`   api key     : ${config.apiKey ? `configured (${config.apiKey.length} chars, hidden)` : 'missing'}`);
 
-check('an API key is configured', Boolean(config.apiKey), config.apiKey ? '' : 'run: vero --configure');
+check('an API key is configured', Boolean(config.apiKey), config.apiKey ? '' : 'run: veronica --configure');
 check('an endpoint is configured', Boolean(config.baseUrl));
 check('a model is configured', Boolean(config.model), config.model ? '' : 'set one with /model <id>');
 

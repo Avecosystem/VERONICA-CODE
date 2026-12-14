@@ -13,7 +13,7 @@ after(() => {
 
 /** A throw-away workspace for the preview. */
 function workspace(files: Record<string, string>): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-preview-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-preview-'));
   for (const [name, content] of Object.entries(files)) {
     const target = path.join(root, name);
     fs.mkdirSync(path.dirname(target), {recursive: true});

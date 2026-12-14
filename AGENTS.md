@@ -31,7 +31,7 @@ npm install --no-audit --no-fund
 npm run build        # clean + tsc + postbuild (shebang and chmod 755)
 npm test             # build + the compiled unit tests
 npm run typecheck    # tsc --noEmit
-npm run setup        # build + npm link → the global `vero` command
+npm run setup        # build + npm link → the global `veronica` command
 npm run selftest     # build + a live check against the configured provider
 npm run skills:sync  # regenerate skills/ from src/ui/skillPacks.ts
 npm run skills:check # fail when skills/ is out of date

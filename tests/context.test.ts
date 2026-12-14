@@ -19,7 +19,7 @@ function captureClient(reply: string): {chat: (messages: ChatMessage[]) => Promi
 }
 
 function sandbox(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'vero-context-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-context-'));
 }
 
 test('the agents read AGENTS.md and .veronica/instructions.md', async () => {

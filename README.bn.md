@@ -147,8 +147,7 @@ cd VERONICA-CODE
 ./install.sh --check  # শুধু যাচাই করে, ইনস্টল করে না
 ```
 
-ইনস্টলার তিনটি কমান্ড ইনস্টল করে — `vero`, `veronica` এবং `veronika` — এগুলো একই
-প্রোগ্রাম, আর `bash` ও `fish`-এর কমপ্লিশনও বসিয়ে দেয়।
+ইনস্টলার একটিমাত্র কমান্ড ইনস্টল করে — `veronica` — আর `bash` ও `fish`-এর কমপ্লিশনও বসিয়ে দেয়।
 
 ### সোর্স থেকে
 
@@ -156,10 +155,10 @@ cd VERONICA-CODE
 git clone https://github.com/Avecosystem/VERONICA-CODE.git
 cd VERONICA-CODE
 npm install
-npm run setup       # builds and links `vero` globally
+npm run setup       # builds and links `veronica` globally
 ```
 
-`npm run setup` চালায় `npm run build` এবং `npm link`। এরপর `vero` আপনার `PATH`-এর
+`npm run setup` চালায় `npm run build` এবং `npm link`। এরপর `veronica` আপনার `PATH`-এর
 যেকোনো জায়গা থেকে কাজ করবে।
 
 ### প্রয়োজনীয়তা
@@ -171,15 +170,15 @@ npm run setup       # builds and links `vero` globally
 
 | প্ল্যাটফর্ম | নোট |
 | --- | --- |
-| **macOS** | আপনি যদি লঞ্চারটি ম্যানুয়ালি কপি করে থাকেন তবে `chmod +x` করুন। সাইন না করা ডাউনলোডের জন্য `xattr -d com.apple.quarantine /usr/local/bin/vero` প্রয়োজন হতে পারে। |
+| **macOS** | আপনি যদি লঞ্চারটি ম্যানুয়ালি কপি করে থাকেন তবে `chmod +x` করুন। সাইন না করা ডাউনলোডের জন্য `xattr -d com.apple.quarantine /usr/local/bin/veronica` প্রয়োজন হতে পারে। |
 | **Linux** | লঞ্চারটি একটি `#!/usr/bin/env node` স্ক্রিপ্ট; এক্সিকিউটেবল বিটটি ধরে রাখুন। |
-| **Windows** | `npm install -g` CMD, PowerShell এবং Git Bash-এ কাজ করে। লঞ্চারটি হলো `vero.cmd`; `veronica` এবং `veronika` শিম হিসেবে তৈরি করা হয়। |
+| **Windows** | `npm install -g` CMD, PowerShell এবং Git Bash-এ কাজ করে। লঞ্চারটি হলো `veronica.cmd`। |
 
 ## 5. প্রথম রান
 
 ### আমি কোথায় কাজ করব?
 
-আপনি যদি `--workspace` ছাড়া `vero` শুরু করেন, তাহলে প্রথম স্ক্রিনে জিজ্ঞাসা করা হবে এজেন্টরা কোন ফোল্ডারটি স্পর্শ করতে পারবে:
+আপনি যদি `--workspace` ছাড়া `veronica` শুরু করেন, তাহলে প্রথম স্ক্রিনে জিজ্ঞাসা করা হবে এজেন্টরা কোন ফোল্ডারটি স্পর্শ করতে পারবে:
 
 ```
 Where should I work?
@@ -476,7 +475,7 @@ Veronica Code কার সাথে কথা বলছেন তা নিয�
 তালিকায় নেই এমন যেকোনো কিছু এখনও কাজ করে — **Custom** বেছে নিন এবং ফরম্যাট ও ক্রেডেনশিয়াল স্টাইল বেছে নিন:
 
 ```bash
-vero --provider custom \
+veronica --provider custom \
      --base-url https://my-gateway.internal/v1 \
      --api-style anthropic --auth-style bearer \
      --model my-model --configure
@@ -514,7 +513,7 @@ Gemini-এর কী একটি হেডার হিসেবে পাঠ�
 একটি **কাস্টম** এন্ডপয়েন্ট একবার স্বীকার করতে হয়, কারণ আপনি বেছে নেননি এমন কোনো হোস্টে ক্রেডেনশিয়াল কখনোই পাঠানো উচিত নয়:
 
 ```bash
-vero --allow-host my-gateway.internal
+veronica --allow-host my-gateway.internal
 # or
 export VERONICA_ALLOW_HOST=my-gateway.internal
 # or inside the TUI
@@ -526,11 +525,11 @@ export VERONICA_ALLOW_HOST=my-gateway.internal
 ## 8. কমান্ড-লাইন বিকল্পসমূহ
 
 ```
-vero [options]                 start the terminal UI
-vero --configure               save the configuration without starting the UI
-vero --list-models             list the models the provider offers
-vero --list-providers          list every built-in provider preset
-vero --check                   verify the configuration and the connection
+veronica [options]                 start the terminal UI
+veronica --configure               save the configuration without starting the UI
+veronica --list-models             list the models the provider offers
+veronica --list-providers          list every built-in provider preset
+veronica --check                   verify the configuration and the connection
 
   -v, --version                 print the version
   -h, --help                    print the help
@@ -552,7 +551,7 @@ vero --check                   verify the configuration and the connection
 ইচ্ছাকৃতভাবে **কোনো `--api-key` ফ্ল্যাগ নেই**: কমান্ড লাইনে থাকা একটি কী শেল হিস্ট্রিতে এবং প্রসেস লিস্টে চলে যায়। উইজার্ড, `/key`, অথবা পরিবেশ ভেরিয়েবল ব্যবহার করুন:
 
 ```bash
-VERONICA_API_KEY='…' vero --provider openrouter \
+VERONICA_API_KEY='…' veronica --provider openrouter \
   --base-url https://openrouter.ai/api/v1 \
   --model openai/gpt-4o-mini --configure
 ```
@@ -710,18 +709,18 @@ npm run selftest
 | --- | --- |
 | বিশ্বব্যাপী ইনস্টল করুন | `./install.sh` — npm প্যাকেজ এখনও প্রকাশিত হয়নি |
 | এই রিপোজিটরি থেকে ইনস্টল করুন | `npm install && npm run setup` |
-| UI শুরু করুন | `vero` |
+| UI শুরু করুন | `veronica` |
 | API কী যোগ করুন (সহজ উপায়) | TUI-এর ভিতরে `/api` → কীটি পেস্ট করুন → মডেলটি আপনার জন্য বেছে নেওয়া হবে |
 | সম্পূর্ণ সেটআপ উইজার্ড খুলুন | TUI-এর ভিতরে `/setup` |
 | মডেল পরিবর্তন করুন | `/model` পিকার খোলে (অনুসন্ধান + Enter), `/model <id>` সরাসরি সেট করে, `/use <n>` n-তম মডেলটি বেছে নেয় |
 | আপনার ফাইলগুলো স্পর্শ না করে প্রশ্ন জিজ্ঞাসা করুন | শুধু টাইপ করুন — Planner উত্তর দেয় এবং Coder কখনো শুরু হয় না |
 | কিছু তৈরি করতে বলুন | "এই ফোল্ডারে একটি BMW ওয়েবসাইট তৈরি করুন" — সম্পূর্ণ পাইপলাইন চলে, প্রতিটি লেখার জন্য অনুমোদন চাওয়া হয় |
 | পুরো জিনিসটি কাজ করে কিনা নিশ্চিত করুন | `npm run selftest` |
-| শুধু কনফিগারেশন এবং সংযোগ পরীক্ষা করুন | `vero --check` |
-| অন্য প্রোভাইডারে স্যুইচ করুন | `vero --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
-| একটি কী সংরক্ষণ করুন | `VERONICA_API_KEY='…' vero --provider openrouter --configure`, অথবা TUI-এর ভিতরে `/api` |
-| কোন মডেলগুলো আছে দেখুন | `vero --list-models`, অথবা TUI-তে ক্যাটালগ অনুসন্ধান করতে `/models` |
-| কোন প্রোভাইডারগুলো আছে দেখুন | `vero --list-providers`, অথবা `/providers` |
+| শুধু কনফিগারেশন এবং সংযোগ পরীক্ষা করুন | `veronica --check` |
+| অন্য প্রোভাইডারে স্যুইচ করুন | `veronica --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
+| একটি কী সংরক্ষণ করুন | `VERONICA_API_KEY='…' veronica --provider openrouter --configure`, অথবা TUI-এর ভিতরে `/api` |
+| কোন মডেলগুলো আছে দেখুন | `veronica --list-models`, অথবা TUI-তে ক্যাটালগ অনুসন্ধান করতে `/models` |
+| কোন প্রোভাইডারগুলো আছে দেখুন | `veronica --list-providers`, অথবা `/providers` |
 | নিজের একটি স্কিল লিখুন | `/skill new deploy` → ফাইলটি সম্পাদনা করুন → `/deploy` চালান |
 | একটি স্কিল ডাউনলোড করুন | `/skill install https://example.com/skill.md` → নাম ধরে চালান |
 | কিছু পরিবর্তন না করে পরিকল্পনা করুন | `/plan add a health endpoint` (অথবা `Shift+Tab` → **Plan**) |
@@ -741,7 +740,7 @@ npm run selftest
 | `npm test` | বিল্ড + ইউনিট স্যুটসমূহ |
 | `npm run selftest` | বিল্ড + আপনার সংরক্ষিত কী এবং প্রোভাইডারের বিরুদ্ধে একটি লাইভ টেস্ট |
 | `npm run typecheck` | শুধু টাইপসমূহ, কোনো emit নেই |
-| `npm run setup` | বিল্ড + `npm link` → আপনার `PATH`-এ `vero` |
+| `npm run setup` | বিল্ড + `npm link` → আপনার `PATH`-এ `veronica` |
 | `node dist/src/index.js --check` | কনফিগারেশন + এন্ডপয়েন্ট বিশ্বাস + সংযোগ |
 
 ### 11.3 গুরুত্বপূর্ণ কোড
@@ -814,7 +813,7 @@ for (const agent of PIPELINE) {
 
 | লক্ষণ | সমাধান |
 | --- | --- |
-| "এন্ডপয়েন্টটি বিশ্বস্ত নয়" | `vero --allow-host <host>` বা `/allowhost <host>` |
+| "এন্ডপয়েন্টটি বিশ্বস্ত নয়" | `veronica --allow-host <host>` বা `/allowhost <host>` |
 | "কোনো মডেল ক্যাটালগ নেই" | প্রোভাইডারের কোনো `/models` এন্ডপয়েন্ট নেই — `/model <id>` দিয়ে আইডি সেট করুন |
 | প্রথম কলে 404 | ক্লায়েন্ট ইতিমধ্যে `/v1` দিয়ে পুনরায় চেষ্টা করে; তবুও ব্যর্থ হলে, URL টি পরীক্ষা করুন |
 | 401 / 403 | ওই এন্ডপয়েন্টের জন্য ভুল কী — `/api` দিয়ে এটি প্রতিস্থাপন করুন |

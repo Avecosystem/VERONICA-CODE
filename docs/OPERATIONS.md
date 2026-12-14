@@ -40,7 +40,7 @@ The base URL is wrong. It must include the API version:
 A host that is not a built-in provider. Acknowledge it once:
 
 ```bash
-vero --allow-host my-gateway.internal
+veronica --allow-host my-gateway.internal
 # or
 export VERONICA_ALLOW_HOST=my-gateway.internal
 ```
@@ -104,9 +104,9 @@ accident. Edit them yourself.
 ## 6. Diagnostics
 
 ```bash
-vero --check              # configuration + connectivity
-vero --list-models        # the provider's model catalogue
-vero --verbose            # writes a debug log next to the config file
+veronica --check              # configuration + connectivity
+veronica --list-models        # the provider's model catalogue
+veronica --verbose            # writes a debug log next to the config file
 ```
 
 The debug log lives next to `config.json` and is created with mode `0600`.
@@ -117,10 +117,10 @@ sharing it.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `vero: command not found` | the global bin directory is not on `PATH` | `npm config get prefix` and add `…/bin` to `PATH` |
+| `veronica: command not found` | the global bin directory is not on `PATH` | `npm config get prefix` and add `…/bin` to `PATH` |
 | `npm install -g` fails with `EACCES` | npm is writing to a root-owned directory | use `nvm`, or install with a user-owned prefix |
-| Windows: `'vero' is not recognized` | the install directory is not on `PATH` | add `%APPDATA%\npm` to `PATH` and open a new terminal |
-| macOS: `zsh: killed` after downloading a bundle | the binary is quarantined | `xattr -d com.apple.quarantine /usr/local/bin/vero` |
+| Windows: `'veronica' is not recognized` | the install directory is not on `PATH` | add `%APPDATA%\npm` to `PATH` and open a new terminal |
+| macOS: `zsh: killed` after downloading a bundle | the binary is quarantined | `xattr -d com.apple.quarantine /usr/local/bin/veronica` |
 
 ## 8. Release checklist
 

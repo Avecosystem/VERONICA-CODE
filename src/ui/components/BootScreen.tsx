@@ -23,7 +23,7 @@ const MEDIUM_WIDTH = 48;
 /**
  * The startup banner.
  *
- * The user asked for the big, colourful wordmark to come back when `vero`
+ * The user asked for the big, colourful wordmark to come back when `veronica`
  * starts, so the very first thing on the screen is the rainbow "VERONICA
  * CODE" block art, centred in the terminal, with the tagline and the version
  * under it. It is replaced by the normal interface as soon as the application

@@ -68,14 +68,14 @@ install_completions() {
 
   BASH_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
   if [ -d "$BASH_DIR" ]; then
-    cp "$COMPLETIONS_DIR/vero.bash" "$BASH_DIR/vero" 2>/dev/null || true
-    printf '  bash completion  %s\n' "$BASH_DIR/vero"
+    cp "$COMPLETIONS_DIR/veronica.bash" "$BASH_DIR/veronica" 2>/dev/null || true
+    printf '  bash completion  %s\n' "$BASH_DIR/veronica"
   fi
 
   FISH_DIR="$HOME/.config/fish/completions"
   if [ -d "$FISH_DIR" ]; then
-    cp "$COMPLETIONS_DIR/vero.fish" "$FISH_DIR/vero.fish" 2>/dev/null || true
-    printf '  fish completion  %s\n' "$FISH_DIR/vero.fish"
+    cp "$COMPLETIONS_DIR/veronica.fish" "$FISH_DIR/veronica.fish" 2>/dev/null || true
+    printf '  fish completion  %s\n' "$FISH_DIR/veronica.fish"
   fi
 }
 
@@ -83,6 +83,6 @@ printf '  Installing the shell completions…\n'
 install_completions
 
 printf '\n  Done. Open a new terminal (or reload your shell) and run:\n\n'
-printf '      vero --help\n'
-printf '      veronica        # the same program, two more names\n\n'
+printf '      veronica --help\n'
+printf '      veronica        # the one and only name\n\n'
 printf '  Uninstall with: npm uninstall -g veronica-code\n\n'

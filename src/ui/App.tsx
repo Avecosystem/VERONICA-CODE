@@ -107,7 +107,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   /**
    * The startup banner.
    *
-   * The user asked for the big, colourful wordmark to come back when `vero`
+   * The user asked for the big, colourful wordmark to come back when `veronica`
    * starts, so the first thing on the screen is the rainbow banner. It is
    * replaced by the normal interface as soon as the application is ready.
    */

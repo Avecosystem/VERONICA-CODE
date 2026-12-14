@@ -126,7 +126,7 @@ function mockContext(root: string): {
 const SILENT = new Set(['skills', 'key', 'setup', 'clear', 'quit']);
 
 test('every registered skill runs without throwing and answers', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-skills-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-skills-'));
   fs.writeFileSync(path.join(root, 'index.html'), '<h1>hello</h1>');
   fs.writeFileSync(path.join(root, 'README.md'), '# demo');
 
@@ -154,7 +154,7 @@ test('every registered skill runs without throwing and answers', async () => {
 });
 
 test('the run skill starts the project and the stop skill ends it', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-run-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-run-'));
   fs.writeFileSync(path.join(root, 'index.html'), '<h1>hello</h1>');
 
   const {context, emitted} = mockContext(root);
@@ -168,7 +168,7 @@ test('the run skill starts the project and the stop skill ends it', async () => 
 });
 
 test('the api skill accepts a URL and switches the API', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-api-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-api-'));
   const {context, emitted, settings} = mockContext(root);
   await allSkills().find((skill) => skill.name === 'api')?.run(context, 'https://api.groq.com/openai/v1');
   const text = emitted.map((entry) => entry.text).join('\n');
@@ -178,7 +178,7 @@ test('the api skill accepts a URL and switches the API', async () => {
 });
 
 test('the provider skill stores the new API', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vero-provider-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-provider-'));
   const {context, settings} = mockContext(root);
   await allSkills().find((skill) => skill.name === 'provider')?.run(context, 'groq');
   assert.equal(settings.provider, 'groq');
