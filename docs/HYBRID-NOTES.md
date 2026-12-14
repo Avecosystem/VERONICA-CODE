@@ -132,6 +132,31 @@ more server in `mcp.json`, and the terminal asks before the agent drives it.
 The client is deliberately small: stdio, newline-delimited JSON, a filtered
 environment, a timeout on every request and a kill when the session ends.
 
+## Round seven — the prompt bar, the modes, the model note and the frozen wordmark
+
+The seventh round was a screen-by-screen list of what was wrong with the
+interface. Every line of it became a rule the code now keeps.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| The white blinking block must be there **from the very start**, and the prompt bar must be optimised | The caret is drawn in front of the placeholder from the first frame and blinks every 530 ms. It never disappears — when it is "off" it is a dim block, so the user always sees where the typing goes. | `src/ui/components/PromptCard.tsx`, `src/ui/App.tsx` |
+| The modes should read **Build / Asking / Talking** | The names changed; the behaviour behind them did not. The ids (`build`, `ask`, `plan`) are still the same. | `src/ui/theme.ts` |
+| "Why is a file being created on my laptop?" | Nothing is created: the tool is installed with `npm link` (`vero`, `veronica`, `veronika` all point at the same binary), and the old desktop launcher is gone. | `package.json`, `install.sh` |
+| The **model must be saved** when an API is added | The model picker writes the model to the config file, adding an API saves the model picked for it, and a restart brings it back. Re-adding the same endpoint no longer replaces the model the user chose. | `src/ui/App.tsx`, `src/ui/providerSwitch.ts` |
+| The provider name was written where it should not be, and the line above the model should say what the **provider publishes** about it | The splash shows the model and the provider's own description of it — its name and its context window — and **nothing** when the provider publishes nothing. The catalogue is read at startup, so the line is there before the first task. | `src/ui/modelDetail.ts`, `src/ui/components/Splash.tsx` |
+| The big **VERONICA CODE** must never change again | The block art is frozen: a test compares it row by row, so a change to one block of the art fails the build. | `tests/round7.test.ts` |
+| The credit under the wordmark | `by Av Ecosystem .. BABE AI`, written exactly as it was given, under the wordmark on the splash and on the startup banner. | `src/ui/theme.ts` |
+
+### The idea behind the model note
+
+A model catalogue carries more than an id. OpenRouter publishes a name and a
+context window for every model, and other providers publish their own kind of
+description. Showing that description is honest: it is the provider's own
+sentence about its own model. Writing one ourselves would be a guess wearing
+the clothes of a fact — so the interface shows what the provider published and
+**nothing at all** when it published nothing. The label is skipped when it
+only repeats the id, because "the model is the model" is not information.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |
