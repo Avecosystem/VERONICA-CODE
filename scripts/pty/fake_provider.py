@@ -16,7 +16,13 @@ import json
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-MODELS = ["fake/model-a", "fake/model-b", "fake/model-c"]
+MODELS = [
+    # The first model publishes a name and a context window, the second only a
+    # name, the third nothing at all — the three cases the interface shows.
+    {"id": "fake/model-a", "object": "model", "name": "Fake Model A (fast)", "context_length": 131072},
+    {"id": "fake/model-b", "object": "model", "name": "Fake Model B"},
+    {"id": "fake/model-c", "object": "model"},
+]
 
 GREETING = re.compile(r"\b(hello|hi|hey|thanks|thank you|who are|what is|explain)\b", re.IGNORECASE)
 
@@ -98,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802 — the name is fixed by BaseHTTPRequestHandler
         if self.path.rstrip("/").endswith("/models"):
-            self._json({"object": "list", "data": [{"id": model, "object": "model"} for model in MODELS]})
+            self._json({"object": "list", "data": MODELS})
             return
         self._json({"error": {"message": "not found"}}, 404)
 

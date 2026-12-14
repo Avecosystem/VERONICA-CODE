@@ -4,6 +4,7 @@ import {test} from 'node:test';
 const {MODES, APP_CREDIT} = await import('../src/ui/theme.js');
 const {renderLogo, logoWidth} = await import('../src/ui/logo.js');
 const {modelDetail} = await import('../src/ui/modelDetail.js');
+const {endpointChanged, modelAfterSwitch} = await import('../src/ui/providerSwitch.js');
 const {splashRows, logoRows} = await import('../src/ui/components/Splash.js');
 
 /**
@@ -63,4 +64,26 @@ test('the model note shows what the provider publishes and nothing else', () => 
   assert.equal(modelDetail(models, 'unknown/model'), '', 'a model that is not in the catalogue');
   assert.equal(modelDetail(models, ''), '');
   assert.equal(modelDetail([], 'fast/model'), '');
+});
+
+test('the saved model survives re-adding the same API', () => {
+  const current = {
+    baseUrl: 'https://openrouter.ai/api/v1',
+    apiStyle: 'openai',
+    authStyle: 'bearer',
+    model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+  };
+
+  // The same endpoint: the model the user chose is kept.
+  assert.equal(endpointChanged(current, {...current}), false);
+  assert.equal(modelAfterSwitch(current, {...current, model: 'other/model'}), current.model);
+
+  // Another endpoint: the old model belongs to the old API and is dropped.
+  const other = {...current, baseUrl: 'https://api.example.com/v1'};
+  assert.equal(endpointChanged(current, other), true);
+  assert.equal(modelAfterSwitch(current, {...other, model: 'other/model'}), 'other/model');
+
+  // Another wire format on the same URL is another endpoint as well.
+  assert.equal(endpointChanged(current, {...current, apiStyle: 'anthropic'}), true);
+  assert.equal(endpointChanged(current, {...current, authStyle: 'x-api-key'}), true);
 });

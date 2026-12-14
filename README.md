@@ -908,6 +908,26 @@ The choice is written to the config file **immediately**, the old model list is
 dropped (a model id belongs to the API that published it) and the catalogue of
 the new API is fetched right away. Nothing is half-switched.
 
+### What the provider says about the model
+
+The line under the model is not written by Veronica Code — it is what the
+provider publishes about that model, taken from its own catalogue:
+
+```
+Build · ~/Desktop/cow · nvidia/nemotron-3-ultra-550b-a55b:free · NVIDIA: Nemotron 3 Ultra (free) · 977k ctx
+```
+
+The provider's own name for the model and its context window are shown when it
+publishes them, and **nothing at all** is shown when it publishes nothing. A
+description that Veronica Code made up itself would be a lie, so it never
+invents one.
+
+The model is **saved** the moment it is chosen: the model picker writes it to
+the config file, adding an API saves the model that was picked for it, and a
+restart brings it back. The catalogue is also read when the app starts, so the
+line above is already there before the first task — quietly, without putting a
+single line on the screen and without changing the model the user chose.
+
 ## 8. Command-line options
 
 ```

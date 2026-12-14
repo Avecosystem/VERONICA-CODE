@@ -152,6 +152,27 @@ def check_caret_blink(session):
     fail("the caret never lit up again:\n" + session.raw[-600:])
 
 
+@check("the model note shows what the provider publishes")
+def check_model_note(session):
+    # The provider publishes a name and a context window for fake/model-a; the
+    # interface shows both — and nothing it did not publish.
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        session.pump(0.4)
+        screen = session.text()
+        if "Fake Model A (fast)" in screen:
+            if "128k ctx" in screen:
+                return
+            fail("the context window of the provider is missing:\n" + screen)
+    fail("the note of the provider never showed up:\n" + session.text()[-800:])
+
+
+@check("the credit sits under the wordmark")
+def check_credit(session):
+    if "by Av Ecosystem .. BABE AI" not in session.text():
+        fail("the credit line is missing:\n" + session.text()[-800:])
+
+
 @check("the X10 wheel scrolls the conversation")
 def check_scroll_x10(session):
     session.send_line("/help")

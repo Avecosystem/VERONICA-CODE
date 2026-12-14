@@ -78,7 +78,7 @@ function friendlyStatusMessage(status: number, body: string): string {
     case 400:
       return `The provider rejected the request (400 Bad Request). ${detail}`;
     case 401:
-      return `Authentication failed (401). Check the API key for this provider. ${detail}`;
+      return `Authentication failed (401). The provider did not accept the key — paste a valid one with /api. ${detail}`;
     case 403:
       return `Access denied (403). The key is valid but not allowed to use this model or endpoint. ${detail}`;
     case 404:

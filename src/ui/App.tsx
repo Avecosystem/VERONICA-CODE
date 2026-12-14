@@ -64,6 +64,7 @@ import {
 import {loadUserSkills, type UserSkillDefinition} from './userSkills.js';
 import {providerDisplayName} from './providerName.js';
 import {modelDetail} from './modelDetail.js';
+import {modelAfterSwitch} from './providerSwitch.js';
 import {MODES, type UiMode} from './theme.js';
 import type {AgentRow, EntryKind, TranscriptEntry} from './types.js';
 
@@ -806,6 +807,10 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
    * The settings are written to disk right away and the model of the old API
    * is dropped — a model id belongs to the API that published it. The model
    * list of the new API is fetched right after (the catalogue effect).
+   *
+   * When the endpoint stays the same — the user only comes back to add the key
+   * again — the model is kept: the user chose it, and a model id belongs to
+   * the API that published it, not to the moment the API was picked.
    */
   const applyProvider = useCallback(
     (entry: ProviderEntry) => {
@@ -839,6 +844,9 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           authStyle: preset.auth,
         };
       }
+
+      // The model the user chose survives a re-run of the same endpoint.
+      next = {...next, model: modelAfterSwitch(current, next)};
 
       settingsRef.current = next;
       setSettings(next);
@@ -979,24 +987,38 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
    * therefore dropped and fetched again from the new endpoint — this is what
    * makes "switch to another API" show that API's models instead of the ones
    * of the previous provider.
+   *
+   * The catalogue is also read on a cold start, but quietly: the wordmark and
+   * the credit line stay on the screen, the model the user saved is kept, and
+   * the note under the model — what the provider publishes about it — is ready
+   * before the first task.
    */
   const catalogueKey = `${settings.baseUrl}|${settings.apiStyle}|${settings.authStyle}|${settings.provider}`;
   const catalogueKeyRef = useRef(catalogueKey);
+  const firstCatalogueRunRef = useRef(true);
 
   useEffect(() => {
-    if (catalogueKeyRef.current === catalogueKey) return;
+    const changed = catalogueKeyRef.current !== catalogueKey;
+    const first = firstCatalogueRunRef.current;
     catalogueKeyRef.current = catalogueKey;
+    firstCatalogueRunRef.current = false;
+    if (!changed && !first) return;
 
     // The models of the old API are of no use to the new one.
-    setModels([]);
-    modelsRef.current = [];
-    setModelQuery('');
-    setModelCursor(0);
-    setModelIndex(0);
-    setModelError('');
+    if (changed) {
+      setModels([]);
+      modelsRef.current = [];
+      setModelQuery('');
+      setModelCursor(0);
+      setModelIndex(0);
+      setModelError('');
+    }
 
     const name = providerDisplayName(settings.provider, settings.baseUrl);
-    pushEntry('system', `API changed to ${name} — fetching its model list…`);
+    if (changed) pushEntry('system', `API changed to ${name} — fetching its model list…`);
+
+    // Without a key there is nothing to fetch — and nothing to complain about.
+    if (!settingsRef.current.apiKey) return;
 
     let cancelled = false;
     const fetchCatalogue = async () => {
@@ -1005,9 +1027,13 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         if (cancelled) return;
         setModels(list);
         modelsRef.current = list;
-        pushEntry('success', `${list.length} model(s) available at ${name}.`);
+        // On a cold start the transcript is still empty, so the wordmark stays
+        // on the screen — the catalogue is read quietly.
+        if (changed) pushEntry('success', `${list.length} model(s) available at ${name}.`);
         const picked = pickDefaultModel(list, {provider: settings.provider, current: settings.model});
-        if (picked && picked !== settings.model) {
+        // The model the user saved is kept; only a changed API replaces it,
+        // because a model id belongs to the API that published it.
+        if (changed && picked && picked !== settings.model) {
           const next = {...settingsRef.current, model: picked};
           settingsRef.current = next;
           setSettings(next);
@@ -1017,6 +1043,8 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       } catch (error) {
         if (cancelled) return;
         const code = (error as {code?: string}).code;
+        // A failed cold-start read is not worth a line on the screen.
+        if (!changed) return;
         pushEntry(
           'system',
           code === 'no-catalogue'
