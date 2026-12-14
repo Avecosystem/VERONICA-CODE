@@ -3,7 +3,7 @@ export type AgentName = (typeof AGENT_NAMES)[number];
 
 export type AgentStatus = 'idle' | 'active' | 'done' | 'failed' | 'blocked' | 'skipped';
 
-export const ACTION_TYPES = ['read_file', 'list_dir', 'write_file', 'run_command'] as const;
+export const ACTION_TYPES = ['read_file', 'list_dir', 'write_file', 'run_command', 'mcp_call'] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
 
 export interface AgentAction {
@@ -12,6 +12,12 @@ export interface AgentAction {
   content?: string;
   command?: string;
   reason?: string;
+  /** The MCP server a `mcp_call` talks to. */
+  server?: string;
+  /** The MCP tool a `mcp_call` runs. */
+  tool?: string;
+  /** The arguments of an MCP tool call. */
+  arguments?: Record<string, unknown>;
 }
 
 /**
@@ -19,13 +25,15 @@ export interface AgentAction {
  *
  * - `answer`: a question, a greeting, an explanation — nothing has to be built.
  * - `clarify`: the request is too vague to plan, one question unblocks it.
+ * - `confirm`: something has to be built, but the Planner asks one question
+ *   first and only plans once the user has answered it.
  * - `build`: something has to be made, changed or fixed.
  *
  * The Planner decides this in its first turn. Everything else in the pipeline
  * only happens for `build`, so a normal chat message costs one model call
  * instead of four.
  */
-export type TaskIntent = 'answer' | 'clarify' | 'build';
+export type TaskIntent = 'answer' | 'clarify' | 'confirm' | 'build';
 
 export interface PlanStep {
   /** The file this step creates or changes. */
@@ -78,6 +86,32 @@ export interface ChoiceGate {
   request(request: ChoiceRequest): Promise<AgentOption | null>;
 }
 
+/**
+ * A question the Planner asks before it plans.
+ *
+ * The user asked for this explicitly: when a task is going to build something,
+ * the agent asks one question first and waits for the answer. The answer goes
+ * back into the Planner's conversation, so the plan is built around what the
+ * user really wanted.
+ */
+export interface QuestionRequest {
+  id: string;
+  /** The question, e.g. "Which stack should the app use?". */
+  question: string;
+  /** Optional extra context. */
+  detail?: string;
+}
+
+/**
+ * The question gate.
+ *
+ * It returns the answer of the user, or `null` when the question was
+ * cancelled.
+ */
+export interface QuestionGate {
+  request(request: QuestionRequest): Promise<string | null>;
+}
+
 export interface AgentTurn {
   thought: string;
   summary?: string;
@@ -100,7 +134,7 @@ export interface AgentTurn {
 
 export interface ApprovalRequest {
   id: string;
-  kind: 'file' | 'command';
+  kind: 'file' | 'command' | 'mcp';
   title: string;
   detail: string;
   path?: string;
@@ -119,6 +153,9 @@ export type OrchestratorEvent =
   | {type: 'approval-resolved'; request: ApprovalRequest; approved: boolean}
   | {type: 'choice'; request: ChoiceRequest}
   | {type: 'choice-resolved'; request: ChoiceRequest; option: AgentOption | null}
+  | {type: 'question'; request: QuestionRequest}
+  | {type: 'question-resolved'; request: QuestionRequest; answer: string | null}
+  | {type: 'repair'; agent: AgentName; attempt: number; detail: string}
   | {type: 'plan'; plan: PlanDocument}
   | {type: 'log'; text: string}
   | {type: 'done'; summary: string}
@@ -180,6 +217,11 @@ export function parseAgentTurn(raw: string): AgentTurn {
       if (typeof action.content === 'string') normalised.content = action.content;
       if (typeof action.command === 'string') normalised.command = action.command;
       if (typeof action.reason === 'string') normalised.reason = action.reason;
+      if (typeof action.server === 'string') normalised.server = action.server;
+      if (typeof action.tool === 'string') normalised.tool = action.tool;
+      if (action.arguments && typeof action.arguments === 'object' && !Array.isArray(action.arguments)) {
+        normalised.arguments = action.arguments as Record<string, unknown>;
+      }
       actions.push(normalised);
     }
   }
@@ -233,11 +275,24 @@ export function parseOptions(value: unknown): AgentOption[] | undefined {
 function parseIntent(value: unknown): TaskIntent | undefined {
   if (typeof value !== 'string') return undefined;
   const intent = value.trim().toLowerCase();
-  if (intent === 'answer' || intent === 'clarify' || intent === 'build') return intent;
+  if (intent === 'answer' || intent === 'clarify' || intent === 'confirm' || intent === 'build') return intent;
   // Models like to write "build_task" or "question"; accept the obvious ones.
   if (intent.startsWith('build') || intent.startsWith('code') || intent.startsWith('implement')) return 'build';
   if (intent.startsWith('clarif')) return 'clarify';
+  // "confirm" is the gate the user asked for: the Planner asks one question
+  // before it plans. The other spellings are the same gate with a different
+  // word.
+  if (
+    intent.startsWith('confirm') ||
+    intent.startsWith('question_before') ||
+    intent.startsWith('question_first') ||
+    intent.startsWith('ask_before')
+  ) {
+    return 'confirm';
+  }
+  // A plain question the user asked is a chat request, not the gate.
   if (intent.startsWith('answer') || intent.startsWith('question') || intent.startsWith('chat')) return 'answer';
+  if (intent.startsWith('ask')) return 'answer';
   return undefined;
 }
 

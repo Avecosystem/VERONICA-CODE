@@ -30,6 +30,8 @@ import type {LlmClient} from '../llm/client.js';
 import type {ModelEntry} from '../llm/types.js';
 import {checkCommand} from '../safety/commands.js';
 import {validateEndpoint} from '../safety/endpoint.js';
+import {loadMcpServers, mcpConfigPath, removeMcpServer, upsertMcpServer} from '../mcp/config.js';
+import {ensureMcpServer, mcpStatus, stopMcpServer} from '../mcp/registry.js';
 import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
 import {runCommand} from '../tools/exec.js';
 import {readTextFile} from '../tools/fsTools.js';
@@ -979,6 +981,121 @@ export const SKILLS: Skill[] = [
       } catch (error) {
         line(context, `ERROR: ${error instanceof Error ? error.message : String(error)}`);
       }
+    },
+  },
+  {
+    name: 'mcp',
+    description: 'Manage MCP servers — the agent can use a browser this way',
+    usage: '[list | add <name> <command> [args…] | remove <name> | tools <name>]',
+    category: 'agent',
+    async run(context, argument) {
+      const value = argument.trim();
+      const [head = '', ...rest] = value.split(/\s+/);
+
+      if (!head || head === 'list') {
+        const servers = mcpStatus();
+        if (servers.length === 0) {
+          line(context, 'No MCP server is configured.');
+          line(context, 'Add a browser with: /mcp add browser npx -y @playwright/mcp@latest');
+          line(context, 'Every tool call is still shown to you for approval.');
+          return;
+        }
+        line(context, '── MCP servers ──');
+        for (const server of servers) {
+          const state = server.running ? 'running' : server.error ? `error: ${server.error}` : 'stopped';
+          const tools = server.tools.length ? ` · ${server.tools.length} tool(s)` : '';
+          line(context, `${server.name.padEnd(14)} ${state}${tools}`);
+        }
+        line(context, 'The tools of one server: /mcp tools <name>');
+        return;
+      }
+
+      if (head === 'add') {
+        const [name = '', command = '', ...args] = rest;
+        if (!name || !command) {
+          line(context, 'Usage: /mcp add <name> <command> [args…]');
+          line(context, 'Example: /mcp add browser npx -y @playwright/mcp@latest');
+          return;
+        }
+        const request: ApprovalRequest = {
+          id: `mcp-add-${Date.now()}`,
+          kind: 'file',
+          title: `Add the MCP server "${name}"`,
+          detail:
+            'The server is a program on this machine and runs with your rights. It starts only when the agent needs it.',
+          path: mcpConfigPath(),
+          preview: [`${name}: ${[command, ...args].join(' ')}`, `file: ${mcpConfigPath()}`],
+        };
+        const approved = await context.gate.request(request);
+        if (!approved) {
+          line(context, 'DENIED: the MCP server was not added.');
+          return;
+        }
+        upsertMcpServer({name, command, args});
+        line(context, `added the MCP server "${name}" — ${[command, ...args].join(' ')}`);
+        line(context, 'The agent may use its tools now; every call is still shown to you for approval.');
+        return;
+      }
+
+      if (head === 'remove') {
+        const name = rest[0] ?? '';
+        if (!name) {
+          line(context, 'Usage: /mcp remove <name>');
+          return;
+        }
+        const request: ApprovalRequest = {
+          id: `mcp-remove-${Date.now()}`,
+          kind: 'file',
+          title: `Remove the MCP server "${name}"`,
+          detail: 'The configuration file of the MCP servers is changed.',
+          path: mcpConfigPath(),
+          preview: [`file: ${mcpConfigPath()}`],
+        };
+        const approved = await context.gate.request(request);
+        if (!approved) {
+          line(context, 'DENIED: nothing was removed.');
+          return;
+        }
+        const removed = removeMcpServer(name);
+        await stopMcpServer(name);
+        line(
+          context,
+          removed ? `removed the MCP server "${name}".` : `there was no MCP server called "${name}".`,
+        );
+        return;
+      }
+
+      if (head === 'tools') {
+        const name = rest[0] ?? '';
+        if (!name) {
+          line(context, 'Usage: /mcp tools <name>');
+          return;
+        }
+        const config = loadMcpServers()[name];
+        if (!config) {
+          line(context, `There is no MCP server called "${name}".`);
+          line(context, 'Add one with /mcp add <name> <command> [args…].');
+          return;
+        }
+        line(context, `starting "${name}"…`);
+        try {
+          const client = await ensureMcpServer(config);
+          const tools = client.availableTools;
+          if (tools.length === 0) {
+            line(context, `The server "${name}" has no tools.`);
+            return;
+          }
+          line(context, `── ${name}: ${tools.length} tool(s) ──`);
+          for (const tool of tools) {
+            line(context, `${tool.name}${tool.description ? ` — ${tool.description}` : ''}`);
+          }
+        } catch (error) {
+          line(context, `ERROR: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        return;
+      }
+
+      line(context, 'Usage: /mcp [list | add <name> <command> [args…] | remove <name> | tools <name>]');
     },
   },
 ];

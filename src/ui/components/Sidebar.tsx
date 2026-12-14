@@ -7,6 +7,9 @@ import type {PreviewState} from '../../tools/preview.js';
 import {fitText} from '../fit.js';
 import {theme} from '../theme.js';
 
+/** The blocks of the sidebar the user can open. */
+export type SidebarItem = 'server' | 'provider' | 'model';
+
 export interface SidebarProps {
   rows: AgentRow[];
   task: string;
@@ -24,6 +27,10 @@ export interface SidebarProps {
   preview?: PreviewState | null;
   /** Rows reserved for the sidebar (the same band as the transcript). */
   height?: number;
+  /** True while the sidebar owns the keyboard. */
+  focused?: boolean;
+  /** The block that is selected while the sidebar is focused. */
+  selected?: SidebarItem;
 }
 
 /**
@@ -56,9 +63,12 @@ function row(status: AgentRow['status']): {glyph: string; colour: string} {
  * conversation keeps the full width on small ones.
  *
  * The column is deliberately compact: it has to fit next to the transcript
- * even while the approval dialog is open. Every line is cut to the width of
- * the column instead of wrapping, because a wrapped line would push the
- * rows below it out of view.
+ * even while the approval dialog is open. Every line is cut to the width of the
+ * column instead of wrapping, because a wrapped line would push the rows
+ * below it out of view.
+ *
+ * The column can also be focused (ctrl+g): the provider and the model become
+ * selectable there, so the API can be changed without knowing a command.
  */
 export function Sidebar({
   rows,
@@ -73,6 +83,8 @@ export function Sidebar({
   plan,
   preview,
   height,
+  focused = false,
+  selected = 'provider',
 }: SidebarProps): React.ReactElement {
   const estimatedTokens = Math.round(transcriptChars / 4);
   const contentRows = Math.max(1, (height ?? 24) - 2);
@@ -165,29 +177,50 @@ export function Sidebar({
   );
 
   if (preview) {
+    const serverActive = focused && selected === 'server';
     blocks.push(
       <Text key="server-head" color={theme.faint}>
         SERVER
       </Text>,
-      <Text key="server" color={theme.success}>
-        {fitText(preview.url || preview.command, SIDEBAR_CONTENT)}
-      </Text>,
+      <Box key="server">
+        <Text color={serverActive ? theme.orangeBright : theme.faint}>{serverActive ? '▸ ' : '  '}</Text>
+        <Text color={serverActive ? theme.orangeBright : theme.success}>
+          {fitText(preview.url || preview.command, SIDEBAR_CONTENT - 2)}
+        </Text>
+      </Box>,
       <Text key="server-hint" color={theme.faint}>
         /stop ends it
       </Text>,
     );
   }
 
+  const providerActive = focused && selected === 'provider';
   blocks.push(
     <Text key="provider-head" color={theme.faint}>
       PROVIDER
     </Text>,
-    <Text key="provider" color={theme.text}>
-      {fitText(`${provider} · ${model || 'no model'}`, SIDEBAR_CONTENT)}
-    </Text>,
+    <Box key="provider">
+      <Text color={providerActive ? theme.orangeBright : theme.faint}>{providerActive ? '▸ ' : '  '}</Text>
+      <Text color={providerActive ? theme.orangeBright : theme.text}>
+        {fitText(provider || 'no provider', SIDEBAR_CONTENT - 2)}
+      </Text>
+    </Box>,
     <Text key="endpoint" color={theme.faint}>
-      {fitText(endpoint.replace(/^https?:\/\//, ''), SIDEBAR_CONTENT)}
+      {fitText(`  ${endpoint.replace(/^https?:\/\//, '')}`, SIDEBAR_CONTENT)}
     </Text>,
+  );
+
+  const modelActive = focused && selected === 'model';
+  blocks.push(
+    <Text key="model-head" color={theme.faint}>
+      MODEL
+    </Text>,
+    <Box key="model">
+      <Text color={modelActive ? theme.orangeBright : theme.faint}>{modelActive ? '▸ ' : '  '}</Text>
+      <Text color={modelActive ? theme.orangeBright : theme.text}>
+        {fitText(model || 'no model', SIDEBAR_CONTENT - 2)}
+      </Text>
+    </Box>,
   );
 
   blocks.push(
@@ -199,12 +232,20 @@ export function Sidebar({
     </Text>,
   );
 
+  if (focused) {
+    blocks.push(
+      <Text key="focus-hint" color={theme.info}>
+        ctrl+g back · ↑↓ move · enter open
+      </Text>,
+    );
+  }
+
   return (
     <Box
       flexDirection="column"
       alignSelf="flex-start"
       borderStyle="round"
-      borderColor={theme.borderDim}
+      borderColor={focused ? theme.orange : theme.borderDim}
       paddingX={1}
       width={SIDEBAR_CONTENT}
       flexShrink={0}

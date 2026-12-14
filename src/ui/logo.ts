@@ -135,3 +135,49 @@ export function gradientColors(count: number, from: string, to: string): string[
 
 /** The brand ramp of the wordmark. */
 export const LOGO_GRADIENT: readonly [string, string] = ['#FF7A18', '#FF3D71'];
+
+/**
+ * The rainbow of the wordmark.
+ *
+ * The user asked for a multicolour banner, so the splash does not fade from
+ * orange to rose any more — it walks through the whole spectrum, one hue per
+ * column of the block art.
+ */
+export const RAINBOW: readonly string[] = [
+  '#FF3D71', // rose
+  '#FF7A18', // orange
+  '#FBBF24', // amber
+  '#4ADE80', // green
+  '#22D3EE', // cyan
+  '#60A5FA', // blue
+  '#A78BFA', // violet
+];
+
+/**
+ * A colour per column, walking through the rainbow.
+ *
+ * The stops are interpolated in RGB, so the banner fades from one hue into the
+ * next instead of jumping. The ramp repeats when there are more columns than
+ * stops, which keeps a very wide terminal colourful from the first character to
+ * the last.
+ */
+export function rainbowColors(count: number): string[] {
+  const total = Math.max(1, Math.floor(count));
+  const stops = RAINBOW;
+  const segments = stops.length;
+  const colors: string[] = [];
+  for (let index = 0; index < total; index += 1) {
+    const position = (index / total) * segments;
+    const lowerIndex = Math.floor(position) % segments;
+    const upperIndex = (lowerIndex + 1) % segments;
+    const ratio = position - Math.floor(position);
+    const lower = hexToRgb(stops[lowerIndex] ?? stops[0] ?? '#FF7A18');
+    const upper = hexToRgb(stops[upperIndex] ?? stops[0] ?? '#FF7A18');
+    colors.push(
+      `#${toHex(lower.r + (upper.r - lower.r) * ratio)}${toHex(lower.g + (upper.g - lower.g) * ratio)}${toHex(
+        lower.b + (upper.b - lower.b) * ratio,
+      )}`,
+    );
+  }
+  return colors;
+}

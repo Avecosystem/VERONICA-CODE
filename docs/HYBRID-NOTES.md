@@ -98,17 +98,52 @@ which API is in use. The stored provider id is an implementation detail; the
 endpoint is the fact. So the name is derived from the endpoint, the catalogue
 is refetched from it, and a switch is written to disk before it is announced.
 
+## Round six — the rainbow, the question, the repair and the browser
+
+The sixth round came as a list of complaints about the real application. Each
+one turned into a rule that the code now keeps.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| The big **VERONICA CODE** wordmark was gone, and it has to be **rainbow** | The startup banner draws the block wordmark in the full spectrum — one hue per column of the art — and adapts to the terminal width. | `src/ui/logo.ts`, `src/ui/components/BootScreen.tsx` |
+| "Make an app" must **ask first** | A new `confirm` intent: the Planner asks one question, the answer goes back into its own conversation, and only then is the plan made. A question costs one model call; a build costs a question first. | `src/agents/types.ts`, `src/agents/orchestrator.ts`, `src/agents/prompts.ts` |
+| The generated site must carry **real CSS** | A shared `STYLE_RULES` block for the Planner and the Coder: a stylesheet of its own, `:root` custom properties, grid/flex, `clamp()`, a mobile breakpoint, `:hover` / `:focus-visible` / `:disabled`, `prefers-color-scheme` and `prefers-reduced-motion`. | `src/agents/prompts.ts`, `src/ui/skillPacks.ts` |
+| The **provider** in the sidebar was a fixed label | The sidebar became a control panel: `Ctrl+G` focuses it, `↑`/`↓` move between SERVER, PROVIDER and MODEL, `Enter` opens. The provider picker lists every preset and turns a typed URL into an endpoint. | `src/ui/components/Sidebar.tsx`, `src/ui/components/ProviderPicker.tsx` |
+| "Wherever there is an error, **fix it and run it again**" | The self-healing loop lives inside the Executor: a failed command becomes a repair pass, the Executor may write the file that fixes the cause (still behind the gate) and runs the command again — up to three times. The pipeline stays linear. | `src/agents/orchestrator.ts` |
+| "Add a **browser MCP** so the agent can use a browser" | A small MCP client (JSON-RPC over stdio, filtered environment, timeouts), a `mcp.json` with owner-only permissions, an `mcp_call` action and a `/mcp` skill. **Every** tool call is approved by the user. | `src/mcp/`, `src/agents/orchestrator.ts`, `/mcp` |
+
+### The idea behind the self-healing loop
+
+opencode and Kimi Code both let the agent keep working until the task is done.
+The temptation is to make the pipeline cyclic — send the failure back to the
+Coder. We did not: the pipeline is still strictly forward-only, and the repair
+happens **inside** the Executor stage. The difference matters, because a
+backward transition would give the Reviewer and the Planner new powers they do
+not have today. The repair pass has exactly one extra power — it may write the
+file that fixes the command it just ran — and that power is gone as soon as the
+command passes.
+
+### The idea behind the MCP client
+
+Kimi Code's MCP integration was the reference, but its permission model is the
+part worth copying: a server is something the **user** chose, and every call is
+shown before it happens. So the browser is not a built-in feature — it is one
+more server in `mcp.json`, and the terminal asks before the agent drives it.
+The client is deliberately small: stdio, newline-delimited JSON, a filtered
+environment, a timeout on every request and a kill when the session ends.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |
 | --- | --- |
 | Client/server split with a web UI | The product is a terminal tool. A server adds a process, a port and an attack surface for no user benefit here. |
 | Plugin marketplace | Installing arbitrary code is the opposite of the approval-gate design. Skills are data, not code. |
-| MCP client | Valuable, but it needs a permission model for every server. It should be designed together with the gate, not bolted on. |
+| MCP client | **Adopted in round six** — see the browser MCP above: a small stdio client, user-chosen servers, every call approved. |
 | ACP / IDE protocol | A separate product surface. The CLI works in any terminal today. |
 | Video input | The provider layer supports text only; adding a media pipeline is a different project. |
 | Subagent fan-out | The four-stage pipeline is deliberately linear and predictable. Parallel workers would break the cost and safety model. |
 | Auto-approving writes | The approval gate is the product. The fix for "too many prompts" is a better plan, not a silent write. |
+| A browser engine inside this project | The MCP client speaks to the existing open-source servers instead of shipping a second Chromium. |
 
 ## The shape of the hybrid
 

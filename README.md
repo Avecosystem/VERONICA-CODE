@@ -70,7 +70,7 @@ cannot re-plan. If a stage fails, the run stops and says why.
 | **Planner** | list directories, read files, produce an ordered plan | write files, run commands |
 | **Coder** | read files, propose file writes (each needs approval) | run commands |
 | **Reviewer** | read files, report bugs and edge cases | write files, run commands |
-| **Executor** | read files, propose verification commands (each needs approval) | write files |
+| **Executor** | read files, propose verification commands (each needs approval), and **write the file that fixes a failed command** | write anything else |
 
 Inside a stage the agent may use tools for a bounded number of turns, so a
 confused model cannot loop forever.
@@ -84,11 +84,57 @@ of request it is. It answers in the same turn, so there is no extra call:
 | --- | --- | --- |
 | `answer` | a question, a greeting, "explain this" | the **Planner answers** and the run ends — the Coder, Reviewer and Executor are marked *skipped* |
 | `clarify` | something too vague to plan ("make something") | the Planner asks **one** short question and stops |
-| `build` | "make a website", "fix this bug", "add a test" | the full pipeline runs: plan → code → review → verify |
+| `confirm` | "make me an app", "build a website" | the Planner asks **one** question — the stack, the look, the scope — and waits for your answer |
+| `build` | "fix this bug", "add a test", "now with React" | the full pipeline runs: plan → code → review → verify |
 
 So a normal message costs **one** model call instead of four, and the work you
 asked for is never mixed with three agents repeating "please describe the
 task" back at you.
+
+### The agent asks before it builds
+
+When you ask for something to be made, the Planner does **not** start writing.
+It asks one question first — the one thing that really changes the result — and
+the terminal shows it right where you type:
+
+```
+you        make me a website for the BMW M4
+· planner started
+│ planner  Which stack should the site use — plain HTML or React?
+✓ planner is waiting for your answer
+you        plain HTML, no framework
+✓ planner finished: a one page site for the M4
+· coder started
+```
+
+Your answer goes back into the Planner's own conversation, so the plan is built
+around what you really wanted. The Planner asks **at most twice** and never asks
+again after you have chosen a path — a gate that nags is worse than no gate.
+
+Ordinary conversation is untouched: "hi", "what is a closure?" and "explain this
+file" are answered by the Planner in one turn, with no question in between.
+
+### The self-healing loop
+
+A failing test is not the end of a run. When a verification command exits with
+an error, the **Executor repairs it and runs it again** — up to three times:
+
+```
+· executor started
+│ executor  running the tests
+✗ COMMAND npm test → exit code 1 (412ms)
+│           Error: Cannot find module './answer.js'
+· executor repairing the failed command (1/3)
+│ executor  the import was wrong — fixing it and running the tests again
+✓ COMMAND npm test → exit code 0 (388ms)
+✓ executor finished: the tests pass (repaired 1 time(s) after a failed command)
+```
+
+The repair pass is the only moment when the Executor may write a file, and even
+then every write goes through the normal approval gate — you still press `y`.
+The pipeline itself stays strictly linear: the repair happens *inside* the
+Executor stage, the Reviewer is never sent backwards, and the run always ends
+with a readable summary of how many repairs it took.
 
 ```
 you        hi
@@ -214,7 +260,11 @@ always says which folder the next task will touch. Switch later with
 `/workspace`, or pass `--workspace <dir>` to skip the question entirely.
 
 Start the tool and the banner comes up — the name is drawn as a block wordmark
-that fades from orange to rose, and it adapts to the width of the terminal:
+in **full colour**: every column of the art walks through the rainbow, from
+rose through orange, amber, green, cyan and blue to violet. It adapts to the
+width of the terminal (one line on a wide screen, two stacked words on a
+medium one, a plain coloured name on a narrow one), and any key press brings
+the interface up right away:
 
 ```
               █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████
@@ -222,6 +272,7 @@ that fades from orange to rose, and it adapts to the width of the terminal:
               █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████
                █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █
                 █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████
+        the terminal coding agent · v0.1.0
 Planner → Coder → Reviewer → Executor  ·  openrouter · openai/gpt-4o-mini
 • Describe a task — the pipeline plans, codes, reviews and runs it.
 • Nothing is written or executed without your approval.
@@ -389,6 +440,7 @@ your message.
 | --- | --- |
 | `Enter` | send the prompt / confirm a field / take the pre-selected option |
 | `/` or `Ctrl+P` | open the command palette |
+| `Ctrl+G` | focus the **sidebar** — then `↑`/`↓` move between SERVER, PROVIDER and MODEL, `Enter` opens |
 | `Tab` | complete the selected command |
 | `↑` / `↓` | walk through the prompt history (and through the palette) — with an **empty prompt** they scroll the conversation |
 | `←` / `→` | move the caret inside the prompt |
@@ -412,7 +464,7 @@ one-line description.
 | **Session** | `/help` `/skills` `/status` `/doctor` `/context` `/history` `/clear` `/quit` `/version` `/setup` `/skill` |
 | **Provider** | `/providers` `/provider` `/endpoint` `/models` `/use` `/model` `/key` `/api` `/save` `/allowhost` |
 | **Workspace** | `/workspace` `/files` `/read` `/diff` `/git` `/run` `/stop` `/test` |
-| **Agents** | `/plan` `/ask` `/review` `/explain` |
+| **Agents** | `/plan` `/ask` `/review` `/explain` `/mcp` |
 | **Language** | `/languages` `/lang` `/translate-readme` |
 | **Build skills** | `/web` `/site` `/app` `/uiux` `/integrate` `/fix` `/init` |
 | **Your own** | every skill you wrote or installed, by its name |
@@ -452,6 +504,7 @@ one-line description.
 | `/ask <question>` | ask the model a question — no tools, no changes |
 | `/review [task]` | run the Reviewer agent over the current workspace |
 | `/explain <path>` | explain a file in the workspace |
+| `/mcp [list\|add\|remove\|tools]` | manage the MCP servers the agent may use (see below) |
 | `/languages` | list every language the agents can write, with the file extensions |
 | `/lang <id\|auto>` | pin the language of the next work (for example `/lang rust`) |
 | `/translate-readme [language]` | translate the README of this workspace (the code blocks stay untouched) |
@@ -487,6 +540,63 @@ The approval gate still stands in front of it, and the built-in server serves
 the workspace only: it never leaves the folder and never hands out a
 credential file. The sidebar shows the address while it runs, and `/stop`
 ends it.
+
+### The browser MCP — the agent can look at what it built
+
+A website that was never opened is a website that was never tested. With an MCP
+server connected, the agent can drive a real browser itself: open the page it
+just wrote, read the console, click through a flow, take a screenshot.
+
+**Why MCP and not a built-in browser?** Because the browser is a *tool*, and the
+tool ecosystem for MCP servers is large and open — Playwright, Chrome DevTools,
+Puppeteer, Lighthouse, Sentry, Figma. One small client speaks to all of them,
+instead of a browser engine baked into this project.
+
+**Why it is still safe.** The trust boundary is deliberately narrow:
+
+| Rule | What it means |
+| --- | --- |
+| You choose the servers | `/mcp add browser npx -y @playwright/mcp@latest` — nothing is pre-installed, nothing runs behind your back |
+| The server is a local program | it is started as a child process without a shell, with a filtered environment (no API key of this tool leaks into it) |
+| **Every call is approved** | the terminal asks before each tool call and shows the server, the tool and the arguments — a browser that opens pages on its own is a browser that can reach anything |
+| It is bounded | 30 s to start, 120 s per call, and the server is killed when the session ends |
+| It only touches your machine | the client speaks MCP over stdio; nothing is uploaded anywhere |
+
+```
+you      /mcp add browser npx -y @playwright/mcp@latest
+╭─ APPROVAL REQUIRED · FILE CHANGE ───────────────────────────────╮
+│ Add the MCP server "browser"                                   │
+│ The server is a program on this machine and runs with your      │
+│ rights. It starts only when the agent needs it.                │
+│ path: …/Application Support/veronica-code/mcp.json             │
+│ [y] approve   [n] deny                                          │
+╰──────────────────────────────────────────────────────────────────╯
+added the MCP server "browser" — npx -y @playwright/mcp@latest
+```
+
+The list lives in `mcp.json` next to your API configuration, with owner-only
+permissions:
+
+| Command | What it does |
+| --- | --- |
+| `/mcp` or `/mcp list` | every configured server and whether it is running |
+| `/mcp add <name> <command> [args…]` | add a server (after approval) |
+| `/mcp remove <name>` | remove a server (after approval) |
+| `/mcp tools <name>` | start the server and list its tools |
+
+When the agent wants to use one, the terminal shows it first:
+
+```
+╭─ APPROVAL REQUIRED · MCP ───────────────────────────────────────╮
+│ MCP browser · browser_navigate                                  │
+│ The agent wants to look at the page it just built.              │
+│ url: http://127.0.0.1:4173/                                    │
+│ [y] approve   [n] deny                                          │
+╰──────────────────────────────────────────────────────────────────╯
+```
+
+Decline it and the agent simply continues without the browser — the run never
+breaks because a tool was refused.
 
 ### Your own skills
 
@@ -554,6 +664,26 @@ without a long explanation:
 They run through the normal four-agent pipeline, so the approval gate still
 applies to every write. The briefs ask for the **whole** first version in one
 run; refinement comes after it works.
+
+#### The CSS rule
+
+Every generated interface ships **real CSS**, not bare markup with a few inline
+styles. This is enforced in the Planner and Coder prompts, not left to the
+model's taste:
+
+- the styles live in their own file (`styles.css`, `app.css`) — never mixed
+  into a JavaScript or TypeScript file;
+- the colours, spacing, radii and the type scale are **custom properties** in
+  `:root`, and every value comes from that scale;
+- the layout uses **grid or flex**, the type uses **`clamp()`**, and there is
+  at least one **mobile breakpoint**;
+- every interactive element has `:hover`, `:focus-visible` and `:disabled`
+  states;
+- a dark mode is wired with `prefers-color-scheme` when the design has one, and
+  animations respect `prefers-reduced-motion`.
+
+That is the difference between a page that *works* and a page that looks
+finished — the same bar the open-source agents set.
 
 ### Languages
 
@@ -723,6 +853,38 @@ export VERONICA_ALLOW_HOST=my-gateway.internal
 
 Loopback addresses (`127.0.0.1`, `localhost`) are trusted automatically, which
 makes local models work with no extra ceremony.
+
+### Changing the provider from the sidebar
+
+The sidebar is not a read-out — it is a control panel. Press `Ctrl+G` and it
+lights up:
+
+```
+┌─ SIDEBAR ──────────────┐
+│ PIPELINE  4 agents      │
+│ SERVER    running       │
+│ ▸ PROVIDER  Groq        │
+│ ▸ MODEL     llama-3.3…  │
+└─────────────────────────┘
+```
+
+`↑` / `↓` move between **SERVER**, **PROVIDER** and **MODEL**, `Enter` opens the
+one you are on and `Esc` (or `Ctrl+G` again) goes back. `PROVIDER` opens the
+provider picker: every preset, the one in use marked with *current*, and a
+search field. Typing a **full URL** switches to that endpoint, so every API in
+the world is one keystroke away:
+
+```
+provider  choose the API              20 matches
+search    https://api.groq.com/openai/v1
+  ❯ Use this endpoint        api.groq.com/openai/v1
+    Groq                     api.groq.com/openai/v1
+    OpenRouter               openrouter.ai/api/v1
+```
+
+The choice is written to the config file **immediately**, the old model list is
+dropped (a model id belongs to the API that published it) and the catalogue of
+the new API is fetched right away. Nothing is half-switched.
 
 ## 8. Command-line options
 
@@ -931,14 +1093,17 @@ terminal sends them:
 npm run pty:regression
 ```
 
-It proves the four things that could only be seen on a screen:
+It proves the things that could only be seen on a screen:
 
+- the **rainbow wordmark** is drawn when the app starts;
 - the **wheel scrolls the conversation** in both encodings (X10, the one macOS
   Terminal.app sends, and SGR), reaches the top of the transcript and follows
   the newest line again;
 - a **bare `/` opens the palette** and never prints `unknown command`;
 - **`/api <url>`** switches the API, shows the new endpoint, reads the **new**
   catalogue and saves the choice;
+- **`ctrl+g` focuses the sidebar** and the **provider picker** opens from it;
+- **`/mcp`** answers even when no server is configured;
 - **`/run`** starts the project, prints the address, and **`/stop`** ends it.
 
 The fake provider lives in `scripts/pty/` next to the harness, so the whole
@@ -973,7 +1138,9 @@ checks passed` and exits non-zero if anything is broken.
 | Open the full setup wizard | `/setup` inside the TUI |
 | Change the model | `/model` opens the picker (search + enter), `/model <id>` sets it directly, `/use <n>` picks the nth model |
 | Ask a question without touching your files | just type it — the Planner answers and the Coder never starts |
-| Ask for something to be built | "make a BMW website in this folder" — the full pipeline runs, every write asks for approval |
+| Ask for something to be built | "make a BMW website in this folder" — the Planner asks **one** question first, then the full pipeline runs and every write asks for approval |
+| Change the provider without a command | `Ctrl+G` focuses the sidebar → `↑`/`↓` to **PROVIDER** → `Enter` opens the picker → type a URL for any endpoint |
+| Let the agent look at the page it built | `/mcp add browser npx -y @playwright/mcp@latest` — every browser call still asks for approval |
 | Make sure the whole thing works | `npm run selftest` |
 | Check only the configuration and the connection | `vero --check` |
 | Switch to another provider | `vero --provider anthropic --base-url https://api.anthropic.com/v1 --api-style anthropic --auth-style x-api-key --configure` |
@@ -1000,7 +1167,7 @@ checks passed` and exits non-zero if anything is broken.
 | --- | --- |
 | `npm run build` | clean → `tsc` → `dist/` |
 | `npm test` | build + the unit suites |
-| `npm run pty:regression` | build + the terminal regression (wheel, palette, API switch, `/run`) |
+| `npm run pty:regression` | build + the terminal regression (banner, wheel, palette, API switch, sidebar, `/mcp`, `/run`) |
 | `npm run selftest` | build + a live test against your stored key and provider |
 | `npm run typecheck` | types only, no emit |
 | `npm run setup` | build + `npm link` → `vero` on your `PATH` |
@@ -1023,7 +1190,11 @@ checks passed` and exits non-zero if anything is broken.
 | `src/ui/App.tsx` | The single input owner of the TUI; the layout is measured before it is drawn. |
 | `src/ui/skills.ts` | One registry that feeds the palette, `/help` and the dispatcher — a new command goes in one place. |
 | `src/ui/userSkills.ts` | Your own skills: loading, creating, installing and removing them safely. |
-| `src/ui/logo.ts` | The block wordmark and the orange-to-rose colour ramp. |
+| `src/ui/logo.ts` | The block wordmark and its colour ramps — the rainbow of the banner and the brand ramp. |
+| `src/ui/components/BootScreen.tsx` | The startup banner: the rainbow wordmark, the tagline and the version. |
+| `src/ui/components/ProviderPicker.tsx` | The provider picker — every preset plus any endpoint you type. |
+| `src/mcp/client.ts` | The MCP client: JSON-RPC over stdio, a filtered environment, a timeout on every request. |
+| `src/mcp/config.ts` | The MCP server list in `mcp.json`, written with owner-only permissions. |
 | `src/llm/modelPicker.ts` | Choosing the model for you when the key arrives. |
 | `src/ui/components/ApprovalModal.tsx` | The approval dialog; `approvalModalRows()` keeps it inside the screen. |
 | `src/tools/exec.ts` | Shell-free execution: the command is spawned directly, so chaining and redirection do not exist. |
@@ -1032,16 +1203,18 @@ checks passed` and exits non-zero if anything is broken.
 | `src/ui/mouse.ts` | The mouse parser — SGR, X10 and urxvt, including a report that arrives in two pieces. |
 | `src/ui/providerName.ts` | The name of an API follows its endpoint, so the interface cannot show the wrong one. |
 | `scripts/selftest.mjs` | The live self-test — it proves your key, your provider and the whole pipeline work. |
-| `scripts/pty/regression.py` | The terminal regression — the wheel, the palette, the API switch and `/run`, in a real pty. |
+| `scripts/pty/regression.py` | The terminal regression — the rainbow banner, the wheel, the palette, the API switch, the sidebar, `/mcp` and `/run`, in a real pty. |
 
 ### 11.4 The rules the code never breaks
 
 1. The pipeline is **forward-only**: Planner → Coder → Reviewer → Executor, no
    backward transition, and a failure stops the run with a reason.
 2. **Only the Coder writes files. Only the Executor runs commands.** The other
-   two stages are read-only.
+   two stages are read-only — the one exception is the Executor's repair pass,
+   where it may write the file that fixes a command it just broke.
 3. **Nothing is written or run without an explicit `y`.** A denied proposal does
-   not break the run — the agent is told it was denied and continues.
+   not break the run — the agent is told it was denied and continues. An MCP
+   tool call is a proposal too.
 4. **Every path stays inside the workspace**, and sensitive files (`.env`,
    `*.pem`, `*.key`, `.ssh/`, `.aws/`) are never read, written or shown.
 5. **The key never reaches a log, a child process or an unacknowledged host**,
@@ -1050,6 +1223,8 @@ checks passed` and exits non-zero if anything is broken.
    its first turn; a question or a greeting is answered by the Planner and the
    remaining stages are marked *skipped* — they are never silently skipped by
    anything else.
+7. **A build request is asked about first.** The Planner asks one question and
+   waits for the answer, so nothing is built on a guess.
 
 ### 11.5 The loop, in code
 

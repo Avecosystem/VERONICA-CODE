@@ -25,8 +25,16 @@ export interface LayoutInput {
   paletteOpen: boolean;
   /** The model picker is open. */
   pickerOpen: boolean;
+  /** The provider picker (the sidebar changed the API) is open. */
+  providerPickerOpen?: boolean;
   /** The option picker (the user chooses a path) is open. */
   choiceOpen?: boolean;
+  /**
+   * The Planner asked a question and waits for the answer.
+   *
+   * The prompt stays visible in this case: the answer is typed into it.
+   */
+  questionOpen?: boolean;
   /** Rows the option picker needs. */
   choiceRows?: number;
   /** Rows the approval dialog needs (see `approvalModalRows`). */
@@ -54,6 +62,8 @@ export interface Layout {
   paletteRows: number;
   /** Rows of the model picker, including its border. */
   pickerRows: number;
+  /** Rows of the provider picker, including its border. */
+  providerPickerRows: number;
   /** Rows of the option picker, including its border. */
   choiceRows: number;
   /** Rows reserved for the approval dialog. */
@@ -62,6 +72,8 @@ export interface Layout {
   paletteVisible: number;
   /** Visible model rows inside the picker border. */
   pickerVisible: number;
+  /** Visible provider rows inside the provider picker border. */
+  providerPickerVisible: number;
   /** Whether the telemetry sidebar fits. */
   sidebar: boolean;
   /** The top bar renders one line instead of two. */
@@ -82,7 +94,12 @@ export function computeLayout(input: LayoutInput): Layout {
 
   let top = 2;
   let pipeline = 2;
-  const prompt = input.pickerOpen || input.choiceOpen || input.approvalRows > 0 ? 0 : 2;
+  // The prompt card is hidden while a modal owns the keyboard — but not while
+  // the Planner asks a question: the answer is typed into the prompt.
+  const prompt =
+    input.pickerOpen || input.providerPickerOpen || input.choiceOpen || (input.approvalRows > 0 && !input.questionOpen)
+      ? 0
+      : 2;
   let hints = 1;
   let footer = 1;
   let modal = Math.max(0, Math.min(Math.floor(input.approvalRows), rows));
@@ -136,7 +153,18 @@ export function computeLayout(input: LayoutInput): Layout {
     budget -= pickerRows;
   }
 
-  const transcriptRows = Math.max(0, rows - fixed - paletteRows - pickerRows - choiceRows);
+  let providerVisible = 0;
+  let providerRows = 0;
+  if (input.providerPickerOpen && budget > PICKER_CHROME_ROWS) {
+    providerVisible = Math.max(
+      1,
+      Math.min(input.pickerMax ?? 10, budget - PICKER_CHROME_ROWS),
+    );
+    providerRows = providerVisible + PICKER_CHROME_ROWS;
+    budget -= providerRows;
+  }
+
+  const transcriptRows = Math.max(0, rows - fixed - paletteRows - pickerRows - providerRows - choiceRows);
 
   return {
     topRows: top,
@@ -147,10 +175,12 @@ export function computeLayout(input: LayoutInput): Layout {
     transcriptRows,
     paletteRows,
     pickerRows,
+    providerPickerRows: providerRows,
     choiceRows,
     approvalRows: modal,
     paletteVisible,
     pickerVisible,
+    providerPickerVisible: providerVisible,
     // The sidebar shares the transcript row band; it only steals width.
     sidebar: columns >= 100 && transcriptRows >= 20 && modal === 0,
     compactTop: top === 1,
@@ -166,6 +196,7 @@ export function layoutRows(layout: Layout): number {
     layout.transcriptRows +
     layout.paletteRows +
     layout.pickerRows +
+    layout.providerPickerRows +
     layout.choiceRows +
     layout.promptRows +
     layout.hintsRows +

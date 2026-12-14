@@ -14,6 +14,8 @@ Deliver the whole application in this run — every file it needs (HTML, CSS, Ja
 
 Quality bar:
 - A clear state model: loading, empty, success and error states are all designed.
+- Real CSS, in its own stylesheet (app.css): modern responsive CSS with :root custom properties for the colours, spacing, radii and type scale, grid/flex layouts, clamp() typography and at least one mobile breakpoint.
+- Every control gets :hover, :focus-visible and :disabled states; a dark mode is wired with prefers-color-scheme when the design has one, and animations respect prefers-reduced-motion.
 - Accessible forms with validation messages that are announced, not just red borders.
 - Responsive layout that works from 360 px to a wide desktop.
 - Data survives a reload (localStorage or a real backend), and destructive actions ask for confirmation.

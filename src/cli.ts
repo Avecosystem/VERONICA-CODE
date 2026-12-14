@@ -132,11 +132,12 @@ Slash commands inside the UI
   /languages  /lang <id|auto>  /translate-readme [language]
   /files  /read <path>  /diff  /git <args>  /run  /stop  /run <command>  /test
   /plan <task>  /ask <question>  /review  /explain <path>
+  /mcp [list | add <name> <command> [args…] | remove <name> | tools <name>]
 
 Keys
   ↑↓ scroll the conversation when the prompt is empty · the mouse wheel scrolls too
   pageup/pagedown scroll · enter sends · shift+tab switches the mode
-  ctrl+p opens the command palette · ctrl+c cancels the run
+  ctrl+p opens the command palette · ctrl+g focuses the sidebar · ctrl+c cancels the run
 
 Configuration
   ${configPath()}

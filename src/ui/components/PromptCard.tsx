@@ -21,6 +21,13 @@ export interface PromptCardProps {
   width: number;
   /** Set while the masked API key prompt is open. */
   secret?: {label: string; value: string};
+  /**
+   * The question the Planner is waiting for.
+   *
+   * When it is set, the second row of the card shows the question instead of
+   * the status line: the answer is typed into the input above it.
+   */
+  question?: string;
 }
 
 /**
@@ -44,6 +51,7 @@ export function PromptCard({
   placeholder,
   width,
   secret,
+  question,
 }: PromptCardProps): React.ReactElement {
   const position = Math.max(0, Math.min(cursor, value.length));
   const modeLabel = MODES.find((entry) => entry.id === mode)?.label ?? mode;
@@ -98,18 +106,29 @@ export function PromptCard({
           </Box>
         )}
         <Box>
-          <Text bold color={theme.info}>
-            {modeLabel}
-          </Text>
-          <Text color={theme.faint}> · </Text>
-          <Text color={theme.orangeBright}>{fitText(folder, folderWidth)}</Text>
-          <Text color={theme.faint}> · </Text>
-          <Text color={theme.text}>
-            {fitText(
-              `${model || 'no model set'} · ${providerName}`,
-              Math.max(4, content - modeLabel.length - Math.min(folder.length, folderWidth) - 9),
-            )}
-          </Text>
+          {question ? (
+            <>
+              <Text bold color={theme.orangeBright}>
+                ?{' '}
+              </Text>
+              <Text color={theme.text}>{fitText(question, Math.max(8, content - 2))}</Text>
+            </>
+          ) : (
+            <>
+              <Text bold color={theme.info}>
+                {modeLabel}
+              </Text>
+              <Text color={theme.faint}> · </Text>
+              <Text color={theme.orangeBright}>{fitText(folder, folderWidth)}</Text>
+              <Text color={theme.faint}> · </Text>
+              <Text color={theme.text}>
+                {fitText(
+                  `${model || 'no model set'} · ${providerName}`,
+                  Math.max(4, content - modeLabel.length - Math.min(folder.length, folderWidth) - 9),
+                )}
+              </Text>
+            </>
+          )}
         </Box>
       </Box>
     </Box>

@@ -42,11 +42,15 @@ import {
   type FileChange,
   type OrchestratorEvent,
   type PlanDocument,
+  type QuestionGate,
+  type QuestionRequest,
   type TaskIntent,
   formatPlan,
   parseAgentTurn,
 } from './types.js';
 import {buildRepoMap} from '../context/repoMap.js';
+import {loadMcpServers} from '../mcp/config.js';
+import {callMcpTool} from '../mcp/registry.js';
 
 export const PIPELINE: readonly AgentName[] = AGENT_NAMES;
 
@@ -78,6 +82,14 @@ export interface OrchestratorOptions {
    * continues with the first option instead of stopping.
    */
   choiceGate?: ChoiceGate;
+  /**
+   * The gate that asks the user a question before the work starts.
+   *
+   * The user asked for this explicitly: when a task is going to build
+   * something, the Planner asks one question and waits for the answer. When the
+   * gate is missing, the question is only printed.
+   */
+  questionGate?: QuestionGate;
   /** Turn off the repository map in the Planner prompt. */
   repoMap?: boolean;
 }
@@ -90,11 +102,41 @@ const MAX_PLAN_CHARS = 4_000;
 const MAX_OPTIONS = 8;
 /** How many times the user may be asked to choose in one run. */
 const MAX_CHOICE_ROUNDS = 2;
+/**
+ * How many questions the Planner may ask in one run.
+ *
+ * The user wants to be asked before the work starts — but a Planner that keeps
+ * asking is worse than one that asks once, so the budget is small.
+ */
+const MAX_QUESTION_ROUNDS = 2;
+/**
+ * How many times the Executor may repair a failing command.
+ *
+ * The repair loop is the self-healing part: the agent sees the failure, fixes
+ * the cause and runs the command again. The budget keeps a model that cannot
+ * fix the problem from looping forever.
+ */
+const MAX_REPAIR_ROUNDS = 3;
 /** Project instruction files the agents read before their first turn. */
 const INSTRUCTION_FILES = ['AGENTS.md', 'VERONICA.md', path.join('.veronica', 'instructions.md')];
 const MAX_INSTRUCTIONS_CHARS = 12_000;
 const MAX_MENTION_FILES = 5;
 const MAX_MENTION_CHARS = 12_000;
+
+/**
+ * Merge two user messages that follow each other.
+ *
+ * Some APIs (Anthropic, Gemini) want the roles to alternate. The repair loop
+ * adds a second note from the user side right after the result of a failed
+ * command, so the two notes are merged into one before the next call.
+ */
+function mergeUserMessages(messages: ChatMessage[]): void {
+  const last = messages.at(-1);
+  const before = messages.at(-2);
+  if (!last || !before || last.role !== 'user' || before.role !== 'user') return;
+  messages[messages.length - 2] = {role: 'user', content: `${before.content}\n\n${last.content}`};
+  messages.pop();
+}
 
 /** What a stage produced. */
 interface StageResult {
@@ -102,6 +144,17 @@ interface StageResult {
   intent: TaskIntent;
   answer?: string;
   plan?: PlanDocument;
+}
+
+/**
+ * What one action produced.
+ *
+ * `failed` marks the actions the self-healing loop reacts to — a command that
+ * exited with an error or an MCP tool that reported a problem.
+ */
+interface ActionOutcome {
+  text: string;
+  failed?: boolean;
 }
 
 export class Orchestrator {
@@ -116,12 +169,14 @@ export class Orchestrator {
   private readonly plannerRetries: number;
   private readonly commandTimeoutMs: number;
   private readonly choiceGate?: ChoiceGate;
+  private readonly questionGate?: QuestionGate;
   private readonly useRepoMap: boolean;
 
   private phaseIndex = -1;
   private currentAgent: AgentName | null = null;
   private approvalCounter = 0;
   private choiceCounter = 0;
+  private questionCounter = 0;
   private plan = '';
   private review = '';
   private answer = '';
@@ -141,6 +196,13 @@ export class Orchestrator {
   private readonly deniedCommands = new Map<string, number>();
   /** Set when the agent keeps asking for something the user declined. */
   private stopReason = '';
+  /**
+   * Set while the Executor repairs a failed command.
+   *
+   * Only in this pass may the Executor write files — that is what makes the
+   * self-healing loop possible without giving every stage the right to write.
+   */
+  private repairMode = false;
 
   constructor(options: OrchestratorOptions) {
     this.client = options.client;
@@ -154,6 +216,7 @@ export class Orchestrator {
     this.plannerRetries = options.plannerRetries ?? 1;
     this.commandTimeoutMs = options.commandTimeoutMs ?? 120_000;
     this.choiceGate = options.choiceGate;
+    this.questionGate = options.questionGate;
     this.useRepoMap = options.repoMap ?? true;
     // The repository map is built once per run: it is the same for every stage
     // and it is what tells the Planner which stack this project uses.
@@ -274,6 +337,9 @@ export class Orchestrator {
   }
 
   private async runAgent(agent: AgentName, task: string): Promise<StageResult> {
+    // Every stage starts without the repair right: the flag only belongs to the
+    // Executor while it is fixing a failed command.
+    this.repairMode = false;
     const maxTurns = agent === 'planner' ? this.plannerTurns : this.maxAgentTurns;
     const messages: ChatMessage[] = [
       {role: 'system', content: SYSTEM_PROMPTS[agent]},
@@ -290,6 +356,13 @@ export class Orchestrator {
     // the plan for the option you picked".
     let turnBudget = maxTurns;
     let choiceRounds = 0;
+    // The Planner asks one question before it plans; the answer comes back into
+    // the same conversation, so the plan is built around what the user wanted.
+    let questionRounds = 0;
+    // How often the Executor repaired a failing command in this stage.
+    let repairAttempts = 0;
+    /** The last failure the Executor saw — the input of the repair loop. */
+    let lastFailure = '';
 
     for (let turn = 0; turn < turnBudget; turn += 1) {
       if (this.signal?.aborted) throw new UserAbortError();
@@ -352,6 +425,46 @@ export class Orchestrator {
       }
 
       if (parsed.actions.length === 0) {
+        // The Planner asks one question before it plans anything. The user
+        // wanted to be asked first, so the question goes to the terminal and
+        // the pipeline waits for the answer.
+        if (agent === 'planner' && intent === 'confirm' && answer?.trim()) {
+          const question = answer.trim();
+          if (!this.questionGate) {
+            // Without the gate the question is only printed.
+            summary = 'needs an answer before it can plan';
+            this.emitEvent({type: 'message', agent, text: question});
+            return {summary, intent: 'confirm', answer: question, plan};
+          }
+          if (questionRounds >= MAX_QUESTION_ROUNDS) {
+            summary = 'answered — no code change needed';
+            this.emitEvent({type: 'message', agent, text: question});
+            return {summary, intent: 'answer', answer: question, plan};
+          }
+          questionRounds += 1;
+          const request: QuestionRequest = {
+            id: `question-${++this.questionCounter}`,
+            question,
+          };
+          this.emitEvent({type: 'question', request});
+          const given = await this.questionGate.request(request);
+          this.emitEvent({type: 'question-resolved', request, answer: given});
+          if (given === null) {
+            summary = 'cancelled — the question was not answered';
+            this.emitEvent({type: 'message', agent, text: 'No answer was given — the run was cancelled.'});
+            return {summary, intent: 'answer', answer: 'No answer was given — the run was cancelled.', plan};
+          }
+          // The answer becomes part of the conversation: the Planner continues
+          // with exactly what the user asked for.
+          messages.push({role: 'assistant', content: raw});
+          messages.push({
+            role: 'user',
+            content: `The user answered: "${given}". Now plan the work (intent "build") and return the plan in the same JSON shape. Do not ask another question.`,
+          });
+          turnBudget += 1;
+          continue;
+        }
+
         // The Planner either answers the request or hands over a plan.
         if (agent === 'planner' && intent !== 'build') {
           const reply = (parsed.answer ?? parsed.summary ?? parsed.final ?? raw).trim();
@@ -362,6 +475,9 @@ export class Orchestrator {
 
         const finalText = (parsed.final ?? parsed.summary ?? raw).trim();
         summary = finalText.length > 600 ? `${finalText.slice(0, 600)}…` : finalText;
+        if (repairAttempts > 0) {
+          summary = `${summary} (repaired ${repairAttempts} time(s) after a failed command)`;
+        }
         this.emitEvent({type: 'message', agent, text: finalText});
         if (agent === 'planner') {
           this.plan = this.planText(plan, finalText);
@@ -372,12 +488,44 @@ export class Orchestrator {
       }
 
       for (const action of parsed.actions) {
-        const result = await this.performAction(agent, action);
+        const outcome = await this.performAction(agent, action);
         messages.push({role: 'assistant', content: JSON.stringify({thought: parsed.thought, actions: [action]})});
-        messages.push({role: 'user', content: result});
+        messages.push({role: 'user', content: outcome.text});
         // The agent asked for something the user already refused: the stage
         // stops here instead of nagging with the same dialog again.
         if (this.stopReason) break;
+
+        // The self-healing loop.
+        //
+        // A failed command is not the end of the run: the Executor repairs the
+        // cause and runs the command again, until it passes or the repair
+        // budget is used up. The loop lives inside the stage, so the pipeline
+        // itself stays linear.
+        if (outcome.failed && agent === 'executor') {
+          lastFailure = outcome.text;
+          if (repairAttempts >= MAX_REPAIR_ROUNDS) {
+            this.emitEvent({
+              type: 'log',
+              text: `The repair budget (${MAX_REPAIR_ROUNDS}) is used up — the failure above was not fixed.`,
+            });
+            break;
+          }
+          repairAttempts += 1;
+          this.repairMode = true;
+          this.emitEvent({
+            type: 'repair',
+            agent,
+            attempt: repairAttempts,
+            detail: `repairing the failed command (${repairAttempts}/${MAX_REPAIR_ROUNDS})`,
+          });
+          messages.push({
+            role: 'user',
+            content: `The verification command FAILED:\n${outcome.text}\n\nRepair it now: write the files that fix the cause (the user approves every write) and then run the command again. Do not stop at the failure and do not claim success.`,
+          });
+          mergeUserMessages(messages);
+          turnBudget += 1;
+          break;
+        }
       }
       if (this.stopReason) {
         const reason = this.stopReason;
@@ -394,6 +542,12 @@ export class Orchestrator {
     });
     const fallback = lastText.length > 600 ? `${lastText.slice(0, 600)}…` : lastText;
     summary = fallback || 'no result';
+    if (repairAttempts > 0) {
+      summary = `${summary} (repaired ${repairAttempts} time(s) after a failed command)`;
+      if (lastFailure) {
+        this.emitEvent({type: 'log', text: 'The last failure was not fixed within the repair budget.'});
+      }
+    }
     if (agent === 'planner') this.plan = this.planText(plan, summary);
     if (agent === 'reviewer') this.review = summary;
     return {summary, intent, answer, plan};
@@ -486,19 +640,40 @@ export class Orchestrator {
     return `${task}\n\nReferenced files:\n\n${blocks.join('\n\n')}`;
   }
 
-  private async performAction(agent: AgentName, action: AgentAction): Promise<string> {
+  private async performAction(agent: AgentName, action: AgentAction): Promise<ActionOutcome> {
     switch (action.type) {
       case 'read_file':
-        return this.readFile(action);
+        return {text: this.readFile(action)};
       case 'list_dir':
-        return this.listDirectory(action);
+        return {text: this.listDirectory(action)};
       case 'write_file':
-        if (agent !== 'coder') return 'BLOCKED: only the Coder agent may write files.';
-        return this.writeFile(action);
+        if (!this.mayWrite(agent)) {
+          const reason =
+            'only the Coder agent may write files. The Executor may only write while it repairs a failed command.';
+          // The user has to see why nothing happened — a silent refusal looks
+          // like a broken agent.
+          this.emitEvent({type: 'log', text: `BLOCKED: ${reason}`});
+          return {text: `BLOCKED: ${reason}`};
+        }
+        return {text: await this.writeFile(action)};
       case 'run_command':
-        if (agent !== 'executor') return 'BLOCKED: only the Executor agent may run commands.';
+        if (agent !== 'executor') return {text: 'BLOCKED: only the Executor agent may run commands.'};
         return this.runShellCommand(action);
+      case 'mcp_call':
+        return this.callMcpTool(action);
     }
+  }
+
+  /**
+   * Who may write a file.
+   *
+   * The Coder writes the work. The Executor writes too — but only inside its
+   * repair pass, when a verification command failed and the cause has to be
+   * fixed before the command is run again. Every write still goes through the
+   * approval gate.
+   */
+  private mayWrite(agent: AgentName): boolean {
+    return agent === 'coder' || (agent === 'executor' && this.repairMode);
   }
 
   private readFile(action: AgentAction): string {
@@ -584,15 +759,15 @@ export class Orchestrator {
     return `OK: ${exists ? 'updated' : 'created'} ${resolution.relative}`;
   }
 
-  private async runShellCommand(action: AgentAction): Promise<string> {
+  private async runShellCommand(action: AgentAction): Promise<ActionOutcome> {
     const command = (action.command ?? '').trim();
-    if (!command) return 'FAILED: the command is empty.';
+    if (!command) return {text: 'FAILED: the command is empty.'};
 
     const policy = checkCommand(command, this.workspace);
     if (!policy.allowed || !policy.command) {
       const reason = policy.reason ?? 'the command is not allowed';
       this.emitEvent({type: 'log', text: `Command blocked by policy: ${command} (${reason})`});
-      return `BLOCKED: ${reason}. Choose a verification command such as "npm test".`;
+      return {text: `BLOCKED: ${reason}. Choose a verification command such as "npm test".`};
     }
 
     const denials = this.deniedCommands.get(command) ?? 0;
@@ -605,7 +780,7 @@ export class Orchestrator {
         type: 'log',
         text: `Skipped "${command}" — you already declined this command.`,
       });
-      return `DENIED: you already declined the command "${command}". Do not ask again — finish the task without it.`;
+      return {text: `DENIED: you already declined the command "${command}". Do not ask again — finish the task without it.`};
     }
     const request: ApprovalRequest = {
       id: `command-${++this.approvalCounter}`,
@@ -620,7 +795,7 @@ export class Orchestrator {
     this.emitEvent({type: 'approval-resolved', request, approved});
     if (!approved) {
       this.deniedCommands.set(command, 1);
-      return 'DENIED: the user declined this command. Continue without it.';
+      return {text: 'DENIED: the user declined this command. Continue without it.'};
     }
 
     const result = await runCommand(policy.command.program, policy.command.args, {
@@ -643,6 +818,60 @@ export class Orchestrator {
     const output = [result.stdout, result.stderr].filter(Boolean).join('\n');
     const trimmed = output.length > MAX_TOOL_OUTPUT_CHARS ? `${output.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n[truncated]` : output;
     const status = result.timedOut ? 'TIMED OUT' : result.aborted ? 'CANCELLED' : `exit code ${result.code ?? 'unknown'}`;
-    return `COMMAND ${command} → ${status} (${result.durationMs}ms)\n${trimmed || '(no output)'}`;
+    const text = `COMMAND ${command} → ${status} (${result.durationMs}ms)\n${trimmed || '(no output)'}`;
+    // A command that exited with an error is what the repair loop works on.
+    const failed = !result.timedOut && !result.aborted && result.code !== 0;
+    return {text, ...(failed ? {failed: true} : {})};
+  }
+
+  /**
+   * Run one tool of an MCP server — the browser, for example.
+   *
+   * The call is shown to the user first: the agent may not drive a browser
+   * (or anything else) behind the user's back.
+   */
+  private async callMcpTool(action: AgentAction): Promise<ActionOutcome> {
+    const server = (action.server ?? '').trim();
+    const tool = (action.tool ?? '').trim();
+    if (!server || !tool) {
+      return {text: 'BLOCKED: an mcp_call needs a "server" and a "tool".'};
+    }
+
+    const servers = loadMcpServers();
+    if (!servers[server]) {
+      const known = Object.keys(servers);
+      return {
+        text: `BLOCKED: there is no MCP server called "${server}".${
+          known.length > 0 ? ` Configured servers: ${known.join(', ')}.` : ''
+        } The user can add one with /mcp add ${server} <command> [args…].`,
+      };
+    }
+
+    const args = action.arguments ?? {};
+    const preview = Object.entries(args)
+      .slice(0, 8)
+      .map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`);
+    const request: ApprovalRequest = {
+      id: `mcp-${++this.approvalCounter}`,
+      kind: 'mcp',
+      title: `MCP ${server} · ${tool}`,
+      detail:
+        action.reason ??
+        `The agent wants to use "${tool}" on the MCP server "${server}". The server runs on this machine with the rights of this user.`,
+      preview: preview.length > 0 ? preview : ['(no arguments)'],
+    };
+    this.emitEvent({type: 'approval', request});
+    const approved = await this.gate.request(request);
+    this.emitEvent({type: 'approval-resolved', request, approved});
+    if (!approved) return {text: 'DENIED: the user declined the MCP call. Continue without it.'};
+
+    try {
+      const result = await callMcpTool(server, tool, args);
+      const text = result.text || '(the tool returned nothing)';
+      return {text: `MCP ${server}.${tool} →\n${text}`, ...(result.isError ? {failed: true} : {})};
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {text: `MCP ${server}.${tool} FAILED: ${message}`, failed: true};
+    }
   }
 }

@@ -14,17 +14,21 @@ import {
   type FileChange,
   type OrchestratorEvent,
   type PlanDocument,
+  type QuestionGate,
+  type QuestionRequest,
 } from '../agents/types.js';
 import {LlmClient} from '../llm/client.js';
 import {filterModels, pickDefaultModel} from '../llm/modelPicker.js';
 import type {ChatMessage, ModelEntry} from '../llm/types.js';
-import {saveStoredConfig, type ResolvedConfig} from '../config.js';
+import {saveStoredConfig, PROVIDER_DEFAULTS, detectApiStyle, type ProviderId, type ResolvedConfig} from '../config.js';
 import {listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
+import {validateEndpoint} from '../safety/endpoint.js';
 import {readTextFile, writeTextFileAtomic} from '../tools/fsTools.js';
 import {previewState, stopPreview} from '../tools/preview.js';
 import {readVersion} from '../version.js';
 import {languageById, languageForPath} from '../languages/registry.js';
 import {ApprovalModal, approvalModalRows} from './components/ApprovalModal.js';
+import {BootScreen} from './components/BootScreen.js';
 import {CommandPalette} from './components/CommandPalette.js';
 import {Footer, Hints} from './components/Footer.js';
 import {ModelPicker} from './components/ModelPicker.js';
@@ -32,8 +36,14 @@ import {OptionPicker, optionPickerRows} from './components/OptionPicker.js';
 import {OutputPane} from './components/OutputPane.js';
 import {PipelineBar} from './components/PipelineBar.js';
 import {PromptCard} from './components/PromptCard.js';
+import {
+  ProviderPicker,
+  filterProviders,
+  providerEntries,
+  type ProviderEntry,
+} from './components/ProviderPicker.js';
 import {SetupWizard} from './components/SetupWizard.js';
-import {Sidebar, SIDEBAR_WIDTH} from './components/Sidebar.js';
+import {Sidebar, SIDEBAR_WIDTH, type SidebarItem} from './components/Sidebar.js';
 import {Splash} from './components/Splash.js';
 import {TopBar} from './components/TopBar.js';
 import {WorkspacePicker} from './components/WorkspacePicker.js';
@@ -42,6 +52,7 @@ import {MOUSE_OFF, MOUSE_ON, parseMouseChunk, stripMouseEvents} from './mouse.js
 import {translationPrompt} from './readmeTranslator.js';
 import {bottomStartIndex, flattenEntries, usableWidth} from './transcript.js';
 import {useTerminalSize} from './useTerminalSize.js';
+import {stopAllMcpServers} from '../mcp/registry.js';
 import {
   allSkills,
   filterSkills,
@@ -68,6 +79,10 @@ const MAX_TRANSCRIPT_ENTRIES = 400;
 const VERSION = readVersion();
 /** How many models the picker shows at once. */
 const MODEL_PICKER_ROWS = 10;
+/** How long the startup banner stays on the screen (milliseconds). */
+const BOOT_MS = 1100;
+
+type AppMode = 'setup' | 'main' | 'models' | 'providers' | 'workspace';
 
 function initialRows(): AgentRow[] {
   return AGENT_NAMES.map((name) => ({name, status: 'idle', detail: '', activity: '', elapsedMs: 0}));
@@ -82,9 +97,17 @@ function nextMode(mode: UiMode): UiMode {
 export function App({config, workspace, onExit, showWorkspacePicker = false}: AppProps): React.ReactElement {
   const {rows: terminalRows, columns: terminalColumns} = useTerminalSize();
 
-  const [mode, setMode] = useState<'setup' | 'main' | 'models' | 'workspace'>(
+  const [mode, setMode] = useState<AppMode>(
     showWorkspacePicker ? 'workspace' : 'main',
   );
+  /**
+   * The startup banner.
+   *
+   * The user asked for the big, colourful wordmark to come back when `vero`
+   * starts, so the first thing on the screen is the rainbow banner. It is
+   * replaced by the normal interface as soon as the application is ready.
+   */
+  const [booting, setBooting] = useState(!showWorkspacePicker);
   const [workspacePath, setWorkspacePath] = useState(workspace);
   const [uiMode, setUiMode] = useState<UiMode>('build');
   const [settings, setSettings] = useState({
@@ -114,6 +137,21 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   /** The options the agents offered — the user picks one. */
   const [choice, setChoice] = useState<ChoiceRequest | null>(null);
   const [choiceIndex, setChoiceIndex] = useState(0);
+  /**
+   * The question the Planner asked before it plans.
+   *
+   * The answer is typed into the prompt card, so the question is shown right
+   * above the input line.
+   */
+  const [question, setQuestion] = useState<QuestionRequest | null>(null);
+  const [questionValue, setQuestionValue] = useState('');
+  /** The sidebar owns the keyboard — ctrl+g toggles it. */
+  const [sidebarFocus, setSidebarFocus] = useState(false);
+  const [sidebarItem, setSidebarItem] = useState<SidebarItem>('provider');
+  /** The provider picker: search text, caret and the highlighted entry. */
+  const [providerQuery, setProviderQuery] = useState('');
+  const [providerCursor, setProviderCursor] = useState(0);
+  const [providerIndex, setProviderIndex] = useState(0);
   /** The plan of the current run, shown as a checklist in the sidebar. */
   const [plan, setPlan] = useState<PlanDocument | null>(null);
   /** The language the user wants the agents to use, e.g. "rust". */
@@ -168,6 +206,13 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   const activeAgentRef = useRef<AgentName | ''>('');
   const choiceRef = useRef<ChoiceRequest | null>(null);
   const choiceIndexRef = useRef(0);
+  const questionRef = useRef<QuestionRequest | null>(null);
+  const questionValueRef = useRef('');
+  const sidebarFocusRef = useRef(false);
+  const sidebarItemRef = useRef<SidebarItem>('provider');
+  const providerQueryRef = useRef('');
+  const providerCursorRef = useRef(0);
+  const providerIndexRef = useRef(0);
   const scrollTopRef = useRef<number | null>(null);
   const maxTopRef = useRef(0);
   /**
@@ -195,10 +240,18 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   modelIndexRef.current = modelIndex;
   choiceRef.current = choice;
   choiceIndexRef.current = choiceIndex;
+  questionRef.current = question;
+  questionValueRef.current = questionValue;
+  sidebarFocusRef.current = sidebarFocus;
+  sidebarItemRef.current = sidebarItem;
+  providerQueryRef.current = providerQuery;
+  providerCursorRef.current = providerCursor;
+  providerIndexRef.current = providerIndex;
   scrollTopRef.current = scrollTop;
 
   const resolverRef = useRef<((approved: boolean) => void) | null>(null);
   const choiceResolverRef = useRef<((option: AgentOption | null) => void) | null>(null);
+  const questionResolverRef = useRef<((answer: string | null) => void) | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const entryId = useRef(0);
   const phaseStart = useRef<Record<string, number>>({});
@@ -207,11 +260,13 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   /**
    * Leave the application.
    *
-   * A preview that is still running is stopped first, so no server is left
-   * behind on the machine when the session ends.
+   * A preview that is still running is stopped first, and the MCP servers are
+   * shut down, so no server and no browser session is left behind on the
+   * machine when the session ends.
    */
   const exitApp = useCallback(() => {
     stopPreview();
+    void stopAllMcpServers();
     onExitRef.current();
   }, []);
 
@@ -309,6 +364,49 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     setChoiceIndex(0);
     resolver?.(option);
   }, []);
+
+  /**
+   * The gate that asks the user a question before the work starts.
+   *
+   * The Planner asks one question when a task is going to build something.
+   * The answer is typed into the prompt card and goes back into the Planner's
+   * conversation, so the plan is built around what the user really wanted.
+   */
+  const questionGate = useMemo<QuestionGate>(
+    () => ({
+      request: (request) =>
+        new Promise<string | null>((resolve) => {
+          questionResolverRef.current = resolve;
+          questionRef.current = request;
+          questionValueRef.current = '';
+          setQuestionValue('');
+          setQuestion(request);
+        }),
+    }),
+    [],
+  );
+
+  /** Hand the answer (or the cancellation) back to the Planner. */
+  const resolveQuestion = useCallback((answer: string | null) => {
+    const resolver = questionResolverRef.current;
+    questionResolverRef.current = null;
+    questionRef.current = null;
+    setQuestion(null);
+    setQuestionValue('');
+    resolver?.(answer);
+  }, []);
+
+  /**
+   * The startup banner.
+   *
+   * It stays for a moment and then the normal interface takes over. A key
+   * press skips it — nobody has to wait for a splash screen.
+   */
+  useEffect(() => {
+    if (!booting) return;
+    const timer = setTimeout(() => setBooting(false), BOOT_MS);
+    return () => clearTimeout(timer);
+  }, [booting]);
 
   /**
    * Ask the terminal to report the mouse wheel.
@@ -431,6 +529,20 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
               : 'no option was chosen — the run was cancelled',
           );
           break;
+        case 'question':
+          pushEntry('agent', `the planner asks: ${event.request.question}`, 'planner');
+          setActivity(activeAgentRef.current, `waiting for an answer: ${event.request.question}`);
+          break;
+        case 'question-resolved':
+          pushEntry(
+            event.answer ? 'success' : 'system',
+            event.answer ? `answer: ${event.answer}` : 'the question was not answered — the run was cancelled',
+          );
+          break;
+        case 'repair':
+          pushEntry('tool', `self-healing ${event.attempt}: ${event.detail}`);
+          setActivity(event.agent, event.detail);
+          break;
         case 'plan':
           setPlan(event.plan);
           break;
@@ -503,6 +615,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         workspace: workspacePath,
         gate,
         choiceGate,
+        questionGate,
         emit: handleEvent,
         signal: controller.signal,
       });
@@ -528,7 +641,18 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         abortRef.current = null;
       }
     },
-    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.baseUrl, settings.provider, withLanguage, workspacePath],
+    [
+      client,
+      gate,
+      handleEvent,
+      pushEntry,
+      questionGate,
+      settings.apiKey,
+      settings.baseUrl,
+      settings.provider,
+      withLanguage,
+      workspacePath,
+    ],
   );
 
   const runStage = useCallback(
@@ -546,6 +670,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         workspace: workspacePath,
         gate,
         choiceGate,
+        questionGate,
         emit: handleEvent,
         signal: controller.signal,
       });
@@ -567,7 +692,17 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         abortRef.current = null;
       }
     },
-    [client, gate, handleEvent, pushEntry, settings.apiKey, settings.provider, withLanguage, workspacePath],
+    [
+      client,
+      gate,
+      handleEvent,
+      pushEntry,
+      questionGate,
+      settings.apiKey,
+      settings.provider,
+      withLanguage,
+      workspacePath,
+    ],
   );
 
   const listModels = useCallback(async (): Promise<ModelEntry[]> => {
@@ -632,8 +767,88 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     }
   }, [client]);
 
-  /** Use a model and remember it for the next session. */
-  const selectModel = useCallback(
+  /**
+   * The blocks of the sidebar that can be opened.
+   *
+   * The server block only exists while a preview is running, so the list is
+   * built on the spot.
+   */
+  const sidebarItems = useCallback((): SidebarItem[] => {
+    const items: SidebarItem[] = [];
+    const preview = previewState();
+    if (preview && (preview.url || preview.command)) items.push('server');
+    items.push('provider');
+    items.push('model');
+    return items;
+  }, []);
+
+  /**
+   * Switch the API from the provider picker.
+   *
+   * The settings are written to disk right away and the model of the old API
+   * is dropped — a model id belongs to the API that published it. The model
+   * list of the new API is fetched right after (the catalogue effect).
+   */
+  const applyProvider = useCallback(
+    (entry: ProviderEntry) => {
+      const current = settingsRef.current;
+      let next: typeof current;
+      let label: string;
+
+      if (entry.custom) {
+        const url = entry.baseUrl.trim();
+        label = url;
+        next = {
+          ...current,
+          provider: 'custom',
+          baseUrl: url,
+          apiStyle: detectApiStyle(url),
+          model: '',
+        };
+      } else {
+        const preset = PROVIDER_DEFAULTS[entry.id as ProviderId];
+        if (!preset) {
+          pushEntry('error', `Unknown provider "${entry.id}".`);
+          return;
+        }
+        label = preset.label;
+        next = {
+          ...current,
+          provider: preset.id,
+          baseUrl: preset.baseUrl,
+          model: preset.model,
+          apiStyle: preset.style,
+          authStyle: preset.auth,
+        };
+      }
+
+      settingsRef.current = next;
+      setSettings(next);
+      try {
+        saveStoredConfig({
+          provider: next.provider,
+          baseUrl: next.baseUrl,
+          model: next.model,
+          ...(next.apiKey ? {apiKey: next.apiKey} : {}),
+          apiStyle: next.apiStyle,
+          authStyle: next.authStyle,
+          ...(next.allowedHosts.length > 0 ? {allowedHosts: next.allowedHosts} : {}),
+        });
+      } catch (error) {
+        pushEntry('error', `could not save the provider: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      setMode('main');
+      setSidebarFocus(false);
+      pushEntry('success', `API set to ${label} — fetching its model list…`);
+      const trust = validateEndpoint(next.baseUrl, next.allowedHosts);
+      if (!trust.ok && trust.reason) {
+        pushEntry('system', `${trust.reason} — acknowledge the host once with /allowhost ${trust.host ?? 'the-host'}.`);
+      }
+    },
+    [pushEntry],
+  );
+
+  /** Use a model and remember it for the next session. */  const selectModel = useCallback(
     (model: ModelEntry) => {
       const next = {...settingsRef.current, model: model.id};
       settingsRef.current = next;
@@ -1152,6 +1367,72 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         return;
       }
 
+      // The Planner asked a question: the answer is typed into the prompt
+      // card, so the prompt owns the keyboard until the answer is sent.
+      if (questionRef.current) {
+        if (key.ctrl && typed === 'c') {
+          resolveQuestion(null);
+          abortRef.current?.abort();
+          pushEntry('system', 'Cancelling the current run…');
+          return;
+        }
+        if (key.escape) {
+          resolveQuestion(null);
+          pushEntry('system', 'The question was cancelled.');
+          return;
+        }
+        if (key.return) {
+          const value = questionValueRef.current.trim();
+          resolveQuestion(value || null);
+          return;
+        }
+        if (key.backspace || key.delete) {
+          setQuestionValue((current) => current.slice(0, -1));
+          return;
+        }
+        if (typed && !key.ctrl && !key.meta) {
+          const cleaned = stripMouseEvents(typed).replace(/[\x00-\x1f\x7f]/g, '');
+          if (cleaned) setQuestionValue((current) => current + cleaned);
+        }
+        return;
+      }
+
+      // The sidebar owns the keyboard while it is focused: the provider and
+      // the model can be changed without knowing a command.
+      if (sidebarFocusRef.current) {
+        const items = sidebarItems();
+        if (key.escape || (key.ctrl && typed === 'g')) {
+          setSidebarFocus(false);
+          return;
+        }
+        if (key.upArrow || key.downArrow) {
+          const delta = key.upArrow ? -1 : 1;
+          const current = Math.max(0, items.indexOf(sidebarItemRef.current));
+          const next = items[(current + delta + items.length) % items.length] ?? 'provider';
+          sidebarItemRef.current = next;
+          setSidebarItem(next);
+          return;
+        }
+        if (key.return) {
+          const item = sidebarItemRef.current;
+          if (item === 'provider') {
+            setProviderQuery('');
+            setProviderCursor(0);
+            setProviderIndex(0);
+            setMode('providers');
+            return;
+          }
+          if (item === 'model') {
+            void openModelPicker();
+            return;
+          }
+          stopPreview();
+          pushEntry('system', 'The local preview was stopped.');
+          return;
+        }
+        return;
+      }
+
       // The masked API key prompt owns the keyboard while it is open.
       if (keyPromptRef.current.active) {
         if (key.ctrl && typed === 'c') {
@@ -1198,6 +1479,13 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         setInput('/');
         setCursor(1);
         setPaletteIndex(0);
+        return;
+      }
+      if (key.ctrl && typed === 'g') {
+        // The sidebar becomes a small control panel: the provider, the model
+        // and the local server can be reached with the arrow keys.
+        setSidebarFocus(true);
+        pushEntry('system', 'Sidebar focused — ↑↓ move · enter open · esc back.');
         return;
       }
       if (key.shift && key.tab) {
@@ -1322,10 +1610,20 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         }
       }
     },
-    [applyApiKey, decide, exitApp, pushEntry, resolveChoice, scrollBy],
+    [
+      applyApiKey,
+      decide,
+      exitApp,
+      openModelPicker,
+      pushEntry,
+      resolveChoice,
+      resolveQuestion,
+      scrollBy,
+      sidebarItems,
+    ],
   );
 
-  useInput(handleKey, {isActive: mode === 'main'});
+  useInput(handleKey, {isActive: mode === 'main' && !booting});
 
   /**
    * The keyboard of the model picker.
@@ -1393,6 +1691,97 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
 
   useInput(handleModelKey, {isActive: mode === 'models'});
 
+  /**
+   * The keyboard of the provider picker.
+   *
+   * It works like the model picker: type to search, move with the arrow keys,
+   * press enter to switch. A full URL switches to that endpoint, so every API
+   * can be used from the sidebar.
+   */
+  const handleProviderKey = useCallback(
+    (typed: string, key: Key) => {
+      if (key.ctrl && typed === 'c') {
+        exitApp();
+        return;
+      }
+      if (key.escape) {
+        setMode('main');
+        return;
+      }
+      const list = filterProviders(providerEntries(), providerQueryRef.current);
+      if (key.return) {
+        const entry = list[providerIndexRef.current] ?? list[0];
+        if (!entry) {
+          pushEntry('error', 'No provider matches the search.');
+          return;
+        }
+        applyProvider(entry);
+        return;
+      }
+      if (key.upArrow || key.downArrow) {
+        if (list.length === 0) return;
+        const delta = key.upArrow ? -1 : 1;
+        const next = (providerIndexRef.current + delta + list.length) % list.length;
+        providerIndexRef.current = next;
+        setProviderIndex(next);
+        return;
+      }
+      if (key.leftArrow) {
+        setProviderCursor((value) => Math.max(0, value - 1));
+        return;
+      }
+      if (key.rightArrow) {
+        setProviderCursor((value) => Math.min(providerQueryRef.current.length, value + 1));
+        return;
+      }
+      if (key.backspace || key.delete) {
+        const current = providerQueryRef.current;
+        const position = Math.min(providerCursorRef.current, current.length);
+        const next = current.slice(0, Math.max(0, position - 1)) + current.slice(position);
+        setProviderQuery(next);
+        setProviderCursor(Math.max(0, position - 1));
+        setProviderIndex(0);
+        return;
+      }
+      if (typed && !key.ctrl && !key.meta) {
+        const cleaned = typed.replace(/[\x00-\x1f\x7f]/g, '');
+        if (!cleaned) return;
+        const next = providerQueryRef.current + cleaned;
+        setProviderQuery(next);
+        setProviderCursor(next.length);
+        setProviderIndex(0);
+      }
+    },
+    [applyProvider, exitApp, pushEntry],
+  );
+
+  useInput(handleProviderKey, {isActive: mode === 'providers'});
+
+  /**
+   * The startup banner owns the keyboard for a moment: any key skips it.
+   */
+  useInput(
+    (typed, key) => {
+      if (key.ctrl && typed === 'c') {
+        exitApp();
+        return;
+      }
+      setBooting(false);
+    },
+    {isActive: booting},
+  );
+
+  if (booting) {
+    return (
+      <BootScreen
+        version={VERSION}
+        width={terminalColumns}
+        height={terminalRows}
+        status={settings.apiKey ? `${providerDisplayName(settings.provider, settings.baseUrl)} · ${settings.model}` : 'no API key yet — type /api'}
+      />
+    );
+  }
+
   if (mode === 'workspace') {
     return (
       <WorkspacePicker
@@ -1448,8 +1837,10 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     description: skill.description,
     category: skill.category,
   }));
-  const paletteOpen = mode === 'main' && input.startsWith('/') && !pending && !keyPrompt.active;
+  const paletteOpen =
+    mode === 'main' && input.startsWith('/') && !pending && !keyPrompt.active && !sidebarFocus;
   const pickerOpen = mode === 'models';
+  const providerPickerOpen = mode === 'providers';
   // The real name of the API, not the wire format.
   const providerName = providerDisplayName(settings.provider, settings.baseUrl);
   // The command column is measured from the whole registry, so the palette
@@ -1477,6 +1868,8 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     columns: terminalColumns,
     paletteOpen,
     pickerOpen,
+    providerPickerOpen,
+    questionOpen: Boolean(question),
     choiceOpen: Boolean(choice),
     choiceRows: choiceRowsWanted,
     approvalRows: modalRows,
@@ -1485,6 +1878,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   });
   const paletteVisible = layout.paletteVisible;
   const pickerVisible = layout.pickerVisible;
+  const providerVisible = layout.providerPickerVisible;
   const showSidebar = layout.sidebar;
   const outputHeight = layout.transcriptRows;
   const transcriptWidth = Math.max(20, terminalColumns - (showSidebar ? SIDEBAR_WIDTH : 0));
@@ -1565,6 +1959,8 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
             plan={plan}
             preview={previewState()}
             height={outputHeight}
+            focused={sidebarFocus}
+            selected={sidebarItem}
           />
         ) : null}
       </Box>
@@ -1596,6 +1992,19 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           />
         </Box>
       ) : null}
+      {providerPickerOpen && layout.providerPickerRows > 0 ? (
+        <Box flexShrink={0} height={layout.providerPickerRows} overflow="hidden">
+          <ProviderPicker
+            providers={providerEntries()}
+            query={providerQuery}
+            cursor={providerCursor}
+            selected={Math.min(providerIndex, Math.max(0, filterProviders(providerEntries(), providerQuery).length - 1))}
+            currentProvider={settings.provider}
+            width={terminalColumns}
+            maxVisible={providerVisible}
+          />
+        </Box>
+      ) : null}
       {choice && layout.choiceRows > 0 ? (
         <Box flexShrink={0} height={layout.choiceRows} overflow="hidden">
           <OptionPicker
@@ -1611,18 +2020,21 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           <ApprovalModal request={pending} maxPreview={previewRows} />
         </Box>
       ) : null}
-      {!pending && !pickerOpen && layout.promptRows > 0 ? (
+      {!pending && !pickerOpen && !providerPickerOpen && layout.promptRows > 0 ? (
         <Box flexShrink={0} height={layout.promptRows} overflow="hidden">
           <PromptCard
-            value={input}
-            cursor={cursor}
+            value={question ? questionValue : input}
+            cursor={question ? questionValue.length : cursor}
             busy={busy}
             mode={uiMode}
             providerName={providerName}
             model={settings.model}
             workspace={workspacePath}
-            placeholder="Describe a task, or type / for the command palette"
+            placeholder={
+              question ? 'your answer — enter sends it back to the planner' : 'Describe a task, or type / for the command palette'
+            }
             width={transcriptWidth}
+            {...(question ? {question: question.question} : {})}
             {...(keyPrompt.active
               ? {secret: {label: 'API key: ', value: keyPrompt.value}}
               : {})}
@@ -1634,13 +2046,19 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           <Hints
             width={terminalColumns}
             hints={
-              choice
-                ? '↑↓ move · enter choose · 1-9 pick · esc cancel'
-                : pickerOpen
-                  ? 'type to search · ↑↓ move · enter select · esc cancel'
-                  : busy
-                    ? 'ctrl+c cancels · wheel/pageup scrolls · y/n approve'
-                    : 'enter sends · ↑↓ scrolls · shift+tab mode · ctrl+p commands'
+              question
+                ? 'the agent asked a question · type your answer · enter sends it · esc cancels'
+                : sidebarFocus
+                  ? '↑↓ move · enter open · esc back'
+                  : choice
+                    ? '↑↓ move · enter choose · 1-9 pick · esc cancel'
+                    : pickerOpen
+                      ? 'type to search · ↑↓ move · enter select · esc cancel'
+                      : providerPickerOpen
+                        ? 'type to search · ↑↓ move · enter select · esc cancel'
+                        : busy
+                          ? 'ctrl+c cancels · wheel/pageup scrolls · y/n approve'
+                          : 'enter sends · ↑↓ scrolls · shift+tab mode · ctrl+p commands · ctrl+g sidebar'
             }
           />
         </Box>

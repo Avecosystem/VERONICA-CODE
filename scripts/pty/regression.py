@@ -4,11 +4,14 @@
 The unit tests prove the logic of every command; this proves the wiring in the
 real terminal application — the complaints that could only be seen on a screen:
 
-1. the mouse wheel scrolls the conversation (X10, the encoding macOS
+1. the rainbow wordmark comes up when the app starts;
+2. the mouse wheel scrolls the conversation (X10, the encoding macOS
    Terminal.app sends, and SGR);
-2. a bare "/" opens the command palette instead of printing "unknown command";
-3. "/api <url>" switches to another API, shows **its** name and keeps it;
-4. "/run" starts the project locally and prints the address, "/stop" ends it.
+3. a bare "/" opens the command palette instead of printing "unknown command";
+4. "/api <url>" switches to another API, shows **its** name and keeps it;
+5. ctrl+g focuses the sidebar and the provider picker opens;
+6. "/mcp" answers even when no server is configured;
+7. "/run" starts the project locally and prints the address, "/stop" ends it.
 
 It needs a real pseudo-terminal, so it runs on macOS and Linux (the CI
 windows job skips it). Usage:
@@ -94,6 +97,18 @@ def clear_prompt(session):
     """Empty the prompt box, so the next command starts from nothing."""
     session.send("\x15")  # ctrl+u
     session.pump(0.3)
+
+
+@check("the rainbow wordmark comes up when the app starts")
+def check_boot(session):
+    # The banner is drawn before the interface, so it is read from the raw
+    # stream: the screen buffer only holds the last frame.
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        session.pump(0.4)
+        if "█" in session.raw and "VERONICA CODE" in session.raw:
+            return
+    fail("the block wordmark was never drawn:\n" + session.raw[-800:])
 
 
 @check("the app starts and shows the prompt")
@@ -212,6 +227,41 @@ def check_api_persisted(session, home):
         fail(f"the endpoint was not saved: {stored.get('baseUrl')}")
     if stored.get("provider") != "custom":
         fail(f"the provider was not saved: {stored.get('provider')}")
+
+
+@check("ctrl+g focuses the sidebar")
+def check_sidebar(session):
+    clear_prompt(session)
+    session.send("\x07")  # ctrl+g
+    session.pump(0.8)
+    if "Sidebar focused" not in session.text():
+        fail("the sidebar was not focused:\n" + session.text())
+    session.send("\x1b")  # esc leaves the focus again
+    session.pump(0.6)
+
+
+@check("the provider picker opens from the sidebar")
+def check_provider_picker(session):
+    clear_prompt(session)
+    session.send("\x07")  # ctrl+g
+    session.pump(0.6)
+    # The provider is the first entry while no preview runs, so enter opens
+    # the provider picker.
+    session.send("\r")
+    if not session.wait_for("choose the API", 10):
+        fail("the provider picker did not open:\n" + session.text())
+    session.send("\x1b")
+    session.pump(0.6)
+    session.send("\x07")  # ctrl+g leaves the sidebar focus
+    session.pump(0.4)
+
+
+@check("/mcp answers even without a configured server")
+def check_mcp(session):
+    clear_prompt(session)
+    session.send_line("/mcp")
+    if not session.wait_for("No MCP server is configured", 15):
+        fail("the mcp skill did not answer:\n" + session.text())
 
 
 @check("/run starts the project and prints the address")
