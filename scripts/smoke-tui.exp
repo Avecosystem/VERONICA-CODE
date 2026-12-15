@@ -4,9 +4,10 @@
 #
 #   expect scripts/smoke-tui.exp <workspace> <dist/src/index.js> [mode] [path]
 #
-# mode "current"  chooses "use this folder" and quits with ctrl+c
-# mode "typed"    opens the path editor, types [path], then quits
-# mode "skip"     starts with --workspace and checks the picker is skipped
+# mode "launch"   starts like Spotlight does — no --workspace — and checks the
+#                 welcome box comes up with no folder question at all
+# mode "skip"     starts with --workspace and goes straight to the prompt
+# mode "typed"    launches, then switches the folder with /workspace <path>
 #
 # It needs a real pseudo-terminal and the `expect` tool (macOS/Linux). The app
 # must be built first: npm run build.
@@ -16,7 +17,7 @@ set app [lindex $argv 1]
 set mode [lindex $argv 2]
 set other [lindex $argv 3]
 if {$ws eq "" || $app eq ""} {
-  puts "usage: expect scripts/smoke-tui.exp <workspace> <app> \[current|typed|skip\] \[path\]"
+  puts "usage: expect scripts/smoke-tui.exp <workspace> <app> \[launch|skip|typed\] \[path\]"
   exit 2
 }
 cd $ws
@@ -29,44 +30,29 @@ stty rows 40 columns 120
 after 500
 if {$mode eq "skip"} {
   expect {
-    -re "Where should I work" { puts "FAIL: the picker appeared with --workspace"; exit 1 }
+    -re "Where should I work" { puts "FAIL: a folder question appeared with --workspace"; exit 1 }
     -re "Describe a task" { }
     timeout { puts "FAIL: the prompt card never appeared"; exit 1 }
   }
 } elseif {$mode eq "typed"} {
   expect {
-    -re "Where should I work" { }
-    timeout { puts "FAIL: the workspace picker never appeared"; exit 1 }
-  }
-  send "\033\[B"
-  after 300
-  send "\r"
-  expect {
-    -re "enter uses the folder" { }
-    timeout { puts "FAIL: the path editor never opened"; exit 1 }
-  }
-  after 300
-  send "$other"
-  expect {
-    -re [file tail $other] { }
-    timeout { puts "FAIL: the typed path was not echoed"; exit 1 }
-  }
-  send "\r"
-  expect {
+    -re "Where should I work" { puts "FAIL: a folder question appeared"; exit 1 }
     -re "Describe a task" { }
-    timeout { puts "FAIL: the typed workspace did not reach the prompt"; exit 1 }
+    timeout { puts "FAIL: the prompt card never appeared"; exit 1 }
+  }
+  # The folder is switched with a command, not a picker.
+  send "/workspace $other\r"
+  expect {
+    -re "workspace: .*[file tail $other]" { }
+    timeout { puts "FAIL: the folder was not switched"; exit 1 }
   }
   expect {
     -re [file tail $other] { }
-    timeout { puts "FAIL: the chosen folder is not shown in the prompt card"; exit 1 }
+    timeout { puts "FAIL: the new folder is not shown on the screen"; exit 1 }
   }
 } else {
   expect {
-    -re "Where should I work" { }
-    timeout { puts "FAIL: the workspace picker never appeared"; exit 1 }
-  }
-  send "\r"
-  expect {
+    -re "Where should I work" { puts "FAIL: the folder question is still asked"; exit 1 }
     -re "Describe a task" { }
     timeout { puts "FAIL: the prompt card never appeared"; exit 1 }
   }

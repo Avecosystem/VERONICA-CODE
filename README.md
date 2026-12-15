@@ -264,10 +264,10 @@ veronica --remove-launcher      # takes it away again
 ```
 
 After that **Spotlight finds it**: press <kbd>⌘</kbd><kbd>Space</kbd>, type
-`veronica`, press <kbd>Enter</kbd> — the welcome box comes up, with the folder
-question in a band right below it. The bundle holds no key and no configuration;
-it only calls the `veronica` you already installed, so removing it changes
-nothing else.
+`veronica`, press <kbd>Enter</kbd> — the welcome box comes up, straight in the
+folder Terminal opens in. The bundle holds no key and no configuration; it only
+calls the `veronica` you already installed, so removing it changes nothing
+else.
 
 The launcher is **opt-in**. Nothing is written to your machine until you run
 `--install-launcher`, and the flag is macOS-only — on Linux and Windows it
@@ -275,46 +275,34 @@ prints a short message and exits without doing anything.
 
 ## 5. First run
 
-### Where should I work?
+### The folder you launch from
 
-If you start `veronica` without `--workspace`, the app asks which folder the
-agents may touch — but **the question never takes over the screen**. The
-welcome box comes up first, with the mascot and the big wordmark, and the
-question waits in a band right below it:
+`veronica` opens in the folder it was **started in** — the folder Terminal (or
+Spotlight) was in when the command ran. There is no question about it and no
+picker in the way: the welcome box is the first thing on the screen and the
+folder is simply where you are.
 
 ```
-╭──────────────────────────────────────────────────────────────────────────────╮
-│                                      /                                       │
-│                                                                              │
-│ █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████  │
-│ █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █      │
-│ █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████   │
-│  █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █      │
-│   █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████  │
-│                                                                              │
-│ API NVIDIA NIM  ·  Model minimaxai/minimax-m3.1-flash  ·  Mode Build         │
-│ by Av Ecosystem .. BABE AI · Planner → Coder → Reviewer → Executor · v0.1.0  │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭──────────────────────────────────────────────────────────────────────────────╮
-│ Where should I work?                                                         │
-│ ❯ 1. Use this folder                                                         │
-│      /Users/you/project                                                      │
-│   2. I will give you the path                                                │
-│      type or paste a folder, then press enter                                │
-│ ↑↓ choose · enter select · esc keep the current folder                       │
-╰──────────────────────────────────────────────────────────────────────────────╯
+$ cd ~/project && veronica
 ```
 
-Choose **1** to work in the folder you launched from. Choose **2** to type a
-path (a missing folder is created after one confirmation). The chosen folder is
-shown in the top bar, the footer **and the prompt card**, so the input box
-always says which folder the next task will touch. Switch later with
-`/workspace`, or pass `--workspace <dir>` to skip the question entirely.
+The folder is shown in the **top bar**, the **footer** and the **prompt card**,
+so the input box always says which folder the next task will touch. Switch it
+later with `/workspace <path>` — or skip straight to a folder at launch time
+with `--workspace <dir>`:
 
-The band gives up rows before the box does: it shrinks to the fewest rows it
-can still be answered in, and the welcome box keeps the twenty rows it needs
-for the mascot and the full-size wordmark.
+```
+veronica --workspace ~/other-project
+```
 
+A folder that does not exist yet is **created after one confirmation**; the
+approval dialog names it, so you see the whole change before you say yes. A
+path that is a file, or that the agents may not write to, is refused with a
+clear reason instead of being silently ignored.
+
+**Nothing is created behind your back.** Veronica Code never picks a folder for
+you and never writes into one on its own. Every new file waits for the approval
+dialog — and so does every **new folder** that comes with it: the dialog names
 **Nothing is created behind your back.** Veronica Code never picks a folder for
 you and never writes into one on its own. Every new file waits for the approval
 dialog — and so does every **new folder** that comes with it: the dialog names
@@ -324,37 +312,63 @@ say yes. The app has no favourite place of its own and never reaches for
 own device.
 
 Start the tool and the **welcome box** comes up — a rounded frame in the style
-of the other coding CLIs. Inside it the mascot stands at the side, the slash
-mark sits in the middle, the big `VERONICA CODE` wordmark is drawn below it in
-**full colour** (every column of the art walks through the rainbow, from rose
-through orange, amber, green, cyan and blue to violet), and the small facts —
-the API, the model and the mode — sit at the bottom of the box. The header
-stays above it and the prompt card below it, so the screen reads as one piece:
+of the other coding CLIs, with the empty space on both sides of the wordmark
+turned into two boxes of their own. On the **left** sits the box of facts — the
+API, the model and the mode, and below them the note about the model and the
+credit, pushed to the bottom of their box. In the **middle** stands the slash
+mark with the big `VERONICA CODE` wordmark below it, drawn in **full colour**
+(every column of the art walks through the rainbow, from rose through orange,
+amber, green, cyan and blue to violet). On the **right** stands the mascot in a
+box of its own. The header stays above it and the prompt card below it, so the
+screen reads as one piece:
 
 ```
-╭────────────────────────────────────────────────────────────────────────────────────────╮
-│                                      /                                        ▄▀▀▀▀▄   │
-│                                                                              ▄▀▀▀▀▀▀▄  │
-│ █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████  ▀▀▀▀▀▀▀▀  │
-│ █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █      ▀▀▀▀▀▀▀▀  │
-│ █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████  ▀▀▀▀▀▀▀▀▀▀ │
-│  █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █     ▀▀▀▀▀▀▀▀▀▀ │
-│   █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████ ▄▀▀▀▀▀▀▀▀▄ │
-│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
-│                                                                              ▀▀▀▀▀▀▀▀  │
-│                                                                              ▄▀▀▀▀▀▀▄  │
-│                                                                              ▀▀▀▀▀▀▀▀  │
-│                                                                             ▄▀▀▀▀▀▀▀▀▄ │
-│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
-│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
-│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
-│ API NVIDIA NIM  ·  Model minimaxai/minimax-m3.1-flash  ·  Mode Build         ▀▀▀▀▀▀▀▀  │
-│ MiniMax M3.1 · 1M ctx                                                        ▀▀▀▀▀▀▀▀  │
-│ by Av Ecosystem .. BABE AI · Planner → Coder → Reviewer → Executor · v0.1.0   ▀▀▀▀▀▀   │
-╰────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│ ╭──────────────────────────╮                                               ╭──────────╮  │
+│ │API NVIDIA NIM            │                                              │  ▄▀▀▀▀▄  │  │
+│ │Model minimaxai/minimax-… │                                              │ ▄▀▀▀▀▀▀▄ │  │
+│ │Mode Build                │                                              │ ▀▀▀▀▀▀▀▀ │  │
+│ │                          │                                              │ ▀▀▀▀▀▀▀▀ │  │
+│ │                          │                                              │▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │                                              │▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │                       /                      │▄▀▀▀▀▀▀▀▀▄│  │
+│ │                          │ █   █ █████ ████   ███  █   █ █████  ████  ████│▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │ █   █ █     █   █ █   █ ██  █   █   █     █   │ ▀▀▀▀▀▀▀▀ │  │
+│ │                          │ █   █ ████  ████  █   █ █ █ █   █   █     █   │ ▄▀▀▀▀▀▀▄ │  │
+│ │                          │  █ █  █     █  █  █   █ █  ██   █   █     ████│ ▀▀▀▀▀▀▀▀ │  │
+│ │                          │   █   █████ █   █  ███  █   █ █████  ████ █   │▄▀▀▀▀▀▀▀▀▄│  │
+│ │                          │                                              │▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │                                              │▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │                                              │▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │                                              │ ▀▀▀▀▀▀▀▀ │  │
+│ │context 128k · tools yes  │                                              │ ▀▀▀▀▀▀▀▀ │  │
+│ │by Av Ecosystem .. BABE … │                                              │  ▀▀▀▀▀▀  │  │
+│ ╰──────────────────────────╯                                               ╰──────────╯  │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
   ❯  Describe a task, or type / for the command palette
   Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash · MiniMax M3.1 (…
 ```
+
+The mascot is the artwork from `assets/veronica-mascot.png`. A terminal cannot
+show a PNG, so the picture is reduced to **half blocks** — one character cell
+carries two pixels, the top one in the foreground colour and the bottom one in
+the background colour. The conversion is done by a committed script
+(`node scripts/render-mascot.mjs assets/veronica-mascot.png 10`), never at
+runtime: the 2.3 MB PNG stays out of the npm package and only the small
+generated grid is shipped.
+
+The box **adapts to the terminal instead of breaking**. Everything is measured
+before a single row is drawn, and the parts give themselves up in a fixed
+order: the mascot box goes first (it is the tallest part), then the note about
+the model, then the credit and then the box of facts; the big wordmark is the
+last thing that is given up — it is wide on a wide terminal, stacked into two
+words on a medium one and a plain coloured name on a narrow one. Nothing is
+ever wrapped, because a wrapped line would push the prompt card off the screen.
+
+The box is the **first screen and nothing else**: it goes away the moment the
+conversation has something in it, the Planner asks a question or the app asks
+for a key. From then on the screen belongs to the answer — and the sidebar,
+which shares the transcript band, gives its width to the box while it is up.
 
 The mascot is the artwork from `assets/veronica-mascot.png`. A terminal cannot
 show a PNG, so the picture is reduced to **half blocks** — one character cell
@@ -479,9 +493,9 @@ coder │ wrote src/index.ts — 42 lines
   version.
 - **Sidebar** (wide terminals only) — session, pipeline, the **plan as a
   checklist**, context, the files changed by the run and the provider.
-- **Workspace band** (only while the folder question is open) — the question
-  "where should I work?" in a band of its own, under the welcome box. It never
-  takes the screen away from the banner.
+- **Welcome box** (the first screen only) — the box of facts on the left, the
+  slash mark and the big wordmark in the middle, the mascot in its own box on
+  the right. It goes away the moment something is typed or asked.
 
 The layout is measured before it is drawn, so the prompt card and the approval
 dialog can never be pushed off the bottom of the terminal. Every band cuts its
@@ -590,7 +604,7 @@ one-line description.
 | `/setup` | open the full setup wizard (provider, key, endpoint, model, test) |
 | `/save` | save provider, endpoint and model locally |
 | `/allowhost <host>` | acknowledge a host so the key may be sent to it |
-| `/workspace [path]` | show or switch the folder the agents work in (no argument opens the chooser) |
+| `/workspace [path]` | show the folder the agents work in, or switch to another one |
 | `/web <what>` | pre-installed brief: build a complete responsive website |
 | `/site <what>` | alias of `/web` |
 | `/app <what>` | build a complete working web application |
@@ -1240,9 +1254,10 @@ The suites cover the command policy, path containment and symlink escapes,
 sensitive-file refusal, endpoint trust, environment filtering, the agent JSON
 parser, the pipeline's forward-only transition, the provider adapters (all
 three wire formats and all four credential styles), the skill registry, your
-own skills, the pre-installed build briefs, the workspace picker rules, the
-wordmark, the model picker, the measured layout (every band fits, even at 20×8
-and during a resize) and the text fitting that keeps the layout from wrapping.
+own skills, the pre-installed build briefs, the workspace rules, the three-column
+welcome box, the wordmark, the model picker, the measured layout (every band
+fits, even at 20×8 and during a resize) and the text fitting that keeps the
+layout from wrapping.
 
 The interface itself is verified against a real terminal, not a mock: a PTY
 harness drives the built CLI against a local fake provider and asserts on the
@@ -1330,14 +1345,15 @@ this drives the built UI in a real pseudo-terminal:
 ```bash
 npm run build
 work=$(mktemp -d)
-expect scripts/smoke-tui.exp "$work" "$PWD/dist/src/index.js" current
+expect scripts/smoke-tui.exp "$work" "$PWD/dist/src/index.js" launch
 expect scripts/smoke-tui.exp "$work" "$PWD/dist/src/index.js" skip
 expect scripts/smoke-tui.exp "$work" "$PWD/dist/src/index.js" typed "$work/project"
 ```
 
-It proves the picker appears without `--workspace`, that "use this folder"
-reaches the prompt, that a typed path is shown in the prompt card, that
-`--workspace` skips the question, and that `ctrl+c` exits cleanly.
+It proves that a launch without `--workspace` opens straight on the welcome box
+— with the folder shown in the prompt card and no question asked — that
+`/workspace <path>` switches the folder on the screen, that `--workspace` goes
+straight to the prompt, and that `ctrl+c` exits cleanly.
 
 ### The PTY regression
 

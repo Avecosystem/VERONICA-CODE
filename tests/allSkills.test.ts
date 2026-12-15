@@ -93,7 +93,6 @@ function mockContext(root: string): {
     openModelPicker: act('openModelPicker'),
     refreshUserSkills: act('refreshUserSkills'),
     setWorkspace: act('setWorkspace'),
-    openWorkspacePicker: act('openWorkspacePicker'),
     clear: act('clear'),
     exit: act('exit'),
     listModels: async () => [{id: 'model-a'}, {id: 'model-b'}],

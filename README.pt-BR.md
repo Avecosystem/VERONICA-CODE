@@ -192,7 +192,7 @@ veronica --remove-launcher      # remove de novo
 ```
 
 Depois disso o **Spotlight encontra**: pressione <kbd>⌘</kbd><kbd>Space</kbd>, digite
-`veronica`, pressione <kbd>Enter</kbd> — e a caixa de boas-vindas aparece, com a pergunta de pasta numa faixa logo abaixo. O bundle
+`veronica`, pressione <kbd>Enter</kbd> — e a caixa de boas-vindas aparece, já na pasta em que o Terminal abre. O bundle
 não guarda nenhuma chave nem configuração; ele apenas chama o `veronica` que você
 já instalou, então removê-lo não muda mais nada.
 
@@ -202,45 +202,30 @@ mostra uma mensagem curta e sai sem fazer nada.
 
 ## 5. Primeira execução
 
-### Onde devo trabalhar?
+### A pasta de onde você inicia
 
-Se você iniciar `veronica` sem `--workspace`, o app pergunta em qual pasta os
-agentes podem atuar — mas **a pergunta nunca toma a tela inteira**. A caixa de
-boas-vindas aparece primeiro, com o mascote e o letreiro grande, e a pergunta
-fica numa faixa logo abaixo dela:
+`veronica` abre na pasta em que foi **iniciado** — a pasta em que o Terminal (ou
+o Spotlight) estava quando o comando rodou. Não há pergunta nenhuma e nenhum
+seletor no caminho: a caixa de boas-vindas é a primeira coisa na tela e a pasta é
+simplesmente onde você está.
 
 ```
-╭──────────────────────────────────────────────────────────────────────────────╮
-│                                      /                                       │
-│                                                                              │
-│ █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████  │
-│ █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █      │
-│ █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████   │
-│  █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █      │
-│   █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████  │
-│                                                                              │
-│ API NVIDIA NIM  ·  Model minimaxai/minimax-m3.1-flash  ·  Mode Build         │
-│ by Av Ecosystem .. BABE AI · Planner → Coder → Reviewer → Executor · v0.1.0  │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭──────────────────────────────────────────────────────────────────────────────╮
-│ Where should I work?                                                         │
-│ ❯ 1. Use this folder                                                         │
-│      /Users/you/project                                                      │
-│   2. I will give you the path                                                │
-│      type or paste a folder, then press enter                                │
-│ ↑↓ choose · enter select · esc keep the current folder                       │
-╰──────────────────────────────────────────────────────────────────────────────╯
+$ cd ~/projeto && veronica
 ```
 
-Escolha **1** para trabalhar na pasta de onde você iniciou. Escolha **2** para digitar um
-caminho (uma pasta inexistente é criada após uma confirmação). A pasta escolhida é
-mostrada na barra superior, no rodapé **e no cartão do prompt**, então a caixa de entrada
-sempre indica em qual pasta a próxima tarefa atuará. Alterne depois com
-`/workspace`, ou passe `--workspace <dir>` para pular a pergunta completamente.
+A pasta aparece na **barra superior**, no **rodapé** e no **cartão do prompt**,
+então a caixa de entrada sempre indica em qual pasta a próxima tarefa atuará.
+Troque depois com `/workspace <caminho>` — ou vá direto para uma pasta na
+abertura com `--workspace <dir>`:
 
-A faixa cede linhas antes da caixa: ela encolhe até o menor tamanho em que ainda
-dá para responder, e a caixa de boas-vindas guarda as vinte linhas de que precisa
-para o mascote e o letreiro em tamanho cheio.
+```
+veronica --workspace ~/outro-projeto
+```
+
+Uma pasta que ainda não existe é **criada após uma confirmação**; o diálogo de
+aprovação a nomeia, então você vê a mudança inteira antes de dizer sim. Um
+caminho que é um arquivo, ou no qual os agentes não podem escrever, é recusado
+com um motivo claro em vez de ser ignorado em silêncio.
 
 **Nada é criado nas suas costas.** O Veronica Code nunca escolhe uma pasta por
 você e nunca escreve em uma por conta própria. Cada arquivo novo espera pela
@@ -250,35 +235,40 @@ de dizer sim. O aplicativo não tem lugar preferido e nunca procura
 `~/Desktop` sozinho; deixe o trabalho onde você quiser, dentro do seu próprio
 dispositivo.
 
-Inicie a ferramenta e a **caixa de boas-vindas** aparece — um quadro arredondado no
-estilo das outras CLIs de programação. Dentro dela o mascote fica de pé ao lado,
-a barra `/` fica no meio, o logotipo `VERONICA CODE` é desenhado abaixo dela em
-**cor cheia** (cada coluna da arte passa pelo arco-íris, do rosa ao laranja,
-âmbar, verde, ciano e azul até o violeta) e os fatos pequenos — a API, o modelo
-e o modo — ficam no fundo da caixa. O cabeçalho fica acima e o cartão do prompt
-abaixo, então a tela se lê como um todo só:
+Inicie a ferramenta e a **caixa de boas-vindas** aparece — um quadro
+arredondado no estilo das outras CLIs de programação, em que o espaço vazio dos
+dois lados do letreiro virou duas caixas próprias. Na **esquerda** fica a caixa
+de fatos — a API, o modelo e o modo, e abaixo deles a nota do modelo e o
+crédito, empurrados para o fundo da sua caixa. No **meio** fica a barra `/` com
+o grande letreiro `VERONICA CODE` abaixo dela, desenhado em **cor cheia** (cada
+coluna da arte passa pelo arco-íris, do rosa ao laranja, âmbar, verde, ciano e
+azul até o violeta). Na **direita** fica o mascote, numa caixa só dele. O
+cabeçalho fica acima e o cartão do prompt abaixo, então a tela se lê como um
+todo só:
 
 ```
-╭────────────────────────────────────────────────────────────────────────────────────────╮
-│                                      /                                        ▄▀▀▀▀▄   │
-│                                                                              ▄▀▀▀▀▀▀▄  │
-│ █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████  ▀▀▀▀▀▀▀▀  │
-│ █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █      ▀▀▀▀▀▀▀▀  │
-│ █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████  ▀▀▀▀▀▀▀▀▀▀ │
-│  █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █     ▀▀▀▀▀▀▀▀▀▀ │
-│   █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████ ▄▀▀▀▀▀▀▀▀▄ │
-│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
-│                                                                              ▀▀▀▀▀▀▀▀  │
-│                                                                              ▄▀▀▀▀▀▀▄  │
-│                                                                              ▀▀▀▀▀▀▀▀  │
-│                                                                             ▄▀▀▀▀▀▀▀▀▄ │
-│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
-│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
-│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
-│ API NVIDIA NIM  ·  Model minimaxai/minimax-m3.1-flash  ·  Mode Build         ▀▀▀▀▀▀▀▀  │
-│ MiniMax M3.1 · 1M ctx                                                        ▀▀▀▀▀▀▀▀  │
-│ by Av Ecosystem .. BABE AI · Planner → Coder → Reviewer → Executor · v0.1.0   ▀▀▀▀▀▀   │
-╰────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│ ╭──────────────────────────╮                                               ╭──────────╮  │
+│ │API NVIDIA NIM            │                                              │  ▄▀▀▀▀▄  │  │
+│ │Model minimaxai/minimax-… │                                              │ ▄▀▀▀▀▀▀▄ │  │
+│ │Mode Build                │                                              │ ▀▀▀▀▀▀▀▀ │  │
+│ │                          │                                              │ ▀▀▀▀▀▀▀▀ │  │
+│ │                          │                                              │▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │                                              │▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │                       /                      │▄▀▀▀▀▀▀▀▀▄│  │
+│ │                          │ █   █ █████ ████   ███  █   █ █████  ████  ████│▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │ █   █ █     █   █ █   █ ██  █   █   █     █   │ ▀▀▀▀▀▀▀▀ │  │
+│ │                          │ █   █ ████  ████  █   █ █ █ █   █   █     █   │ ▄▀▀▀▀▀▀▄ │  │
+│ │                          │  █ █  █     █  █  █   █ █  ██   █   █     ████│ ▀▀▀▀▀▀▀▀ │  │
+│ │                          │   █   █████ █   █  ███  █   █ █████  ████ █   │▄▀▀▀▀▀▀▀▀▄│  │
+│ │                          │                                              │▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │                                              │▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │                                              │▀▀▀▀▀▀▀▀▀▀│  │
+│ │                          │                                              │ ▀▀▀▀▀▀▀▀ │  │
+│ │context 128k · tools yes  │                                              │ ▀▀▀▀▀▀▀▀ │  │
+│ │by Av Ecosystem .. BABE … │                                              │  ▀▀▀▀▀▀  │  │
+│ ╰──────────────────────────╯                                               ╰──────────╯  │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
   ❯  Describe a task, or type / for the command palette
   Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash · MiniMax M3.1 (…
 ```
@@ -291,13 +281,19 @@ conversão acontece num script versionado
 tempo de execução: o PNG de 2,3 MB fica fora do pacote npm e só a grade gerada
 e pequena é publicada.
 
-A caixa **se adapta ao terminal em vez de quebrar**. O mascote é o primeiro a
-sair (é a parte mais alta), depois a nota do modelo, depois o crédito e por
-fim a linha de informações; o logotipo grande é a última coisa a ser dispensada
-— ele é largo num terminal largo, empilhado em duas palavras num terminal médio
-e vira um nome colorido num terminal estreito. Nada nunca quebra em duas
-linhas, porque uma linha quebrada empurraria o cartão do prompt para fora da
-tela.
+A caixa **se adapta ao terminal em vez de quebrar**. Tudo é medido antes de
+uma única linha ser desenhada, e as partes se dispensam numa ordem fixa: a caixa
+do mascote sai primeiro (é a parte mais alta), depois a nota do modelo, depois o
+crédito e por fim a caixa de fatos; o logotipo grande é a última coisa a ser
+dispensada — ele é largo num terminal largo, empilhado em duas palavras num
+terminal médio e vira um nome colorido num terminal estreito. Nada nunca quebra
+em duas linhas, porque uma linha quebrada empurraria o cartão do prompt para
+fora da tela.
+
+A caixa é a **primeira tela e nada mais**: ela desaparece no momento em que a
+conversa tem algo dentro, o Planner faz uma pergunta ou o app pede uma chave. A
+partir daí a tela é da resposta — e a barra lateral, que divide a faixa da
+transcrição, empresta toda a sua largura à caixa enquanto ela está no ar.
 
 Não há **nenhum assistente bloqueante**. Digite `/api`, cole a chave e a ferramenta
 escolhe um modelo para você — depois abre o catálogo da sua API para você poder escolher
@@ -461,7 +457,7 @@ descrição de uma linha.
 | `/setup` | abrir o assistente completo de configuração (provedor, chave, endpoint, modelo, teste) |
 | `/save` | salvar provedor, endpoint e modelo localmente |
 | `/allowhost <host>` | reconhecer um host para que a chave possa ser enviada a ele |
-| `/workspace [path]` | mostrar ou trocar a pasta em que os agentes trabalham (sem argumento, abre o seletor) |
+| `/workspace [path]` | mostrar a pasta em que os agentes trabalham, ou trocar por outra |
 | `/web <what>` | briefing pré-instalado: construir um site responsivo completo |
 | `/site <what>` | alias de `/web` |
 | `/app <what>` | construir uma aplicação web completa e funcional |
@@ -970,7 +966,7 @@ checks passed` e sai com código diferente de zero se algo estiver quebrado.
 | `src/ui/skills.ts` | Um único registro que alimenta a paleta, `/help` e o dispatcher — um novo comando vai em um só lugar. |
 | `src/ui/userSkills.ts` | Suas próprias skills: carregá-las, criá-las, instalá-las e removê-las com segurança. |
 | `src/ui/logo.ts` | O wordmark em blocos e a rampa de cores de laranja para rosa. |
-| `src/ui/components/Splash.tsx` | A caixa de boas-vindas: mascote, barra, logotipo grande e API/modelo/modo — tudo planejado antes de ser desenhado. |
+| `src/ui/components/Splash.tsx` | A caixa de boas-vindas em três colunas: fatos, barra com o letreiro grande e o mascote — tudo planejado antes de ser desenhado. |
 | `src/launcher/macApp.ts` | O launcher do Spotlight no macOS: escrever e remover o bundle `.app`. |
 | `src/llm/modelPicker.ts` | Escolhe o modelo para você quando a chave chega. |
 | `src/ui/components/ApprovalModal.tsx` | A caixa de diálogo de aprovação; `approvalModalRows()` a mantém dentro da tela. |

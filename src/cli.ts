@@ -368,7 +368,6 @@ async function runInteractive(options: CliOptions): Promise<number> {
   const app = React.createElement(App, {
     config,
     workspace,
-    showWorkspacePicker: !options.workspace,
     onExit: () => {
       instance?.unmount();
     },

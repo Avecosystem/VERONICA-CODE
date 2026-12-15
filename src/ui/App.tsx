@@ -47,12 +47,7 @@ import {SetupWizard} from './components/SetupWizard.js';
 import {Sidebar, SIDEBAR_WIDTH, type SidebarItem} from './components/Sidebar.js';
 import {Splash, SPLASH_MASCOT_ROWS} from './components/Splash.js';
 import {TopBar} from './components/TopBar.js';
-import {
-  MIN_WORKSPACE_BAND_ROWS,
-  WORKSPACE_BAND_ROWS,
-  WorkspacePicker,
-} from './components/WorkspacePicker.js';
-import {approvalPreviewRows, computeLayout, WORKSPACE_CHROME_ROWS} from './layout.js';
+import {approvalPreviewRows, computeLayout} from './layout.js';
 import {MOUSE_OFF, MOUSE_ON, parseMouseChunk, stripMouseEvents} from './mouse.js';
 import {translationPrompt} from './readmeTranslator.js';
 import {bottomStartIndex, flattenEntries, usableWidth} from './transcript.js';
@@ -77,8 +72,6 @@ export interface AppProps {
   config: ResolvedConfig;
   workspace: string;
   onExit: () => void;
-  /** Open the "where should I work?" panel on the first screen. */
-  showWorkspacePicker?: boolean;
 }
 
 const SPINNER_FRAMES = spinners.dots.frames;
@@ -91,7 +84,7 @@ const BOOT_MS = 1100;
 /** How fast the caret of the prompt blinks (milliseconds). */
 const CARET_BLINK_MS = 530;
 
-type AppMode = 'setup' | 'main' | 'models' | 'providers' | 'workspace';
+type AppMode = 'setup' | 'main' | 'models' | 'providers';
 
 function initialRows(): AgentRow[] {
   return AGENT_NAMES.map((name) => ({name, status: 'idle', detail: '', activity: '', elapsedMs: 0}));
@@ -103,12 +96,10 @@ function nextMode(mode: UiMode): UiMode {
   return next?.id ?? 'build';
 }
 
-export function App({config, workspace, onExit, showWorkspacePicker = false}: AppProps): React.ReactElement {
+export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   const {rows: terminalRows, columns: terminalColumns} = useTerminalSize();
 
-  const [mode, setMode] = useState<AppMode>(
-    showWorkspacePicker ? 'workspace' : 'main',
-  );
+  const [mode, setMode] = useState<AppMode>('main');
   /**
    * The startup banner.
    *
@@ -116,7 +107,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
    * starts, so the first thing on the screen is the rainbow banner. It is
    * replaced by the normal interface as soon as the application is ready.
    */
-  const [booting, setBooting] = useState(!showWorkspacePicker);
+  const [booting, setBooting] = useState(true);
   /** Whether the caret of the prompt is lit. */
   const [caretOn, setCaretOn] = useState(true);
   const [workspacePath, setWorkspacePath] = useState(workspace);
@@ -1311,7 +1302,6 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
         setFileChanges([]);
         pushEntry('success', `workspace: ${next}`);
       },
-      openWorkspacePicker: () => setMode('workspace'),
       clear: () => setEntries([]),
       exit: () => exitApp(),
       listModels,
@@ -1999,23 +1989,6 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     Math.min(choice?.options.length ?? 1, Math.floor((terminalRows - 10) / 2)),
   );
   const choiceRowsWanted = choice ? optionPickerRows(choice, choiceMaxVisible) : 0;
-  /**
-   * How many rows the folder question may take.
-   *
-   * The welcome box is the first thing on the screen, so it keeps the rows it
-   * needs for the mascot and the big wordmark; the question gives up its rows
-   * first and shrinks to the fewest rows it can still be answered in.
-   */
-  const workspaceRowsWanted =
-    mode === 'workspace'
-      ? Math.min(
-          WORKSPACE_BAND_ROWS,
-          Math.max(
-            MIN_WORKSPACE_BAND_ROWS,
-            terminalRows - WORKSPACE_CHROME_ROWS - SPLASH_MASCOT_ROWS,
-          ),
-        )
-      : 0;
   const layout = computeLayout({
     rows: terminalRows,
     columns: terminalColumns,
@@ -2025,8 +1998,6 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     questionOpen: Boolean(question),
     choiceOpen: Boolean(choice),
     choiceRows: choiceRowsWanted,
-    workspaceOpen: mode === 'workspace',
-    workspaceRows: workspaceRowsWanted,
     approvalRows: modalRows,
     paletteMax: 12,
     pickerMax: MODEL_PICKER_ROWS,
@@ -2034,7 +2005,19 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
   const paletteVisible = layout.paletteVisible;
   const pickerVisible = layout.pickerVisible;
   const providerVisible = layout.providerPickerVisible;
-  const showSidebar = layout.sidebar;
+  /**
+   * The welcome box.
+   *
+   * It is the first screen and nothing else: it goes away the moment the
+   * conversation has something in it, the Planner asks something or the app
+   * asks for a key — from then on the screen belongs to the answer.
+   */
+  const showSplash =
+    entries.length === 0 && !question && !keyPrompt.active && mode === 'main';
+  // The sidebar shares the transcript band, and the welcome box needs every
+  // column it can get for the three columns — so it gives the width up while
+  // the box is on the screen.
+  const showSidebar = layout.sidebar && !showSplash;
   const outputHeight = layout.transcriptRows;
   const transcriptWidth = Math.max(20, terminalColumns - (showSidebar ? SIDEBAR_WIDTH : 0));
 
@@ -2086,7 +2069,7 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
       ) : null}
       <Box flexDirection="row" flexGrow={1} height={outputHeight} overflow="hidden">
         <Box flexDirection="column" flexGrow={1} overflow="hidden">
-          {entries.length === 0 ? (
+          {showSplash ? (
             <Splash
               version={VERSION}
               width={transcriptWidth}
@@ -2127,20 +2110,6 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           />
         ) : null}
       </Box>
-      {mode === 'workspace' && layout.workspaceRows > 0 ? (
-        <Box flexShrink={0} height={layout.workspaceRows} overflow="hidden">
-          <WorkspacePicker
-            current={workspacePath}
-            width={terminalColumns}
-            rows={layout.workspaceRows}
-            onSelect={(next) => {
-              setWorkspacePath(next);
-              setMode('main');
-            }}
-            onCancel={() => setMode('main')}
-          />
-        </Box>
-      ) : null}
       {paletteOpen && layout.paletteRows > 0 ? (
         <Box flexShrink={0} height={layout.paletteRows} overflow="hidden">
           <CommandPalette

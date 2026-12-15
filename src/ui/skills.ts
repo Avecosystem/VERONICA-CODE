@@ -90,8 +90,6 @@ export interface SkillContext {
   refreshUserSkills(): void;
   /** Switch the folder every new task will work inside. */
   setWorkspace(workspace: string): void;
-  /** Open the folder chooser. */
-  openWorkspacePicker(): void;
   clear(): void;
   exit(): void;
   listModels(): Promise<ModelEntry[]>;
@@ -272,7 +270,8 @@ export const SKILLS: Skill[] = [
     run(context, argument) {
       const wanted = argument.trim();
       if (!wanted) {
-        context.openWorkspacePicker();
+        line(context, `folder: ${context.workspace}`);
+        line(context, 'switch with: /workspace <path> · or start veronica with --workspace <dir>');
         return;
       }
       const checked = inspectWorkspace(wanted);
@@ -283,7 +282,7 @@ export const SKILLS: Skill[] = [
       if (checked.missing) {
         context.emit(
           'error',
-          `${checked.absolute} does not exist. Use /workspace to create it with the picker.`,
+          `${checked.absolute} does not exist. Create it first, then switch to it.`,
         );
         return;
       }

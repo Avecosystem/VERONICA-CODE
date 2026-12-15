@@ -31,38 +31,31 @@ const BORDER_COLUMNS = 2;
 const PADDING_COLUMNS = 2;
 /** The rows the border of the box takes. */
 const BORDER_ROWS = 2;
-/** The gap between the wordmark and the mascot. */
-const GAP = 1;
+/** The blank column between two parts of the box. */
+const COLUMN_GAP = 1;
 
 /** The width the one-line wordmark takes. */
 const WIDE_ART = logoWidth('VERONICA CODE');
-/** The width the one-line wordmark needs, with a spare column. */
-const WIDE_WIDTH = WIDE_ART + 1;
 /** The width the stacked wordmark takes — "VERONICA" is 47 columns wide. */
 const MEDIUM_ART = logoWidth('VERONICA');
-/** The width the stacked wordmark needs, with a spare column. */
-const MEDIUM_WIDTH = MEDIUM_ART + 1;
+/** The width the one-line name takes, the plain form of the wordmark. */
+const PLAIN_ART = 20;
+
+/** The columns the mascot and its own border take. */
+const MASCOT_COLUMNS = MASCOT_WIDTH + BORDER_COLUMNS;
 
 /** The columns the information line needs at the very least. */
-const MIN_INFO_WIDTH = 28;
-/** The columns the credit needs at the very least. */
-const MIN_CREDIT_WIDTH = 8;
-/** The columns the note about the model needs at the very least. */
-const MIN_NOTE_WIDTH = 12;
-/** The columns the left column needs when the mascot stands next to it. */
-const MIN_LEFT_WITH_MASCOT = 12;
+const MIN_INFO_COLUMNS = 14;
+/** The columns the information line takes when the caller does not say. */
+const DEFAULT_INFO_COLUMNS = 24;
 
 /**
  * The rows the box needs for the mascot.
  *
  * The mascot is the tallest part of the box, so this is the height below which
- * it cannot be drawn at all. The caller uses it to keep the box big enough:
- * the folder question gives up rows before the box does.
+ * it cannot be drawn at all. The caller uses it to keep the box big enough.
  */
 export const SPLASH_MASCOT_ROWS = MASCOT_HEIGHT + BORDER_ROWS;
-
-/** The wordmark the splash shows. */
-export type SplashArt = 'wide' | 'stacked' | 'plain';
 
 /**
  * How many rows the wordmark occupies at this width.
@@ -71,34 +64,37 @@ export type SplashArt = 'wide' | 'stacked' | 'plain';
  * narrow ones a single line of text.
  */
 export function logoRows(width: number): number {
-  if (width >= WIDE_WIDTH) return LOGO_HEIGHT;
-  if (width >= MEDIUM_WIDTH) return LOGO_HEIGHT * 2 + 1;
+  if (width >= WIDE_ART + 1) return LOGO_HEIGHT;
+  if (width >= MEDIUM_ART + 1) return LOGO_HEIGHT * 2 + 1;
   return 1;
 }
 
-/** The rows the wordmark takes in the box. */
+/** The rows the wordmark takes inside the box. */
 function artRows(art: SplashArt): number {
   if (art === 'wide') return LOGO_HEIGHT;
   if (art === 'stacked') return LOGO_HEIGHT * 2 + 1;
   return 1;
 }
 
-/** The columns the wordmark takes in the box. */
+/** The columns the wordmark takes inside the box. */
 function artWidth(art: SplashArt): number {
   if (art === 'wide') return WIDE_ART;
   if (art === 'stacked') return MEDIUM_ART;
-  return 1;
+  return PLAIN_ART;
 }
+
+/** The wordmark the box shows. */
+export type SplashArt = 'wide' | 'stacked' | 'plain';
 
 /** What the box shows. */
 export interface SplashPlan {
   /** Which wordmark is drawn. */
   art: SplashArt;
-  /** Whether the mascot stands at the side of the box. */
+  /** Whether the mascot stands in a box of its own, on the right. */
   mascot: boolean;
   /** Whether the slash mark is drawn. */
   slash: boolean;
-  /** Whether the API, model and mode line is drawn. */
+  /** Whether the box of facts — the API, the model and the mode — is drawn. */
   info: boolean;
   /** Whether the note about the model is drawn. */
   note: boolean;
@@ -106,18 +102,42 @@ export interface SplashPlan {
   credit: boolean;
   /** Whether the box has a border. */
   bordered: boolean;
+  /** The columns of the box of facts on the left (0 when there is none). */
+  infoColumns: number;
+  /** The columns of the wordmark in the middle. */
+  middleColumns: number;
+  /** The columns of the box of the mascot on the right (0 when there is none). */
+  mascotColumns: number;
+  /** The blank columns to the left of the three parts. */
+  leftPad: number;
+  /** The blank columns to the right of the three parts. */
+  rightPad: number;
   /** The rows inside the border. */
   contentRows: number;
-  /** The exact number of rows the splash draws, the border included. */
+  /** The exact number of rows the box draws, the border included. */
   rows: number;
+}
+
+/**
+ * The rows the box of facts takes inside its own border.
+ *
+ * The API, the model and the mode sit one per line, a blank line keeps the
+ * note and the credit away from them.
+ */
+function infoRows(plan: {info: boolean; note: boolean; credit: boolean}): number {
+  let rows = 0;
+  if (plan.info) rows += 3;
+  if (plan.note || plan.credit) rows += 1;
+  if (plan.note) rows += 1;
+  if (plan.credit) rows += 1;
+  return rows;
 }
 
 /**
  * The extras of the box, in the order they are given up.
  *
- * A short terminal keeps the slash and the wordmark for as long as possible:
- * the mascot goes first (it is the tallest part), then the note about the
- * model, then the credit and then the information line.
+ * A short or narrow terminal keeps the slash and the wordmark for as long as
+ * possible: the note goes first, then the credit, then the whole box of facts.
  */
 const EXTRAS: ReadonlyArray<{slash: boolean; info: boolean; note: boolean; credit: boolean}> = [
   {slash: true, info: true, note: true, credit: true},
@@ -128,37 +148,25 @@ const EXTRAS: ReadonlyArray<{slash: boolean; info: boolean; note: boolean; credi
 ];
 
 /**
- * The rows the left column of the box takes.
+ * The plan of the box.
  *
- * The slash mark sits in its own row with a gap under it, the information line
- * gets a gap above it, the note about the model and the credit follow it.
- */
-function leftRows(plan: {
-  art: SplashArt;
-  slash: boolean;
-  info: boolean;
-  note: boolean;
-  credit: boolean;
-}): number {
-  let rows = artRows(plan.art);
-  if (plan.slash) rows += 2;
-  if (plan.info) rows += 2;
-  if (plan.note) rows += 1;
-  if (plan.credit) rows += 1;
-  return rows;
-}
-
-/**
- * The plan of the splash.
+ * The caller reserves `rows` rows and the box draws exactly those rows, so the
+ * two can never disagree. The box is three parts side by side — the facts on
+ * the left, the slash mark and the frozen wordmark in the middle, the mascot in
+ * a box of its own on the right — and the parts are measured before anything is
+ * drawn: whatever does not fit gives itself up in a fixed order, first the
+ * mascot (it is the tallest part), then the smaller lines and finally the
+ * wordmark, which is the one thing that was frozen for good.
  *
- * The caller reserves `rows` rows and the splash draws exactly those rows, so
- * the two can never disagree: when the terminal is too short the splash gives
- * up the mascot first, then the credit, then the information line and finally
- * the big wordmark, until everything fits in the height it was given. A
- * terminal that is too narrow for a part leaves that part out instead of
- * letting it wrap — a wrapped line would push the prompt card off the screen.
+ * `wantedInfoColumns` is how wide the caller would like the box of facts to be;
+ * the plan gives it as much of that as there is room for.
  */
-export function splashPlan(width: number, height: number, hasNote = false): SplashPlan {
+export function splashPlan(
+  width: number,
+  height: number,
+  hasNote = false,
+  wantedInfoColumns = 0,
+): SplashPlan {
   const columns = Math.max(0, Math.floor(width));
   const available = Math.max(0, Math.floor(height));
   const content = columns - BORDER_COLUMNS - PADDING_COLUMNS;
@@ -171,6 +179,11 @@ export function splashPlan(width: number, height: number, hasNote = false): Spla
     note: false,
     credit: false,
     bordered: false,
+    infoColumns: 0,
+    middleColumns: 0,
+    mascotColumns: 0,
+    leftPad: 0,
+    rightPad: 0,
     contentRows: 0,
     rows: 0,
   };
@@ -182,100 +195,108 @@ export function splashPlan(width: number, height: number, hasNote = false): Spla
     return {...empty, bordered: false, contentRows: 1, rows: 1};
   }
 
-  // The mascot comes first: it is the artwork the session belongs to. The
-  // wordmark can be stacked when the two do not fit side by side, and it is
-  // the last thing that is given up — the user froze it for good.
   for (const mascot of [true, false]) {
     for (const art of ['wide', 'stacked', 'plain'] as SplashArt[]) {
       for (const extras of EXTRAS) {
         // The note about the model only gets a row when there is a note.
         const wanted = {...extras, note: extras.note && hasNote};
-        const left = content - (mascot ? GAP + MASCOT_WIDTH : 0);
-        if (mascot && left < MIN_LEFT_WITH_MASCOT) continue;
-        if (left < artWidth(art)) continue;
-        if (wanted.info && left < MIN_INFO_WIDTH) continue;
-        if (wanted.note && left < MIN_NOTE_WIDTH) continue;
-        if (wanted.credit && left < MIN_CREDIT_WIDTH) continue;
-        const leftCount = leftRows({art, ...wanted});
-        const contentRows = Math.max(leftCount, mascot ? MASCOT_HEIGHT : 0);
+        const gaps = (wanted.info ? COLUMN_GAP : 0) + (mascot ? COLUMN_GAP : 0);
+        const room = content - (mascot ? MASCOT_COLUMNS : 0);
+        if (room - gaps < artWidth(art)) continue;
+
+        const infoMax = room - gaps - artWidth(art);
+        const infoColumns = wanted.info
+          ? Math.min(infoMax, wantedInfoColumns > 0 ? wantedInfoColumns : DEFAULT_INFO_COLUMNS)
+          : 0;
+        // The facts are given up rather than squeezed into a column no label
+        // fits into.
+        if (wanted.info && infoColumns < MIN_INFO_COLUMNS) continue;
+
+        const used =
+          infoColumns + artWidth(art) + (mascot ? MASCOT_COLUMNS : 0) + gaps;
+        const leftover = content - used;
+        if (leftover < 0) continue;
+        const leftPad = Math.floor(leftover / 2);
+
+        const factRows = 2 + infoRows(wanted);
+        const middleRows = (wanted.slash ? COLUMN_GAP + 1 : 0) + artRows(art);
+        const mascotRows = mascot ? SPLASH_MASCOT_ROWS : 0;
+        const contentRows = Math.max(factRows, middleRows, mascotRows);
         const rows = contentRows + BORDER_ROWS;
-        if (rows <= available) {
-          return {art, mascot, ...wanted, bordered: true, contentRows, rows};
-        }
+        if (rows > available) continue;
+
+        return {
+          art,
+          mascot,
+          ...wanted,
+          bordered: true,
+          infoColumns,
+          middleColumns: artWidth(art),
+          mascotColumns: mascot ? MASCOT_COLUMNS : 0,
+          leftPad,
+          rightPad: leftover - leftPad,
+          contentRows,
+          rows,
+        };
       }
     }
   }
 
-  // Nothing fits: the smallest bordered box there is — the plain name alone.
-  const smallest = {
-    art: 'plain' as SplashArt,
-    mascot: false,
-    slash: false,
-    info: false,
-    note: false,
-    credit: false,
+  // Nothing fits: the smallest bordered box there is — the plain name alone,
+  // cut to whatever the box still has room for.
+  return {
+    ...empty,
+    bordered: true,
+    middleColumns: Math.max(1, content),
+    contentRows: 1,
+    rows: 1 + BORDER_ROWS,
   };
-  const contentRows = leftRows(smallest);
-  return {...smallest, bordered: true, contentRows, rows: contentRows + BORDER_ROWS};
 }
 
 /**
- * The exact number of rows the splash occupies.
+ * The exact number of rows the box occupies.
  *
- * The caller reserves exactly this many rows, so the splash can never push
- * the prompt card or the approval dialog off the bottom of the terminal.
+ * The caller reserves exactly this many rows, so the box can never push the
+ * prompt card or the approval dialog off the bottom of the terminal.
  */
 export function splashRows(width: number, height: number, hasNote = false): number {
   return splashPlan(width, height, hasNote).rows;
 }
 
-/** The three pieces of information inside the box. */
+/** The three pieces of information inside the box of facts. */
 interface InfoParts {
   api: string;
   model: string;
   mode: string;
 }
 
-/** The columns the information line takes. */
-function infoWidth(parts: InfoParts): number {
-  return (
-    'API '.length +
-    parts.api.length +
-    '  ·  Model '.length +
-    parts.model.length +
-    '  ·  Mode '.length +
-    parts.mode.length
-  );
+/** One line of the box of facts. */
+interface FactLine {
+  /** A stable name for the line. */
+  key: string;
+  /** The word before the value, e.g. "API ". */
+  label: string;
+  /** The value itself, e.g. "NVIDIA NIM". */
+  value: string;
 }
 
-/**
- * Cut the information line to the width of the box.
- *
- * The model gives way first — it is the longest and the least important — then
- * the name of the API and last the mode.
- */
-function fitInfo(api: string, model: string, mode: string, width: number): InfoParts {
-  const parts: InfoParts = {api, model, mode};
-
-  if (infoWidth(parts) > width) {
-    parts.model = fitText(parts.model, Math.max(0, width - infoWidth({...parts, model: ''})));
-  }
-  if (infoWidth(parts) > width) {
-    parts.api = fitText(parts.api, Math.max(0, width - infoWidth({...parts, api: ''})));
-  }
-  if (infoWidth(parts) > width) {
-    parts.mode = fitText(parts.mode, Math.max(0, width - infoWidth({...parts, mode: ''})));
-  }
-  return parts;
+/** The width the box of facts would like to be, the border included. */
+export function infoBoxColumns(parts: InfoParts): number {
+  const lines: FactLine[] = [
+    {key: 'api', label: 'API ', value: parts.api},
+    {key: 'model', label: 'Model ', value: parts.model},
+    {key: 'mode', label: 'Mode ', value: parts.mode},
+  ];
+  return Math.max(...lines.map((line) => (line.label + line.value).length)) + BORDER_COLUMNS;
 }
 
 /**
  * The welcome screen.
  *
- * A box in the style of the other coding CLIs: the mascot stands at the side,
- * the slash mark sits in the middle, the big VERONICA CODE wordmark is below
- * it and the small facts — the API, the model and the mode — sit at the bottom
- * of the box. The header stays above it and the prompt card below it.
+ * A box in the style of the other coding CLIs, with the facts in a box of their
+ * own on the left, the slash mark and the big `VERONICA CODE` wordmark in the
+ * middle, and the mascot in a box of its own on the right. The header stays
+ * above it and the prompt card below it.
  */
 export function Splash({
   version,
@@ -288,14 +309,28 @@ export function Splash({
   status,
 }: SplashProps): React.ReactElement {
   const columns = Math.max(0, Math.floor(width));
-  const plan = splashPlan(columns, height, Boolean(note?.trim()));
+
+  const apiValue = api?.trim() ? api.trim() : status?.trim() ? status.trim() : 'not set';
+  const modelValue = model?.trim() ? model.trim() : 'not set';
+  const modeValue = mode?.trim() ? mode.trim() : 'Build';
+  const facts: FactLine[] = [
+    {key: 'api', label: 'API ', value: apiValue},
+    {key: 'model', label: 'Model ', value: modelValue},
+    {key: 'mode', label: 'Mode ', value: modeValue},
+  ];
+  const noteText = note?.trim() ?? '';
+  const creditText = `${APP_CREDIT} · ${APP_TAGLINE} · v${version}`;
+
+  const plan = splashPlan(
+    columns,
+    height,
+    Boolean(noteText),
+    infoBoxColumns({api: apiValue, model: modelValue, mode: modeValue}),
+  );
 
   if (plan.rows === 0) {
     return <Box flexDirection="column" />;
   }
-
-  const content = columns - BORDER_COLUMNS - PADDING_COLUMNS;
-  const left = content - (plan.mascot ? GAP + MASCOT_WIDTH : 0);
 
   // A terminal that is too short for a border gets one plain line.
   if (!plan.bordered) {
@@ -308,112 +343,142 @@ export function Splash({
     );
   }
 
-  const info = fitInfo(
-    api?.trim() ? api.trim() : status?.trim() ? status.trim() : 'not set',
-    model?.trim() ? model.trim() : 'not set',
-    mode?.trim() ? mode.trim() : 'Build',
-    left,
-  );
+  const infoInner = plan.infoColumns - BORDER_COLUMNS;
+  const middleInner = plan.middleColumns;
 
-  // The left column of the box. It is filled row by row so the number of rows
-  // it takes is known before anything is drawn.
-  const rows: React.ReactElement[] = [];
+  // The wordmark is centred by hand: the block art is a row of coloured
+  // characters, and Ink does not measure that as a centred child.
+  const artPadding = Math.max(0, Math.floor((middleInner - artWidth(plan.art)) / 2));
+  const namePadding = Math.max(0, Math.floor((middleInner - logoWidth('VERONICA')) / 2));
+  const codePadding = Math.max(0, Math.floor((middleInner - logoWidth('CODE')) / 2));
 
+  // The rows the wordmark takes in the middle column.
+  const middleRows = (plan.slash ? COLUMN_GAP + 1 : 0) + artRows(plan.art);
+  const middleTop = Math.floor((plan.contentRows - middleRows) / 2);
+
+  const middleColumn: React.ReactElement[] = [];
+  for (let index = 0; index < middleTop; index += 1) {
+    middleColumn.push(<Box key={`gap-${index}`} height={1} />);
+  }
   if (plan.slash) {
-    rows.push(
-      <Box key="slash" width={left} flexDirection="column" alignItems="center">
+    middleColumn.push(
+      <Box
+        key="slash"
+        height={1}
+        flexDirection="row"
+        justifyContent="center"
+        width={plan.middleColumns}
+      >
         <Text bold color={theme.orangeBright}>
           /
         </Text>
       </Box>,
     );
-    rows.push(<Box key="slash-gap" height={1} />);
+    middleColumn.push(<Box key="slash-gap" height={1} />);
   }
-
-  // The wordmark is centred by hand: the block art is a row of coloured
-  // characters, and Ink does not measure that as a centred child.
-  const artPadding = Math.max(0, Math.floor((left - artWidth(plan.art)) / 2));
-
   if (plan.art === 'wide') {
-    rows.push(
-      <Box key="art" marginLeft={artPadding} width={left - artPadding}>
-        <Logo text="VERONICA CODE" width={left - artPadding} align="left" />
+    middleColumn.push(
+      <Box key="art" marginLeft={artPadding} width={plan.middleColumns - artPadding}>
+        <Logo text="VERONICA CODE" width={plan.middleColumns - artPadding} align="left" />
       </Box>,
     );
   } else if (plan.art === 'stacked') {
-    const namePadding = Math.max(0, Math.floor((left - logoWidth('VERONICA')) / 2));
-    const codePadding = Math.max(0, Math.floor((left - logoWidth('CODE')) / 2));
-    rows.push(
-      <Box key="art" width={left} flexDirection="column">
-        <Box marginLeft={namePadding} width={left - namePadding}>
-          <Logo text="VERONICA" width={left - namePadding} align="left" />
+    middleColumn.push(
+      <Box key="art" width={plan.middleColumns} flexDirection="column">
+        <Box marginLeft={namePadding} width={plan.middleColumns - namePadding}>
+          <Logo text="VERONICA" width={plan.middleColumns - namePadding} align="left" />
         </Box>
         <Box height={1} />
-        <Box marginLeft={codePadding} width={left - codePadding}>
-          <Logo text="CODE" width={left - codePadding} align="left" />
+        <Box marginLeft={codePadding} width={plan.middleColumns - codePadding}>
+          <Logo text="CODE" width={plan.middleColumns - codePadding} align="left" />
         </Box>
       </Box>,
     );
   } else {
-    rows.push(
-      <Box key="art" width={left} flexDirection="column" alignItems="center">
+    middleColumn.push(
+      <Box key="art" width={plan.middleColumns} flexDirection="column" alignItems="center">
         <Text bold color={theme.orangeBright}>
-          {fitText(`VERONICA CODE v${version}`, left)}
+          {fitText(`VERONICA CODE v${version}`, plan.middleColumns)}
         </Text>
       </Box>,
     );
   }
-
-  // The gap that pushes the information and the credit to the bottom of the
-  // box, so the mascot and the facts share the same last row.
-  const filler = plan.contentRows - leftRows(plan);
-  for (let index = 0; index < filler; index += 1) {
-    rows.push(<Box key={`filler-${index}`} height={1} />);
+  for (let index = 0; index < plan.contentRows - middleTop - middleRows; index += 1) {
+    middleColumn.push(<Box key={`gap-bottom-${index}`} height={1} />);
   }
 
+  // The box of facts: the three lines at the top, the note and the credit at
+  // the bottom, and nothing in between when the box is taller than they are.
+  const factBox: React.ReactElement[] = facts.map((fact) => (
+    <Box key={fact.key} width={infoInner}>
+      <Text color={theme.faint}>{fitText(fact.label, infoInner)}</Text>
+      <Text color={fact.key === 'api' ? theme.orangeBright : theme.text}>
+        {fitText(fact.value, Math.max(0, infoInner - fact.label.length))}
+      </Text>
+    </Box>
+  ));
   if (plan.info) {
-    rows.push(<Box key="info-gap" height={1} />);
-    rows.push(
-      <Box key="info" width={left}>
-        <Text color={theme.faint}>API </Text>
-        <Text color={theme.orangeBright}>{info.api}</Text>
-        <Text color={theme.faint}>  ·  Model </Text>
-        <Text color={theme.text}>{info.model}</Text>
-        <Text color={theme.faint}>  ·  Mode </Text>
-        <Text color={theme.text}>{info.mode}</Text>
-      </Box>,
-    );
+    const usedRows = 3 + (plan.note ? 1 : 0) + (plan.credit ? 1 : 0);
+    for (let index = 0; index < Math.max(0, plan.contentRows - BORDER_ROWS - usedRows); index += 1) {
+      factBox.push(<Box key={`spacer-${index}`} height={1} />);
+    }
+    if (plan.note) {
+      factBox.push(
+        <Box key="note" width={infoInner}>
+          <Text color={theme.faint}>{fitText(noteText, infoInner)}</Text>
+        </Box>,
+      );
+    }
+    if (plan.credit) {
+      factBox.push(
+        <Box key="credit" width={infoInner}>
+          <Text color={theme.faint}>{fitText(creditText, infoInner)}</Text>
+        </Box>,
+      );
+    }
   }
 
-  if (plan.note) {
-    rows.push(
-      <Box key="note" width={left}>
-        <Text color={theme.faint}>{fitText(note?.trim() ?? '', left)}</Text>
-      </Box>,
-    );
-  }
-
-  if (plan.credit) {
-    rows.push(
-      <Box key="credit" width={left}>
-        <Text color={theme.faint}>
-          {fitText(`${APP_CREDIT} · ${APP_TAGLINE} · v${version}`, left)}
-        </Text>
-      </Box>,
-    );
+  // The mascot in a box of its own, on the right of the screen.
+  const mascotBox: React.ReactElement[] = [];
+  if (plan.mascot) {
+    const mascotInner = plan.contentRows - BORDER_ROWS;
+    const mascotTop = Math.floor((mascotInner - MASCOT_HEIGHT) / 2);
+    for (let index = 0; index < mascotTop; index += 1) {
+      mascotBox.push(<Box key={`mascot-gap-${index}`} height={1} />);
+    }
+    mascotBox.push(<Mascot key="mascot" />);
   }
 
   return (
     <Box flexDirection="column" width={columns} borderStyle="round" borderColor={theme.border} paddingX={1}>
-      <Box flexDirection="row" width={content}>
-        <Box flexDirection="column" width={left}>
-          {rows}
-        </Box>
-        {plan.mascot ? (
-          <Box flexDirection="column" width={MASCOT_WIDTH} marginLeft={GAP}>
-            <Mascot />
+      <Box flexDirection="row" width={columns - BORDER_COLUMNS - PADDING_COLUMNS} alignItems="flex-start">
+        {plan.leftPad > 0 ? <Box width={plan.leftPad} /> : null}
+        {plan.info ? (
+          <Box
+            flexDirection="column"
+            width={plan.infoColumns}
+            borderStyle="round"
+            borderColor={theme.border}
+          >
+            {factBox}
           </Box>
         ) : null}
+        {plan.info ? <Box width={COLUMN_GAP} /> : null}
+        <Box flexDirection="column" width={plan.middleColumns}>
+          {middleColumn}
+        </Box>
+        {plan.mascot ? <Box width={COLUMN_GAP} /> : null}
+        {plan.mascot ? (
+          <Box
+            flexDirection="column"
+            width={plan.mascotColumns}
+            borderStyle="round"
+            borderColor={theme.border}
+          >
+            {mascotBox}
+          </Box>
+        ) : null}
+        {plan.rightPad > 0 ? <Box width={plan.rightPad} /> : null}
       </Box>
     </Box>
   );

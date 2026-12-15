@@ -5,13 +5,15 @@ The unit tests prove the logic of every command; this proves the wiring in the
 real terminal application — the complaints that could only be seen on a screen:
 
 1. the rainbow wordmark comes up when the app starts;
-2. the mouse wheel scrolls the conversation (X10, the encoding macOS
+2. the app opens in the folder it was started in — no question about it — and
+   the welcome box never comes back once something is typed;
+3. the mouse wheel scrolls the conversation (X10, the encoding macOS
    Terminal.app sends, and SGR);
-3. a bare "/" opens the command palette instead of printing "unknown command";
-4. "/api <url>" switches to another API, shows **its** name and keeps it;
-5. ctrl+g focuses the sidebar and the provider picker opens;
-6. "/mcp" answers even when no server is configured;
-7. "/run" starts the project locally and prints the address, "/stop" ends it.
+4. a bare "/" opens the command palette instead of printing "unknown command";
+5. "/api <url>" switches to another API, shows **its** name and keeps it;
+6. ctrl+g focuses the sidebar and the provider picker opens;
+7. "/mcp" answers even when no server is configured;
+8. "/run" starts the project locally and prints the address, "/stop" ends it.
 
 It needs a real pseudo-terminal, so it runs on macOS and Linux (the CI
 windows job skips it). Usage:
@@ -85,15 +87,16 @@ def start_app(home, work):
         ["node", os.path.join(ROOT, "dist", "src", "index.js"), "--workspace", work],
         env=app_env(home),
         cwd=work,
-        width=120,
+        width=160,
         height=40,
     )
 
 
-def start_picker_app(home, work):
+def start_launch_app(home, work):
     """The app the way Spotlight starts it: without --workspace.
 
-    The folder question is then open when the app comes up.
+    The folder question is gone: the app opens in the folder it was started
+    from, and the welcome box is the first thing on the screen.
     """
     return Pty(
         ["node", os.path.join(ROOT, "dist", "src", "index.js")],
@@ -176,25 +179,25 @@ def check_welcome_box(session):
             fail(f"the {fact} is not inside the box:\n" + screen[-800:])
 
 
-@check("the welcome box and the folder question share the screen")
-def check_welcome_and_picker(session):
-    # The app started the way Spotlight starts it: without --workspace, so the
-    # folder question is open. The question used to take over the whole screen
-    # and the welcome box never came up — now the box is drawn first and the
-    # question waits right below it.
-    home = tempfile.mkdtemp(prefix="veronica-pty-picker-")
+@check("the app opens on the welcome box and never asks about the folder")
+def check_launch_without_question(session):
+    # The app started the way Spotlight starts it: without --workspace. The
+    # folder question used to take over the screen; now the folder is simply the
+    # one the app was started in and the welcome box is the first thing on the
+    # screen.
+    home = tempfile.mkdtemp(prefix="veronica-pty-launch-")
     work = workspace()
-    other = start_picker_app(home, work)
+    other = start_launch_app(home, work)
     try:
         deadline = time.time() + 20
         screen = ""
         while time.time() < deadline:
             other.pump(0.4)
             screen = other.text()
-            if "Where should I work?" in screen:
+            if "Describe a task" in screen:
                 break
-        if "Where should I work?" not in screen:
-            fail("the folder question never appeared:\n" + screen[-800:])
+        if "Describe a task" not in screen:
+            fail("the prompt card never appeared:\n" + screen[-800:])
         if "╭" not in screen:
             fail("the welcome box was not drawn:\n" + screen[-800:])
         if "▀" not in screen and "▄" not in screen:
@@ -204,10 +207,42 @@ def check_welcome_and_picker(session):
         for fact in ("API", "Model", "Mode"):
             if fact not in screen:
                 fail(f"the {fact} is not inside the box:\n" + screen[-800:])
-        if "1. Use this folder" not in screen:
-            fail("the folder of the app is not offered:\n" + screen[-800:])
-        if "2. I will give you the path" not in screen:
-            fail("the other folder is not offered:\n" + screen[-800:])
+        # The question is gone for good.
+        if "Where should I work" in screen:
+            fail("the folder question is still asked:\n" + screen[-800:])
+        if "Use this folder" in screen:
+            fail("the folder question still offers its options:\n" + screen[-800:])
+        if work not in screen:
+            fail("the launch folder is not shown:\n" + screen[-800:])
+    finally:
+        other.close()
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@check("the welcome box never comes back once something is typed")
+def check_box_never_returns(session):
+    # The user asked for the box to be the first screen and nothing else: once
+    # the app asks something or the user types, the screen belongs to the
+    # answer.
+    home = tempfile.mkdtemp(prefix="veronica-pty-launch-")
+    work = workspace()
+    other = start_launch_app(home, work)
+    try:
+        if not other.wait_for("Describe a task", 25):
+            fail("the app never started:\n" + other.text()[-800:])
+        if "█   █ █████ ████" not in other.text():
+            fail("the welcome box was not drawn at the start:\n" + other.text()[-800:])
+        other.send_line("/help")
+        if not other.wait_for("Type / in the prompt to open the palette", 25):
+            fail("the help never appeared:\n" + other.text()[-800:])
+        screen = other.text()
+        if "█   █ █████ ████" in screen:
+            fail("the welcome box came back after a message:\n" + screen[-800:])
+        if "▀" in screen or "▄" in screen:
+            fail("the mascot came back after a message:\n" + screen[-800:])
+        if "Describe a task" not in screen:
+            fail("the prompt card was lost:\n" + screen[-800:])
     finally:
         other.close()
         shutil.rmtree(home, ignore_errors=True)
@@ -269,9 +304,11 @@ def check_model_note(session):
     fail("the note of the provider never showed up:\n" + session.text()[-800:])
 
 
-@check("the credit sits under the wordmark")
+@check("the credit sits in the box of facts")
 def check_credit(session):
-    if "by Av Ecosystem .. BABE AI" not in session.text():
+    # The credit is the last line of the box of facts on the left; a narrow box
+    # cuts the tail off, but the name of the studio always survives.
+    if "by Av Ecosystem" not in session.text():
         fail("the credit line is missing:\n" + session.text()[-800:])
 
 

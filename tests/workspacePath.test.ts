@@ -50,18 +50,17 @@ test('a file is refused with a clear reason', () => {
 function workspaceSkillContext() {
   const selected: string[] = [];
   const errors: string[] = [];
-  let pickerOpened = 0;
+  const lines: string[] = [];
   return {
     selected,
     errors,
-    pickerOpened: () => pickerOpened,
+    lines,
     context: {
+      workspace: '/current/folder',
       setWorkspace: (next: string) => selected.push(next),
-      openWorkspacePicker: () => {
-        pickerOpened += 1;
-      },
       emit: (kind: string, text: string) => {
         if (kind === 'error') errors.push(text);
+        else lines.push(text);
       },
     },
   };
@@ -77,19 +76,20 @@ test('/workspace switches to an existing folder', async () => {
   assert.deepEqual(fake.errors, []);
 });
 
-test('/workspace refuses a missing folder and points at the picker', async () => {
+test('/workspace refuses a missing folder and says so', async () => {
   const target = path.join(sandbox(), 'missing');
   const fake = workspaceSkillContext();
   const skill = findSkill('workspace');
   await skill?.run(fake.context as never, target);
   assert.deepEqual(fake.selected, []);
-  assert.match(fake.errors[0] ?? '', /does not exist.*picker/i);
+  assert.match(fake.errors[0] ?? '', /does not exist/i);
 });
 
-test('/workspace with no argument opens the folder chooser', async () => {
+test('/workspace with no argument prints the current folder', async () => {
   const fake = workspaceSkillContext();
   const skill = findSkill('workspace');
   await skill?.run(fake.context as never, '   ');
-  assert.equal(fake.pickerOpened(), 1);
-  assert.deepEqual(fake.selected, []);
+  assert.deepEqual(fake.selected, [], 'nothing switches');
+  assert.equal(fake.errors.length, 0);
+  assert.match(fake.lines.join('\n'), /folder: \/current\/folder/);
 });

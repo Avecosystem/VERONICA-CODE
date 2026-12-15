@@ -50,7 +50,7 @@ The three references:
 | --- | --- | --- |
 | Measured screen layout | `src/ui/layout.ts` | A terminal cannot scroll a floating prompt back into view. Every band is counted before it is drawn. |
 | Live terminal size | `src/ui/useTerminalSize.ts` | Minimising or resizing used to keep the old row count, which pushed the prompt off-screen. |
-| Workspace as a first-class choice | `WorkspacePicker`, `/workspace` | The agent must know which folder it may touch, and the user must see it in the prompt card. |
+| Workspace as a first-class choice | `/workspace`, `--workspace` | The agent must know which folder it may touch, and the user must see it in the prompt card. (Round fourteen removed the picker: the launch folder is the choice.) |
 | Explicit file visibility | absolute write paths, sidebar FILES list, final change list | "It says it wrote a file" is not proof. The path and the byte count are printed. |
 | Project instruction file | `AGENTS.md`, `VERONICA.md`, `.veronica/instructions.md` | The opencode/Claude Code convention: the repository teaches the agent how it is built. |
 | `@file` mentions | `Orchestrator.expandMentions` | Repo-level context without making the user paste a file. Bounded to five files. |
@@ -212,7 +212,7 @@ the repository brought up to date on GitHub.
 
 | What was asked | What it became | Where it lives now |
 | --- | --- | --- |
-| "Why do you keep taking a folder to my Desktop?" | The workspace is **the user's choice**. `veronica` without `--workspace` opens the folder picker, the picker never invents a path, and the only Desktop reference in the whole repository (a README example) is gone. | `src/ui/components/WorkspacePicker.tsx`, `README.md` |
+| "Why do you keep taking a folder to my Desktop?" | The workspace is **the user's choice**. `veronica` without `--workspace` opens in the folder it was started in, never a path of its own, and the only Desktop reference in the whole repository (a README example) is gone. | `src/ui/skills.ts`, `README.md` |
 | "When files are needed, use the 1-2 approval option" | The approval dialog now names **every** folder the write would create, not only the file. A write to `src/app/main.ts` in an empty workspace creates `src/app` — the dialog says so before you press `y`. | `src/safety/paths.ts`, `src/agents/orchestrator.ts`, `src/ui/App.tsx` |
 | "Install the CLI again" | The package is rebuilt and linked again, so the global `veronica` is the current build. | `npm run setup` |
 | "Update GitHub properly so this does not happen again" | The workflow uses the current actions (`checkout@v7`, `setup-node@v7` — no more forced Node 20 runtime), gives every job a timeout, and cancels a superseded run instead of letting two of them finish. | `.github/workflows/ci.yml` |
@@ -229,7 +229,8 @@ enforce on its own: **an assistant that works on a user's machine works on
 their disk.** A folder that appears in `~/Desktop` is not a harmless side
 effect — it is a change to the user's computer that nobody asked for. The
 repair is a habit, not a patch: use the folder the user named, or the folder
-the picker asks for, and never a convenient path of your own.
+the user named (or the folder they launched the app in), and never a
+convenient path of your own.
 
 ### A cancelled CI job is not a failing test
 
@@ -383,6 +384,9 @@ rest from what Veronica Code already had.
 
 ## Round thirteen — the question below the banner
 
+> Superseded by round fourteen: the question is gone. It is kept here because
+> the band it became is still the model every measured band in the app follows.
+
 The thirteenth round came with a screenshot and a voice note. The screenshot
 showed two Terminal windows: one that had been started from Spotlight and
 stopped at **"Where should I work?"**, and one that showed the welcome box
@@ -450,6 +454,64 @@ The voice note also said the writing on top must not get smaller. That was
 already true of the wordmark itself — the frozen art is the last thing the
 splash gives up, and the art was not touched in this round. What *was* missing
 was the screen to draw it on, and that is what came back.
+
+## Round fourteen — the two boxes on the sides, and no question at all
+
+The fourteenth round came with a snapshot of the running app and a voice note
+that asked for three things at once: the empty space on the **left and right**
+of the wordmark had to become **two boxes** — one with the information, one with
+the mascot — the words **"Where should I work?"** had to be **removed
+completely** so that `veronica` simply opens where it was started, and the big
+welcome box had to **never** come back once something was asked or typed.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| "The gaps on both sides become two boxes — one with the information, one with the mascot" | The welcome box is a **triptych**: the box of facts on the left (API/Model/Mode, with the note and the credit pushed to its bottom), the slash mark and the frozen wordmark in the middle, and the mascot in a box of its own on the right. `splashPlan()` measures all three before a row is drawn and splits the leftover width into a left and a right pad to centre the whole thing. | `src/ui/components/Splash.tsx` |
+| "Remove the workspace question completely" | The question is **gone**, and so is the component that asked it. `veronica` opens in the folder it was launched from; `/workspace <path>` switches folders and `/workspace` without an argument prints the current one. The picker, its layout band and its skill entry were deleted. | `src/ui/components/WorkspacePicker.tsx` deleted, `src/ui/layout.ts`, `src/ui/skills.ts`, `src/cli.ts` |
+| "When something is asked or typed, the box must never appear again" | The welcome box is the **first screen and nothing else**: one flag — `showSplash = entries.length === 0 && !question && !keyPrompt.active && mode === 'main'` — drives both the box and the sidebar, so the sidebar gives its width to the box while it is up. | `src/ui/App.tsx` |
+
+### The idea behind three measured columns
+
+A terminal cannot lay out "three equal columns" by itself, and it cannot undo a
+miscalculation later: a box that is one row too tall pushes the prompt card off
+the bottom of the screen. So the splash computes a **plan** first — which
+wordmark, whether the mascot stands, whether the facts are drawn, how wide each
+of the three columns is — and only then draws exactly that many rows. The plan
+is what the tests assert against, and the drawing is what the plan said, so the
+two can never disagree.
+
+The degradation order is fixed and honest: the mascot goes first (it is the
+tallest part), then the note about the model, then the credit, then the whole
+box of facts, and the wordmark — the thing that was frozen for good — is the
+very last thing to give itself up. A terminal that is too narrow for all three
+columns keeps the wordmark and drops the sides, not the other way round.
+
+### The idea behind removing the question
+
+The old rule was "the user must choose the folder, so the app must ask". That
+rule protected the wrong thing: the user **does** choose the folder — by
+choosing where to run the command. `cd ~/project && veronica` is a choice, and
+`veronica --workspace <dir>` is a choice, and so is `/workspace <path>` later on.
+What the question actually cost was the first screen: the mascot, the slash and
+the frozen wordmark never appeared on a Spotlight launch, because the question
+owned the window.
+
+Nothing about the safety changed. The folder is still shown in the top bar, the
+footer and the prompt card; a folder that does not exist is still created only
+after an explicit confirmation; and every file write still waits for the
+approval dialog. The assistant still never picks a folder on its own — it now
+simply takes the one the user is standing in.
+
+### What this round deliberately did not take
+
+The wordmark was **not** touched. It is still the frozen five-row art, 75
+columns wide, and the tests still lock it row by row — the middle column can
+only ever make it smaller in form (wide, stacked, plain), never in shape.
+
+The box does **not** float over the interface, and the sidebar does not shrink:
+while the welcome box is on the screen the sidebar steps aside entirely, because
+the three columns need every column the terminal has. Ink merges overlapping
+text, so a floating overlay would corrupt the screen instead of decorating it.
 
 ## What we deliberately did not take
 
