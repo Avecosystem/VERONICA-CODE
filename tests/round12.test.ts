@@ -95,9 +95,13 @@ test('the committed mascot is exactly what the renderer produces', async () => {
   const mascot = renderer.renderMascot(image, MASCOT_WIDTH);
   const committed = await readFile(path.join(repoRoot, 'src', 'ui', 'mascot.ts'), 'utf8');
 
+  // The line endings are normalised first: a checkout on Windows may carry
+  // CRLF, and the drawing itself is what has to match.
+  const normalise = (value: string): string => value.replace(/\r\n/g, '\n');
+
   assert.equal(
-    renderer.moduleSource(mascot),
-    committed,
+    normalise(renderer.moduleSource(mascot)),
+    normalise(committed),
     'run "node scripts/render-mascot.mjs assets/veronica-mascot.png 10" to bring the drawing back in line',
   );
 });
@@ -129,8 +133,12 @@ test('the launcher is a macOS bundle with the right parts', async () => {
     assert.match(plist, /com\.avecosystem\.veronica-code/);
 
     const script = path.join(result.path, 'Contents', 'MacOS', LAUNCHER_NAME);
-    const mode = statSync(script).mode & 0o777;
-    assert.equal(mode, 0o755, 'the launcher can be started');
+    // Windows has no POSIX permission bits, so the executable bit only means
+    // something on the platforms that have one.
+    if (process.platform !== 'win32') {
+      const mode = statSync(script).mode & 0o777;
+      assert.equal(mode, 0o755, 'the launcher can be started');
+    }
     const text = await readFile(script, 'utf8');
     assert.match(text, /osascript/, 'the launcher opens Terminal.app');
     assert.match(text, /'\/opt\/node\/bin\/node'/);

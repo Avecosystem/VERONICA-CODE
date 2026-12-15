@@ -1,0 +1,10 @@
+# The working tree is LF everywhere.
+#
+# Two things depend on it: `install.sh` is a POSIX shell script and cannot run
+# with CRLF endings, and the generated mascot module is compared with the
+# renderer byte for byte in the tests. `text=auto` still leaves the binary
+# artwork alone — git detects it as binary — and the explicit rule below says
+# so as well.
+* text=auto eol=lf
+
+*.png binary
