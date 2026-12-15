@@ -139,6 +139,29 @@ def check_boot(session):
     fail("the block wordmark was never drawn:\n" + session.raw[-800:])
 
 
+@check("the welcome box shows the mascot, the slash, the wordmark and the facts")
+def check_welcome_box(session):
+    # The user asked for a box in the style of the other coding CLIs: the mascot
+    # at its side, the slash mark in the middle, the big VERONICA CODE wordmark
+    # below it and the small facts inside it.
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        session.pump(0.4)
+        screen = session.text()
+        if "╭" in screen and ("▀" in screen or "▄" in screen):
+            break
+    screen = session.text()
+    if "╭" not in screen:
+        fail("the welcome box was not drawn:\n" + screen[-800:])
+    if "▀" not in screen and "▄" not in screen:
+        fail("the mascot was not drawn:\n" + screen[-800:])
+    if "█   █ █████ ████" not in screen:
+        fail("the big wordmark is not inside the box:\n" + screen[-800:])
+    for fact in ("API", "Model", "Mode"):
+        if fact not in screen:
+            fail(f"the {fact} is not inside the box:\n" + screen[-800:])
+
+
 @check("the app starts and shows the prompt")
 def check_start(session):
     if not session.wait_for("Describe a task", 25):

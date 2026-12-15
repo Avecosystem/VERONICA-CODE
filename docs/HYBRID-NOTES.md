@@ -301,6 +301,86 @@ notes recommend it, because `-latest` moves under your feet — but here it also
 turned a recurring red cross into a green one without touching a line of the
 application.
 
+## Round twelve — the welcome box, the mascot and the Spotlight launcher
+
+The twelfth round came with a picture, not a complaint: the welcome screen
+should look like the ones the other coding CLIs use — a bordered box with the
+mascot standing at the side of it, a slash mark in the middle, the big
+`VERONICA CODE` wordmark below that slash, and the small facts — the API, the
+model, the mode — inside the box. The header stays above, the prompt below.
+And the tool should be findable: type `veronica` into Spotlight, press enter,
+the big splash appears.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| "A box like the other CLIs, with the mascot at the side" | A rounded frame whose contents are **planned before they are drawn**: `splashPlan()` decides the wordmark form, whether the mascot fits, and which extras survive, and `splashRows()` returns the exact number of rows the box takes. The caller reserves that many rows, so the splash can never push the prompt card off the screen. | `src/ui/components/Splash.tsx` |
+| "The slash in the middle, the big name below it" | The slash sits in its own centred row with a gap under it; the wordmark is centred **by hand**, because Ink measures the block-art rows as a group and `alignItems="center"` leaves them off-centre. The wordmark itself is the frozen art — the shape never changed, only its place. | `src/ui/components/Splash.tsx`, `src/ui/logo.ts` |
+| "The API, the model and the mode inside the box" | One faint line at the bottom of the box: `API …  ·  Model …  ·  Mode …`. It is cut to fit — the model gives way first, then the API, then the mode — so the line never wraps. Below it the provider's own note about the model, then the credit. | `src/ui/App.tsx`, `src/ui/components/Splash.tsx` |
+| "The mascot at the side of the box" | The PNG is **never decoded at runtime**. A committed script reduces it to half blocks (one cell, two pixels: the top one in the foreground colour, the bottom one in the background colour) and writes a small generated grid. The 2.3 MB PNG stays out of the npm package. | `scripts/render-mascot.mjs`, `src/ui/mascot.ts`, `src/ui/components/Mascot.tsx` |
+| "Type `veronica` in Spotlight and the splash appears" | An opt-in `.app` bundle in `~/Applications` that calls the installed `veronica` from Terminal. It holds **no key and no configuration**, and `--remove-launcher` takes it away again. | `src/launcher/macApp.ts`, `src/cli.ts` |
+
+### The idea behind a plan, not a drawing
+
+The first version of the box drew everything and hoped it fitted. That is how
+the prompt card ends up half off the bottom of the screen on a short terminal.
+
+So the splash is planned first. `splashPlan(width, height, hasNote)` walks
+through the possibilities — mascot first, then the wordmark form (wide,
+stacked, plain), then the extras (note, credit, information line, slash) — and
+returns the first combination that fits both the width and the height it was
+given. `splashRows()` is that answer, and the layout reserves exactly that
+many rows. A unit test renders the splash at twelve different sizes and
+checks that the rows drawn are the rows reserved, and that no line is longer
+than the terminal is wide.
+
+The order of sacrifice is deliberate: the **mascot goes first** because it is
+the tallest part, and the frozen wordmark goes **last**, because it was frozen
+for good.
+
+### The idea behind half blocks
+
+A terminal cannot show a PNG. It can show a character cell with a colour in
+the foreground and another in the background — and that is exactly one
+character cell per two vertical pixels, which is what `▀` and `▄` are for.
+
+So the artwork is reduced once, by a script, into a grid of `▀`, `▄` and
+spaces with two hex colours per cell. The runtime just prints the grid.
+
+Doing it at build time instead of at startup is not only faster: the PNG is
+2.3 MB, and a runtime decoder would have to be shipped to every user to draw
+a picture that is 156 cells wide.
+
+The script is also where the first real bug of this round lived. The region
+that holds the artwork was computed once in **global** coordinates and once in
+**relative** coordinates, and the two were compared — so the bottom rows read
+past the end of the image and produced `#NANNANNAN` colours. The unit test
+now checks every colour of every cell against `#RRGGBB`, and a second test
+re-renders the committed PNG and compares the output with the committed
+`src/ui/mascot.ts` byte for byte. The picture cannot drift away from the code
+without a test failing.
+
+### The idea behind the launcher
+
+The launcher is **opt-in**. Nothing is written to the user's machine until
+`--install-launcher` is run, and the flag is macOS-only — on Linux and
+Windows it prints a message and exits cleanly.
+
+The bundle is deliberately thin: an `Info.plist`, one executable script and
+one AppleScript. The script calls `osascript`, and the paths are passed
+through `quoted form of`, so a workspace path with a space or a quote in it
+cannot break the command. **No credential is ever written into the bundle** —
+it only calls the `veronica` the user already installed, which reads the key
+from the platform config directory with owner-only permissions, exactly as
+before.
+
+### What this round deliberately did not take
+
+The screenshot that came with the request was a **reference, not a
+specification**. None of it was implemented: no tabs, no bottom toolbar, no
+session list, no diff viewer, no permission prompts in the Claude layout. The
+round took one thing from it — the shape of the welcome box — and built the
+rest from what Veronica Code already had.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |

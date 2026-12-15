@@ -180,6 +180,23 @@ npm run setup       # builds and links `veronica` globally
 | **Linux** | 启动器是一个 `#!/usr/bin/env node` 脚本；请保留可执行位。 |
 | **Windows** | `npm install -g` 可在 CMD、PowerShell 和 Git Bash 中使用。启动器是 `veronica.cmd`。 |
 
+### 从 Spotlight 启动（macOS）
+
+在 macOS 上你可以安装一个小小的 `.app` 包，它会在 Terminal 中打开这个工具：
+
+```bash
+veronica --install-launcher     # 写入 ~/Applications/Veronica Code.app
+veronica --remove-launcher      # 再次移除它
+```
+
+之后 **Spotlight 就能找到它**：按 <kbd>⌘</kbd><kbd>Space</kbd>，输入 `veronica`，按
+<kbd>Enter</kbd> — 欢迎框就会出现在眼前。这个包里不保存任何密钥或配置；它只是调用
+你已经安装好的 `veronica`，所以删掉它不会改变别的东西。
+
+启动器是**可选的**。在你运行 `--install-launcher` 之前，什么都不会写入你的机器；
+而且这个开关只在 macOS 上有效 — 在 Linux 和 Windows 上它只会打印一句提示然后退出，
+什么也不做。
+
 ## 5. 首次运行
 
 ### 我应该在哪里工作？
@@ -202,20 +219,36 @@ Every file the agents create stays inside this folder.
 
 **不会在您背后创建任何东西。** Veronica Code 从不替您选择文件夹，也从不自行写入某个文件夹。每个新文件都要等待审批窗口——随之而来的每个**新文件夹**也一样：窗口会写出它将要创建的文件夹名称，因此您在同意之前能看到全部改动。应用没有自己偏好的位置，也不会擅自去动 `~/Desktop`；把工作放在您自己设备上任何您想要的位置即可。
 
-启动该工具后会显示横幅 — 名称以块状字标形式呈现，从橙色渐变到玫瑰色，并会适应终端宽度：
+启动该工具后会显示**欢迎框** — 一块圆角边框，风格与其他编程类 CLI 相同。框内吉祥物站在一侧，中间是斜杠标记，下方是彩色的大号 `VERONICA CODE` 字标（每一列都走过彩虹：从玫瑰色到橙色、琥珀、绿、青、蓝再到紫色），底部则是几行小信息 — API、模型和模式。顶栏保持在上方，提示卡片保持在下方，整块屏幕读起来是一个整体：
 
 ```
-              █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████
-              █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █
-              █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████
-               █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █
-                █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████
-Planner → Coder → Reviewer → Executor  ·  openrouter · openai/gpt-4o-mini
-• Describe a task — the pipeline plans, codes, reviews and runs it.
-• Nothing is written or executed without your approval.
-• Press / for the command palette, shift+tab to switch mode.
-• Type /api to add an API key — /setup opens the full wizard.
+╭────────────────────────────────────────────────────────────────────────────────────────╮
+│                                      /                                        ▄▀▀▀▀▄   │
+│                                                                              ▄▀▀▀▀▀▀▄  │
+│ █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████  ▀▀▀▀▀▀▀▀  │
+│ █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █      ▀▀▀▀▀▀▀▀  │
+│ █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████  ▀▀▀▀▀▀▀▀▀▀ │
+│  █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █     ▀▀▀▀▀▀▀▀▀▀ │
+│   █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████ ▄▀▀▀▀▀▀▀▀▄ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│                                                                              ▀▀▀▀▀▀▀▀  │
+│                                                                              ▄▀▀▀▀▀▀▄  │
+│                                                                              ▀▀▀▀▀▀▀▀  │
+│                                                                             ▄▀▀▀▀▀▀▀▀▄ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│ API NVIDIA NIM  ·  Model minimaxai/minimax-m3.1-flash  ·  Mode Build         ▀▀▀▀▀▀▀▀  │
+│ MiniMax M3.1 · 1M ctx                                                        ▀▀▀▀▀▀▀▀  │
+│ by Av Ecosystem .. BABE AI · Planner → Coder → Reviewer → Executor · v0.1.0   ▀▀▀▀▀▀   │
+╰────────────────────────────────────────────────────────────────────────────────────────╯
+  ❯  Describe a task, or type / for the command palette
+  Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash · MiniMax M3.1 (…
 ```
+
+吉祥物就是 `assets/veronica-mascot.png` 那张图。终端无法显示 PNG，所以图片被转换成**半块字符** — 一个字符格承载两个像素，上半格用前景色，下半格用背景色。转换由一个已提交的脚本完成（`node scripts/render-mascot.mjs assets/veronica-mascot.png 10`），绝不在运行时进行：2.3 MB 的 PNG 不进 npm 包，只有生成的小网格会被发布。
+
+这个框会**适应终端而不是撑破它**。最先被舍弃的是吉祥物（它最高），然后是模型备注，然后是版权行，最后才是信息行；大号字标是最后才被放弃的 — 宽终端上一行，中等终端上叠成两个词，窄终端上是一个普通的彩色名称。任何一行都不会换行，因为一旦换行，提示卡片就会被挤出屏幕。
 
 **没有会阻塞流程的向导**。输入 `/api`，粘贴密钥，工具会为您选择一个模型 — 然后打开您的 API 目录，以便您选择另一个模型：
 
@@ -594,6 +627,8 @@ veronica --configure               save the configuration without starting the U
 veronica --list-models             list the models the provider offers
 veronica --list-providers          list every built-in provider preset
 veronica --check                   verify the configuration and the connection
+veronica --install-launcher        install the macOS Spotlight launcher
+veronica --remove-launcher         remove the macOS Spotlight launcher
 
   -v, --version                 print the version
   -h, --help                    print the help
@@ -609,6 +644,8 @@ veronica --check                   verify the configuration and the connection
       --list-models             fetch and print the model catalogue
       --list-providers          print the provider presets
       --check                   validate configuration and connectivity
+      --install-launcher        write ~/Applications/Veronica Code.app (macOS)
+      --remove-launcher         delete that bundle again (macOS)
       --verbose                 write a debug log to the local config directory
 ```
 
@@ -687,6 +724,7 @@ src/
     skillPacks.ts       the pre-installed web / app / uiux / api / fix briefs
     userSkills.ts       loading, creating and installing the user's own skills
     logo.ts             the block wordmark and its colour ramp
+    mascot.ts           the generated mascot grid (half blocks) — do not edit by hand
     fit.ts              cutting text to a width so no band ever wraps
     providerName.ts     the real API name (preset label or endpoint host)
     theme.ts            colour palette and the Build / Asking / Talking modes
@@ -773,6 +811,7 @@ npm run selftest
 | 全局安装它 | `./install.sh` —— npm 包尚未发布 |
 | 从此仓库安装它 | `npm install && npm run setup` |
 | 启动 UI | `veronica` |
+| 从 Spotlight 启动（macOS） | `veronica --install-launcher` — 然后在 Spotlight 中输入 `veronica` 并回车 |
 | 添加 API 密钥（简便方法） | 在 TUI 中输入 `/api` → 粘贴密钥 → 系统会为你选择模型 |
 | 打开完整的设置向导 | 在 TUI 中输入 `/setup` |
 | 更改模型 | `/model` 打开选择器（搜索 + 回车），`/model <id>` 直接设置，`/use <n>` 选择第 n 个模型 |
@@ -824,6 +863,8 @@ npm run selftest
 | `src/ui/skills.ts` | 一个注册表，为命令面板、`/help` 和分发器提供数据 — 新命令只需在一个地方添加。 |
 | `src/ui/userSkills.ts` | 你自己的技能：安全地加载、创建、安装和移除它们。 |
 | `src/ui/logo.ts` | 块状字标以及从橙色到玫瑰色的颜色渐变。 |
+| `src/ui/components/Splash.tsx` | 欢迎框：吉祥物、斜杠、大号字标以及 API/模型/模式 — 全部先规划再绘制。 |
+| `src/launcher/macApp.ts` | macOS 上的 Spotlight 启动器：写入和移除 `.app` 包。 |
 | `src/llm/modelPicker.ts` | 当密钥到达时，为你选择模型。 |
 | `src/ui/components/ApprovalModal.tsx` | 审批对话框；`approvalModalRows()` 使其保持在屏幕范围内。 |
 | `src/tools/exec.ts` | 无 Shell 执行：命令直接启动，因此不存在链式调用和重定向。 |

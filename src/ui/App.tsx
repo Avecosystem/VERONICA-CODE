@@ -2085,11 +2085,11 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
               version={VERSION}
               width={transcriptWidth}
               height={outputHeight}
-              status={
-                settings.apiKey
-                  ? `${settings.model}${modelNote ? ` · ${modelNote}` : ''}`
-                  : 'no API key yet — type /api'
-              }
+              api={settings.apiKey ? providerName : ''}
+              model={settings.model}
+              note={modelNote}
+              mode={modeLabel?.label ?? uiMode}
+              status="no API key yet — type /api"
             />
           ) : (
             <OutputPane

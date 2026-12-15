@@ -174,6 +174,19 @@ npm run setup       # builds and links `veronica` globally
 | **Linux** | লঞ্চারটি একটি `#!/usr/bin/env node` স্ক্রিপ্ট; এক্সিকিউটেবল বিটটি ধরে রাখুন। |
 | **Windows** | `npm install -g` CMD, PowerShell এবং Git Bash-এ কাজ করে। লঞ্চারটি হলো `veronica.cmd`। |
 
+### Spotlight থেকে চালানো (macOS)
+
+macOS-এ আপনি একটি ছোট `.app` বান্ডেল ইনস্টল করতে পারেন, যেটা Terminal-এ টুলটি খুলে দেয়:
+
+```bash
+veronica --install-launcher     # ~/Applications/Veronica Code.app লেখে
+veronica --remove-launcher      # আবার সরিয়ে দেয়
+```
+
+এরপর **Spotlight-এ "veronica" লিখলেই পাওয়া যাবে** (<kbd>⌘</kbd><kbd>Space</kbd> চাপুন, `veronica` টাইপ করুন, <kbd>Enter</kbd>) — আর স্বাগত বক্সটি চলে আসবে। বান্ডেলের ভেতরে কোনো কী বা কনফিগারেশন থাকে না; এটি শুধু আপনার ইনস্টল করা `veronica`-কে ডাকে, তাই সরিয়ে দিলে আর কিছু বদলায় না।
+
+লঞ্চারটি **ঐচ্ছিক**। `--install-launcher` চালানোর আগে আপনার মেশিনে কিছুই লেখা হয় না, আর এই ফ্ল্যাগ শুধু macOS-এ কাজ করে — Linux আর Windows-এ এটি একটি ছোট বার্তা দেখিয়ে কিছু না করেই বেরিয়ে যায়।
+
 ## 5. প্রথম রান
 
 ### আমি কোথায় কাজ করব?
@@ -196,20 +209,36 @@ Every file the agents create stays inside this folder.
 
 **আপনার পিঠের পেছনে কিছু তৈরি হয় না।** ভেরোনিকা কোড কখনো আপনার হয়ে ফোল্ডার বেছে নেয় না, নিজে থেকে কোথাও লিখেও ফেলে না। প্রতিটি নতুন ফাইল অনুমতির উইন্ডোর জন্য অপেক্ষা করে — সেই সাথে যে **নতুন ফোল্ডার** তৈরি হবে সেটাও: উইন্ডোতে সেই ফোল্ডারের নাম লেখা থাকে, তাই "হ্যাঁ" বলার আগে পুরো পরিবর্তনটাই দেখা যায়। অ্যাপের নিজস্ব কোনো পছন্দের জায়গা নেই, আর নিজে থেকে `~/Desktop` ছুঁয়ে যায় না; কাজটা আপনার ডিভাইসের ভেতরে যেখানে খুশি রাখুন।
 
-টুলটি শুরু করুন এবং ব্যানারটি আসবে — নামটি একটি ব্লক ওয়ার্ডমার্ক হিসেবে আঁকা হয় যা কমলা থেকে গোলাপি রঙে মিশে যায়, এবং এটি টার্মিনালের প্রস্থ অনুযায়ী মানিয়ে নেয়:
+টুলটি শুরু করুন এবং **স্বাগত বক্স** আসবে — অন্য কোডিং CLI-গুলোর মতো একটি গোলাকার ফ্রেম। তার ভেতরে মাসকট দাঁড়িয়ে থাকে পাশে, মাঝখানে স্ল্যাশ চিহ্ন, তার নিচে বড় করে `VERONICA CODE` ওয়ার্ডমার্ক, আর বক্সের নিচের দিকে ছোট ছোট তথ্য — API, মডেল আর মোড। হেডার থাকে উপরে, প্রম্পট কার্ড থাকে নিচে, তাই পুরো স্ক্রিনটি একসাথে পড়া যায়:
 
 ```
-              █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████
-              █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █
-              █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████
-               █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █
-                █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████
-Planner → Coder → Reviewer → Executor  ·  openrouter · openai/gpt-4o-mini
-• Describe a task — the pipeline plans, codes, reviews and runs it.
-• Nothing is written or executed without your approval.
-• Press / for the command palette, shift+tab to switch mode.
-• Type /api to add an API key — /setup opens the full wizard.
+╭────────────────────────────────────────────────────────────────────────────────────────╮
+│                                      /                                        ▄▀▀▀▀▄   │
+│                                                                              ▄▀▀▀▀▀▀▄  │
+│ █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████  ▀▀▀▀▀▀▀▀  │
+│ █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █      ▀▀▀▀▀▀▀▀  │
+│ █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████  ▀▀▀▀▀▀▀▀▀▀ │
+│  █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █     ▀▀▀▀▀▀▀▀▀▀ │
+│   █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████ ▄▀▀▀▀▀▀▀▀▄ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│                                                                              ▀▀▀▀▀▀▀▀  │
+│                                                                              ▄▀▀▀▀▀▀▄  │
+│                                                                              ▀▀▀▀▀▀▀▀  │
+│                                                                             ▄▀▀▀▀▀▀▀▀▄ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│ API NVIDIA NIM  ·  Model minimaxai/minimax-m3.1-flash  ·  Mode Build         ▀▀▀▀▀▀▀▀  │
+│ MiniMax M3.1 · 1M ctx                                                        ▀▀▀▀▀▀▀▀  │
+│ by Av Ecosystem .. BABE AI · Planner → Coder → Reviewer → Executor · v0.1.0   ▀▀▀▀▀▀   │
+╰────────────────────────────────────────────────────────────────────────────────────────╯
+  ❯  Describe a task, or type / for the command palette
+  Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash · MiniMax M3.1 (…
 ```
+
+মাসকটটি `assets/veronica-mascot.png` থেকে এসেছে। টার্মিনাল PNG দেখাতে পারে না, তাই ছবিটি **হাফ-ব্লক**ে ছোট করা হয় — একটি ক্যারেক্টার সেলে দুটি পিক্সেল থাকে, উপরেরটা ফোরগ্রাউন্ড রঙে, নিচেরটা ব্যাকগ্রাউন্ড রঙে। রূপান্তরটা হয় একটি কমিট করা স্ক্রিপ্টে (`node scripts/render-mascot.mjs assets/veronica-mascot.png 10`), রানটাইমে কখনো নয়: ২.৩ MB PNG npm প্যাকেজে থাকে না, শুধু ছোট জেনারেট করা গ্রিডটি যায়।
+
+বক্সটি টার্মিনালের সাথে **মানিয়ে নেয়, ভাঙে না**। মাসকট আগে বাদ পড়ে (সবচেয়ে লম্বা অংশ), তারপর মডেলের নোট, তারপর ক্রেডিট, তারপর তথ্যের লাইন; বড় ওয়ার্ডমার্ক সবার শেষে বাদ পড়ে — চওড়া টার্মিনালে সেটি এক লাইনে, মাঝারি টার্মিনালে দুই শব্দে স্তূপ, সরু টার্মিনালে সাধারণ রঙিন নামে। কোনো লাইন কখনো wrap হয় না, কারণ wrap হলে প্রম্পট কার্ড স্ক্রিনের বাইরে চলে যেত।
 
 **কোনো ব্লকিং উইজার্ড নেই**। `/api` টাইপ করুন, কীটি পেস্ট করুন, এবং টুলটি আপনার জন্য একটি মডেল বেছে নেবে — তারপর আপনার API-এর ক্যাটালগ খুলবে যাতে আপনি অন্য একটি বেছে নিতে পারেন:
 
@@ -589,6 +618,8 @@ veronica --configure               save the configuration without starting the U
 veronica --list-models             list the models the provider offers
 veronica --list-providers          list every built-in provider preset
 veronica --check                   verify the configuration and the connection
+veronica --install-launcher        install the macOS Spotlight launcher
+veronica --remove-launcher         remove the macOS Spotlight launcher
 
   -v, --version                 print the version
   -h, --help                    print the help
@@ -604,6 +635,8 @@ veronica --check                   verify the configuration and the connection
       --list-models             fetch and print the model catalogue
       --list-providers          print the provider presets
       --check                   validate configuration and connectivity
+      --install-launcher        write ~/Applications/Veronica Code.app (macOS)
+      --remove-launcher         delete that bundle again (macOS)
       --verbose                 write a debug log to the local config directory
 ```
 
@@ -682,6 +715,7 @@ src/
     skillPacks.ts       the pre-installed web / app / uiux / api / fix briefs
     userSkills.ts       loading, creating and installing the user's own skills
     logo.ts             the block wordmark and its colour ramp
+    mascot.ts           the generated mascot grid (half blocks) — do not edit by hand
     fit.ts              cutting text to a width so no band ever wraps
     providerName.ts     the real API name (preset label or endpoint host)
     theme.ts            colour palette and the Build / Asking / Talking modes
@@ -769,6 +803,7 @@ npm run selftest
 | বিশ্বব্যাপী ইনস্টল করুন | `./install.sh` — npm প্যাকেজ এখনও প্রকাশিত হয়নি |
 | এই রিপোজিটরি থেকে ইনস্টল করুন | `npm install && npm run setup` |
 | UI শুরু করুন | `veronica` |
+| Spotlight থেকে শুরু করুন (macOS) | `veronica --install-launcher` — এরপর Spotlight-এ `veronica` লিখে এন্টার চাপুন |
 | API কী যোগ করুন (সহজ উপায়) | TUI-এর ভিতরে `/api` → কীটি পেস্ট করুন → মডেলটি আপনার জন্য বেছে নেওয়া হবে |
 | সম্পূর্ণ সেটআপ উইজার্ড খুলুন | TUI-এর ভিতরে `/setup` |
 | মডেল পরিবর্তন করুন | `/model` পিকার খোলে (অনুসন্ধান + Enter), `/model <id>` সরাসরি সেট করে, `/use <n>` n-তম মডেলটি বেছে নেয় |
@@ -820,6 +855,8 @@ npm run selftest
 | `src/ui/skills.ts` | একটি রেজিস্ট্রি যা প্যালেট, `/help` এবং ডিসপ্যাচারকে সরবরাহ করে — একটি নতুন কমান্ড এক জায়গায় যায়। |
 | `src/ui/userSkills.ts` | আপনার নিজের স্কিলসমূহ: সেগুলো নিরাপদে লোড করা, তৈরি করা, ইনস্টল করা এবং সরানো। |
 | `src/ui/logo.ts` | ব্লক ওয়ার্ডমার্ক এবং কমলা-থেকে-গোলাপি রঙের র‍্যাম্প। |
+| `src/ui/components/Splash.tsx` | স্বাগত বক্স: মাসকট, স্ল্যাশ, বড় ওয়ার্ডমার্ক আর API/মডেল/মোড — সব আগে পরিকল্পনা করে, তারপর আঁকা হয়। |
+| `src/launcher/macApp.ts` | macOS-এর Spotlight লঞ্চার: `.app` বান্ডেল লেখা আর সরানো। |
 | `src/llm/modelPicker.ts` | কী পৌঁছালে আপনার জন্য মডেল বেছে নেওয়া। |
 | `src/ui/components/ApprovalModal.tsx` | অনুমোদন ডায়ালগ; `approvalModalRows()` এটিকে স্ক্রিনের ভিতরে রাখে। |
 | `src/tools/exec.ts` | শেল-মুক্ত এক্সিকিউশন: কমান্ডটি সরাসরি চালু করা হয়, তাই চেইনিং এবং রিডাইরেকশন বিদ্যমান নেই। |

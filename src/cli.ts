@@ -31,6 +31,7 @@ import {
   type ProviderId,
 } from './config.js';
 import {LlmClient} from './llm/client.js';
+import {installLauncher, launcherPath, launcherSupported, removeLauncher} from './launcher/macApp.js';
 import {logger, setLogLevel} from './util/logger.js';
 import {readVersion} from './version.js';
 
@@ -43,6 +44,8 @@ export interface CliOptions {
   configure: boolean;
   listModels: boolean;
   listProviders: boolean;
+  installLauncher: boolean;
+  removeLauncher: boolean;
   provider?: string;
   baseUrl?: string;
   model?: string;
@@ -64,6 +67,8 @@ export function parseCliArgs(argv: string[]): CliOptions {
       configure: {type: 'boolean', default: false},
       'list-models': {type: 'boolean', default: false},
       'list-providers': {type: 'boolean', default: false},
+      'install-launcher': {type: 'boolean', default: false},
+      'remove-launcher': {type: 'boolean', default: false},
       provider: {type: 'string'},
       'base-url': {type: 'string'},
       model: {type: 'string'},
@@ -84,6 +89,8 @@ export function parseCliArgs(argv: string[]): CliOptions {
     configure: Boolean(values.configure),
     listModels: Boolean(values['list-models']),
     listProviders: Boolean(values['list-providers']),
+    installLauncher: Boolean(values['install-launcher']),
+    removeLauncher: Boolean(values['remove-launcher']),
     provider: typeof values.provider === 'string' ? values.provider : undefined,
     baseUrl: typeof values['base-url'] === 'string' ? values['base-url'] : undefined,
     model: typeof values.model === 'string' ? values.model : undefined,
@@ -106,10 +113,13 @@ Usage
   veronica --list-models             list the models the provider offers
   veronica --list-providers          show every supported provider preset
   veronica --check                   verify the configuration and the connection
+  veronica --install-launcher        add "Veronica Code" to Spotlight (macOS)
 
 Options
   -v, --version                 print the version
   -h, --help                    print this help
+      --install-launcher        write the macOS launcher into ~/Applications
+      --remove-launcher         remove that launcher again
       --provider <id>            provider preset (see --list-providers) or "custom"
       --base-url <url>           provider endpoint (OpenAI-compatible APIs included)
       --model <id>              model to use
@@ -368,6 +378,46 @@ async function runInteractive(options: CliOptions): Promise<number> {
   return 0;
 }
 
+/**
+ * Write the macOS launcher, so "veronica" finds the app in Spotlight.
+ *
+ * The bundle only points at this installation — no credential ever goes into
+ * it. On a system without Spotlight the command says so and changes nothing.
+ */
+function runInstallLauncher(): number {
+  if (!launcherSupported()) {
+    console.log('The Spotlight launcher is a macOS application bundle — this system does not use Spotlight.');
+    console.log('Start the terminal UI with "veronica" instead.');
+    return 0;
+  }
+  try {
+    const result = installLauncher({version: readVersion()});
+    console.log(`${result.replaced ? 'Launcher updated' : 'Launcher installed'}: ${result.path}`);
+    console.log('Search "veronica" in Spotlight and press enter — Terminal opens with the welcome screen.');
+    console.log('Remove it again with: veronica --remove-launcher');
+    return 0;
+  } catch (error) {
+    console.error(`Could not write the launcher: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
+/** Take the macOS launcher away again. */
+function runRemoveLauncher(): number {
+  if (!launcherSupported()) {
+    console.log('There is no Spotlight launcher on this system.');
+    return 0;
+  }
+  try {
+    const removed = removeLauncher();
+    console.log(removed ? `Launcher removed: ${launcherPath()}` : 'There was no launcher to remove.');
+    return 0;
+  } catch (error) {
+    console.error(`Could not remove the launcher: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
 export async function runCli(argv: string[]): Promise<number> {
   const options = parseCliArgs(argv);
   if (options.verbose) setLogLevel('debug');
@@ -383,6 +433,8 @@ export async function runCli(argv: string[]): Promise<number> {
       return 0;
     }
     if (options.listProviders) return runListProviders();
+    if (options.installLauncher) return runInstallLauncher();
+    if (options.removeLauncher) return runRemoveLauncher();
     if (options.check) return await runCheck(options);
     if (options.listModels) return await runListModels(options);
     if (options.configure) return runConfigure(options);

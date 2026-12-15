@@ -254,6 +254,24 @@ anywhere on your `PATH`.
 
 `veronica --version` prints the build, `veronica --help` prints every option.
 
+### Launching it from Spotlight (macOS)
+
+On macOS you can install a small `.app` bundle that opens the tool in Terminal:
+
+```bash
+veronica --install-launcher     # writes ~/Applications/Veronica Code.app
+veronica --remove-launcher      # takes it away again
+```
+
+After that **Spotlight finds it**: press <kbd>⌘</kbd><kbd>Space</kbd>, type
+`veronica`, press <kbd>Enter</kbd> — the welcome box comes up. The bundle
+holds no key and no configuration; it only calls the `veronica` you already
+installed, so removing it changes nothing else.
+
+The launcher is **opt-in**. Nothing is written to your machine until you run
+`--install-launcher`, and the flag is macOS-only — on Linux and Windows it
+prints a short message and exits without doing anything.
+
 ## 5. First run
 
 ### Where should I work?
@@ -287,26 +305,53 @@ say yes. The app has no favourite place of its own and never reaches for
 `~/Desktop` behind your back; keep the work wherever you want it inside your
 own device.
 
-Start the tool and the banner comes up — the name is drawn as a block wordmark
-in **full colour**: every column of the art walks through the rainbow, from
-rose through orange, amber, green, cyan and blue to violet. It adapts to the
-width of the terminal (one line on a wide screen, two stacked words on a
-medium one, a plain coloured name on a narrow one), and any key press brings
-the interface up right away:
+Start the tool and the **welcome box** comes up — a rounded frame in the style
+of the other coding CLIs. Inside it the mascot stands at the side, the slash
+mark sits in the middle, the big `VERONICA CODE` wordmark is drawn below it in
+**full colour** (every column of the art walks through the rainbow, from rose
+through orange, amber, green, cyan and blue to violet), and the small facts —
+the API, the model and the mode — sit at the bottom of the box. The header
+stays above it and the prompt card below it, so the screen reads as one piece:
 
 ```
-              █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████
-              █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █
-              █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████
-               █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █
-                █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████
-        the terminal coding agent · v0.1.0
-Planner → Coder → Reviewer → Executor  ·  openrouter · openai/gpt-4o-mini
-• Describe a task — the pipeline plans, codes, reviews and runs it.
-• Nothing is written or executed without your approval.
-• Press / for the command palette, shift+tab to switch mode.
-• Type /api to add an API key — /setup opens the full wizard.
+╭────────────────────────────────────────────────────────────────────────────────────────╮
+│                                      /                                        ▄▀▀▀▀▄   │
+│                                                                              ▄▀▀▀▀▀▀▄  │
+│ █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████  ▀▀▀▀▀▀▀▀  │
+│ █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █      ▀▀▀▀▀▀▀▀  │
+│ █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████  ▀▀▀▀▀▀▀▀▀▀ │
+│  █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █     ▀▀▀▀▀▀▀▀▀▀ │
+│   █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████ ▄▀▀▀▀▀▀▀▀▄ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│                                                                              ▀▀▀▀▀▀▀▀  │
+│                                                                              ▄▀▀▀▀▀▀▄  │
+│                                                                              ▀▀▀▀▀▀▀▀  │
+│                                                                             ▄▀▀▀▀▀▀▀▀▄ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│                                                                             ▀▀▀▀▀▀▀▀▀▀ │
+│ API NVIDIA NIM  ·  Model minimaxai/minimax-m3.1-flash  ·  Mode Build         ▀▀▀▀▀▀▀▀  │
+│ MiniMax M3.1 · 1M ctx                                                        ▀▀▀▀▀▀▀▀  │
+│ by Av Ecosystem .. BABE AI · Planner → Coder → Reviewer → Executor · v0.1.0   ▀▀▀▀▀▀   │
+╰────────────────────────────────────────────────────────────────────────────────────────╯
+  ❯  Describe a task, or type / for the command palette
+  Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash · MiniMax M3.1 (…
 ```
+
+The mascot is the artwork from `assets/veronica-mascot.png`. A terminal cannot
+show a PNG, so the picture is reduced to **half blocks** — one character cell
+carries two pixels, the top one in the foreground colour and the bottom one in
+the background colour. The conversion is done by a committed script
+(`node scripts/render-mascot.mjs assets/veronica-mascot.png 10`), never at
+runtime: the 2.3 MB PNG stays out of the npm package and only the small
+generated grid is shipped.
+
+The box **adapts to the terminal instead of breaking**. The mascot goes first
+(it is the tallest part), then the note about the model, then the credit and
+then the information line; the big wordmark is the last thing that is given up
+— it is wide on a wide terminal, stacked into two words on a medium one and a
+plain coloured name on a narrow one. Nothing is ever wrapped, because a
+wrapped line would push the prompt card off the screen.
 
 There is **no blocking wizard**. Type `/api`, paste the key, and the tool
 picks a model for you — then opens the catalogue of your API so you can pick
@@ -1018,6 +1063,8 @@ veronica --configure               save the configuration without starting the U
 veronica --list-models             list the models the provider offers
 veronica --list-providers          list every built-in provider preset
 veronica --check                   verify the configuration and the connection
+veronica --install-launcher        install the macOS Spotlight launcher
+veronica --remove-launcher         remove the macOS Spotlight launcher
 
   -v, --version                 print the version
   -h, --help                    print the help
@@ -1033,6 +1080,8 @@ veronica --check                   verify the configuration and the connection
       --list-models             fetch and print the model catalogue
       --list-providers          print the provider presets
       --check                   validate configuration and connectivity
+      --install-launcher        write ~/Applications/Veronica Code.app (macOS)
+      --remove-launcher         delete that bundle again (macOS)
       --verbose                 write a debug log to the local config directory
 ```
 
@@ -1136,6 +1185,7 @@ src/
     skillPacks.ts       the pre-installed web / app / uiux / api / fix briefs
     userSkills.ts       loading, creating and installing the user's own skills
     logo.ts             the block wordmark and its colour ramps (rainbow and brand)
+    mascot.ts           the generated mascot grid (half blocks) — do not edit by hand
     mouse.ts            the mouse parser: SGR, X10 and urxvt
     fit.ts              cutting text to a width so no band ever wraps
     providerName.ts     the real API name (preset label or endpoint host)
@@ -1144,12 +1194,15 @@ src/
     components/         top bar, pipeline strip, prompt card, palette, footer,
                         sidebar, output pane, model picker, provider picker,
                         approval dialog, workspace picker, splash, boot screen,
-                        setup wizard
+                        setup wizard, mascot
+  launcher/
+    macApp.ts           the macOS .app bundle: Spotlight launcher, install and remove
   version.ts            the package version, read without importing the CLI
 scripts/
   clean.mjs             removes dist/
   run-tests.mjs         runs the compiled test files
   postbuild.mjs         shebang + executable bit for the bin entry
+  render-mascot.mjs     the PNG → half-block renderer (writes src/ui/mascot.ts)
   translate-readme.mjs  translates README.md into another language
   selftest.mjs          the live self-test against your own key and provider
   pty/                  the terminal regression: a real pty, a screen buffer, a fake provider
@@ -1339,6 +1392,7 @@ npm package does not exist yet.
 | Install it globally | `./install.sh` — the npm package is not published yet |
 | Install it from this repository | `npm install && npm run setup` |
 | Start the UI | `veronica` |
+| Start it from Spotlight (macOS) | `veronica --install-launcher` — then type `veronica` in Spotlight and press enter |
 | Add the API key (the easy way) | `/api` inside the TUI → paste the key → the model is picked for you |
 | Open the full setup wizard | `/setup` inside the TUI |
 | Change the model | `/model` opens the picker (search + enter), `/model <id>` sets it directly, `/use <n>` picks the nth model |
@@ -1377,6 +1431,8 @@ npm package does not exist yet.
 | `npm run typecheck` | types only, no emit |
 | `npm run setup` | build + `npm link` → `veronica` on your `PATH` |
 | `node dist/src/index.js --check` | configuration + endpoint trust + connection |
+| `node scripts/render-mascot.mjs assets/veronica-mascot.png 10` | re-render the mascot into `src/ui/mascot.ts` |
+| `veronica --install-launcher` | add "Veronica Code" to Spotlight (macOS) |
 
 ### 11.3 The code that matters
 
