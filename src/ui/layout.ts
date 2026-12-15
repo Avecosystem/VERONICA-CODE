@@ -30,6 +30,16 @@ export interface LayoutInput {
   /** The option picker (the user chooses a path) is open. */
   choiceOpen?: boolean;
   /**
+   * The workspace band is open — the question "where should I work?".
+   *
+   * The band lives inside the dashboard, under the welcome box, so the box is
+   * the first thing on the screen. The chrome around it is compacted while it
+   * is open: the question owns the keyboard and draws its own hint line.
+   */
+  workspaceOpen?: boolean;
+  /** Rows the workspace band needs. */
+  workspaceRows?: number;
+  /**
    * The Planner asked a question and waits for the answer.
    *
    * The prompt stays visible in this case: the answer is typed into it.
@@ -66,6 +76,8 @@ export interface Layout {
   providerPickerRows: number;
   /** Rows of the option picker, including its border. */
   choiceRows: number;
+  /** Rows reserved for the workspace band, including its border. */
+  workspaceRows: number;
   /** Rows reserved for the approval dialog. */
   approvalRows: number;
   /** Visible rows inside the palette border. */
@@ -88,6 +100,14 @@ const MIN_TRANSCRIPT_ROWS = 1;
 export const PALETTE_CHROME_ROWS = 4;
 export const PICKER_CHROME_ROWS = 5;
 
+/**
+ * The rows of chrome the workspace phase keeps.
+ *
+ * One line of header and one line of pipeline: while the folder question is
+ * open, everything else gives up its rows to the welcome box.
+ */
+export const WORKSPACE_CHROME_ROWS = 2;
+
 export function computeLayout(input: LayoutInput): Layout {
   const rows = Math.max(4, Math.floor(input.rows));
   const columns = Math.max(20, Math.floor(input.columns));
@@ -96,13 +116,25 @@ export function computeLayout(input: LayoutInput): Layout {
   let pipeline = 2;
   // The prompt card is hidden while a modal owns the keyboard — but not while
   // the Planner asks a question: the answer is typed into the prompt.
-  const prompt =
+  let prompt =
     input.pickerOpen || input.providerPickerOpen || input.choiceOpen || (input.approvalRows > 0 && !input.questionOpen)
       ? 0
       : 2;
   let hints = 1;
   let footer = 1;
   let modal = Math.max(0, Math.min(Math.floor(input.approvalRows), rows));
+
+  // The workspace question is shown under the welcome box, not instead of it.
+  // While it is open the chrome is compacted — one line of header, one line of
+  // pipeline, no footer and no separate hint row — so the box keeps the room
+  // it needs for the mascot and the big wordmark.
+  if (input.workspaceOpen) {
+    top = 1;
+    pipeline = 1;
+    prompt = 0;
+    hints = 0;
+    footer = 0;
+  }
 
   const used = (): number => top + pipeline + prompt + hints + footer + modal;
 
@@ -119,6 +151,16 @@ export function computeLayout(input: LayoutInput): Layout {
 
   const fixed = used();
   let budget = Math.max(0, rows - fixed - MIN_TRANSCRIPT_ROWS);
+
+  // The workspace band is paid for before the transcript: the welcome box and
+  // the folder question are shown together, so the band has to be reserved
+  // first. Whatever is left is what the box gets.
+  let workspaceRows = 0;
+  if (input.workspaceOpen) {
+    const wanted = Math.max(1, Math.floor(input.workspaceRows ?? 0));
+    workspaceRows = Math.min(wanted, Math.max(0, budget));
+    budget -= workspaceRows;
+  }
 
   // The option picker is a band of its own: the user has to be able to read
   // every option and the hint line, so it is never squeezed into nothing.
@@ -164,7 +206,10 @@ export function computeLayout(input: LayoutInput): Layout {
     budget -= providerRows;
   }
 
-  const transcriptRows = Math.max(0, rows - fixed - paletteRows - pickerRows - providerRows - choiceRows);
+  const transcriptRows = Math.max(
+    0,
+    rows - fixed - paletteRows - pickerRows - providerRows - choiceRows - workspaceRows,
+  );
 
   return {
     topRows: top,
@@ -177,12 +222,15 @@ export function computeLayout(input: LayoutInput): Layout {
     pickerRows,
     providerPickerRows: providerRows,
     choiceRows,
+    workspaceRows,
     approvalRows: modal,
     paletteVisible,
     pickerVisible,
     providerPickerVisible: providerVisible,
-    // The sidebar shares the transcript row band; it only steals width.
-    sidebar: columns >= 100 && transcriptRows >= 20 && modal === 0,
+    // The sidebar shares the transcript row band; it only steals width. While
+    // the workspace band is open the box takes the whole width instead, so the
+    // mascot stands at the right of the screen.
+    sidebar: columns >= 100 && transcriptRows >= 20 && modal === 0 && !input.workspaceOpen,
     compactTop: top === 1,
     compactPipeline: pipeline === 1,
   };
@@ -198,6 +246,7 @@ export function layoutRows(layout: Layout): number {
     layout.pickerRows +
     layout.providerPickerRows +
     layout.choiceRows +
+    layout.workspaceRows +
     layout.promptRows +
     layout.hintsRows +
     layout.footerRows +

@@ -192,7 +192,7 @@ veronica --remove-launcher      # remove de novo
 ```
 
 Depois disso o **Spotlight encontra**: pressione <kbd>⌘</kbd><kbd>Space</kbd>, digite
-`veronica`, pressione <kbd>Enter</kbd> — e a caixa de boas-vindas aparece. O bundle
+`veronica`, pressione <kbd>Enter</kbd> — e a caixa de boas-vindas aparece, com a pergunta de pasta numa faixa logo abaixo. O bundle
 não guarda nenhuma chave nem configuração; ele apenas chama o `veronica` que você
 já instalou, então removê-lo não muda mais nada.
 
@@ -204,19 +204,32 @@ mostra uma mensagem curta e sai sem fazer nada.
 
 ### Onde devo trabalhar?
 
-Se você iniciar `veronica` sem `--workspace`, a primeira tela pergunta em qual pasta
-os agentes podem atuar:
+Se você iniciar `veronica` sem `--workspace`, o app pergunta em qual pasta os
+agentes podem atuar — mas **a pergunta nunca toma a tela inteira**. A caixa de
+boas-vindas aparece primeiro, com o mascote e o letreiro grande, e a pergunta
+fica numa faixa logo abaixo dela:
 
 ```
-Where should I work?
-Every file the agents create stays inside this folder.
-
-❯ 1. Use this folder
-     /Users/you/project
-     the agent creates new files and folders here
-
-  2. I will give you the path
-     type or paste a folder, then press enter
+╭──────────────────────────────────────────────────────────────────────────────╮
+│                                      /                                       │
+│                                                                              │
+│ █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████  │
+│ █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █      │
+│ █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████   │
+│  █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █      │
+│   █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████  │
+│                                                                              │
+│ API NVIDIA NIM  ·  Model minimaxai/minimax-m3.1-flash  ·  Mode Build         │
+│ by Av Ecosystem .. BABE AI · Planner → Coder → Reviewer → Executor · v0.1.0  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Where should I work?                                                         │
+│ ❯ 1. Use this folder                                                         │
+│      /Users/you/project                                                      │
+│   2. I will give you the path                                                │
+│      type or paste a folder, then press enter                                │
+│ ↑↓ choose · enter select · esc keep the current folder                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
 Escolha **1** para trabalhar na pasta de onde você iniciou. Escolha **2** para digitar um
@@ -224,6 +237,10 @@ caminho (uma pasta inexistente é criada após uma confirmação). A pasta escol
 mostrada na barra superior, no rodapé **e no cartão do prompt**, então a caixa de entrada
 sempre indica em qual pasta a próxima tarefa atuará. Alterne depois com
 `/workspace`, ou passe `--workspace <dir>` para pular a pergunta completamente.
+
+A faixa cede linhas antes da caixa: ela encolhe até o menor tamanho em que ainda
+dá para responder, e a caixa de boas-vindas guarda as vinte linhas de que precisa
+para o mascote e o letreiro em tamanho cheio.
 
 **Nada é criado nas suas costas.** O Veronica Code nunca escolhe uma pasta por
 você e nunca escreve em uma por conta própria. Cada arquivo novo espera pela
@@ -814,7 +831,7 @@ src/
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
                         sidebar, output pane, model picker, approval dialog,
-                        workspace picker, splash, setup wizard
+                        workspace band, splash, setup wizard
   version.ts            the package version, read without importing the CLI
 scripts/
   clean.mjs             removes dist/

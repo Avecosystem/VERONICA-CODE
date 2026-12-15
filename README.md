@@ -264,9 +264,10 @@ veronica --remove-launcher      # takes it away again
 ```
 
 After that **Spotlight finds it**: press <kbd>⌘</kbd><kbd>Space</kbd>, type
-`veronica`, press <kbd>Enter</kbd> — the welcome box comes up. The bundle
-holds no key and no configuration; it only calls the `veronica` you already
-installed, so removing it changes nothing else.
+`veronica`, press <kbd>Enter</kbd> — the welcome box comes up, with the folder
+question in a band right below it. The bundle holds no key and no configuration;
+it only calls the `veronica` you already installed, so removing it changes
+nothing else.
 
 The launcher is **opt-in**. Nothing is written to your machine until you run
 `--install-launcher`, and the flag is macOS-only — on Linux and Windows it
@@ -276,19 +277,32 @@ prints a short message and exits without doing anything.
 
 ### Where should I work?
 
-If you start `veronica` without `--workspace`, the first screen asks which folder
-the agents may touch:
+If you start `veronica` without `--workspace`, the app asks which folder the
+agents may touch — but **the question never takes over the screen**. The
+welcome box comes up first, with the mascot and the big wordmark, and the
+question waits in a band right below it:
 
 ```
-Where should I work?
-Every file the agents create stays inside this folder.
-
-❯ 1. Use this folder
-     /Users/you/project
-     the agent creates new files and folders here
-
-  2. I will give you the path
-     type or paste a folder, then press enter
+╭──────────────────────────────────────────────────────────────────────────────╮
+│                                      /                                       │
+│                                                                              │
+│ █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████  │
+│ █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █      │
+│ █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████   │
+│  █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █      │
+│   █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████  │
+│                                                                              │
+│ API NVIDIA NIM  ·  Model minimaxai/minimax-m3.1-flash  ·  Mode Build         │
+│ by Av Ecosystem .. BABE AI · Planner → Coder → Reviewer → Executor · v0.1.0  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Where should I work?                                                         │
+│ ❯ 1. Use this folder                                                         │
+│      /Users/you/project                                                      │
+│   2. I will give you the path                                                │
+│      type or paste a folder, then press enter                                │
+│ ↑↓ choose · enter select · esc keep the current folder                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
 Choose **1** to work in the folder you launched from. Choose **2** to type a
@@ -296,6 +310,10 @@ path (a missing folder is created after one confirmation). The chosen folder is
 shown in the top bar, the footer **and the prompt card**, so the input box
 always says which folder the next task will touch. Switch later with
 `/workspace`, or pass `--workspace <dir>` to skip the question entirely.
+
+The band gives up rows before the box does: it shrinks to the fewest rows it
+can still be answered in, and the welcome box keeps the twenty rows it needs
+for the mascot and the full-size wordmark.
 
 **Nothing is created behind your back.** Veronica Code never picks a folder for
 you and never writes into one on its own. Every new file waits for the approval
@@ -461,6 +479,9 @@ coder │ wrote src/index.ts — 42 lines
   version.
 - **Sidebar** (wide terminals only) — session, pipeline, the **plan as a
   checklist**, context, the files changed by the run and the provider.
+- **Workspace band** (only while the folder question is open) — the question
+  "where should I work?" in a band of its own, under the welcome box. It never
+  takes the screen away from the banner.
 
 The layout is measured before it is drawn, so the prompt card and the approval
 dialog can never be pushed off the bottom of the terminal. Every band cuts its
@@ -1193,7 +1214,7 @@ src/
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
                         sidebar, output pane, model picker, provider picker,
-                        approval dialog, workspace picker, splash, boot screen,
+                        approval dialog, workspace band, splash, boot screen,
                         setup wizard, mascot
   launcher/
     macApp.ts           the macOS .app bundle: Spotlight launcher, install and remove

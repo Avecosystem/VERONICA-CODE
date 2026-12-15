@@ -90,6 +90,20 @@ def start_app(home, work):
     )
 
 
+def start_picker_app(home, work):
+    """The app the way Spotlight starts it: without --workspace.
+
+    The folder question is then open when the app comes up.
+    """
+    return Pty(
+        ["node", os.path.join(ROOT, "dist", "src", "index.js")],
+        env=app_env(home),
+        cwd=work,
+        width=120,
+        height=30,
+    )
+
+
 def config_file(home):
     return os.path.join(home, "Library", "Application Support", "veronica-code", "config.json")
 
@@ -160,6 +174,44 @@ def check_welcome_box(session):
     for fact in ("API", "Model", "Mode"):
         if fact not in screen:
             fail(f"the {fact} is not inside the box:\n" + screen[-800:])
+
+
+@check("the welcome box and the folder question share the screen")
+def check_welcome_and_picker(session):
+    # The app started the way Spotlight starts it: without --workspace, so the
+    # folder question is open. The question used to take over the whole screen
+    # and the welcome box never came up — now the box is drawn first and the
+    # question waits right below it.
+    home = tempfile.mkdtemp(prefix="veronica-pty-picker-")
+    work = workspace()
+    other = start_picker_app(home, work)
+    try:
+        deadline = time.time() + 20
+        screen = ""
+        while time.time() < deadline:
+            other.pump(0.4)
+            screen = other.text()
+            if "Where should I work?" in screen:
+                break
+        if "Where should I work?" not in screen:
+            fail("the folder question never appeared:\n" + screen[-800:])
+        if "╭" not in screen:
+            fail("the welcome box was not drawn:\n" + screen[-800:])
+        if "▀" not in screen and "▄" not in screen:
+            fail("the mascot was not drawn:\n" + screen[-800:])
+        if "█   █ █████ ████" not in screen:
+            fail("the big wordmark is not inside the box:\n" + screen[-800:])
+        for fact in ("API", "Model", "Mode"):
+            if fact not in screen:
+                fail(f"the {fact} is not inside the box:\n" + screen[-800:])
+        if "1. Use this folder" not in screen:
+            fail("the folder of the app is not offered:\n" + screen[-800:])
+        if "2. I will give you the path" not in screen:
+            fail("the other folder is not offered:\n" + screen[-800:])
+    finally:
+        other.close()
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 @check("the app starts and shows the prompt")

@@ -381,6 +381,76 @@ session list, no diff viewer, no permission prompts in the Claude layout. The
 round took one thing from it — the shape of the welcome box — and built the
 rest from what Veronica Code already had.
 
+## Round thirteen — the question below the banner
+
+The thirteenth round came with a screenshot and a voice note. The screenshot
+showed two Terminal windows: one that had been started from Spotlight and
+stopped at **"Where should I work?"**, and one that showed the welcome box
+after the user had typed a message. The voice note said the picture belonged on
+the **right side**, the mascot had to be **inside a box**, the big writing on
+top must **not be made smaller**, and the banner had to be **fixed properly**.
+
+The diagnosis was one line of code: the workspace picker was returned as the
+**whole screen**. It replaced the dashboard, so the welcome box was never
+drawn — the mascot, the slash mark and the frozen wordmark could not appear,
+because there was nothing left of the screen to draw them on.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| "The banner has to come up when I start it" | The folder question is no longer a screen of its own. It is a **band of the dashboard**, drawn right below the welcome box, so the box is the first thing on the screen. | `src/ui/App.tsx`, `src/ui/components/WorkspacePicker.tsx` |
+| "The mascot has to be in a box, on the right side" | The box spans the **whole width** while the question is open (the sidebar steps aside), so the mascot stands at the right of the screen, not at the right of a column. | `src/ui/layout.ts` |
+| "The writing on top must not get smaller" | The band gives up its rows **before** the box does: it shrinks towards the fewest rows it can still be answered in, and the box keeps the twenty rows the mascot needs. | `src/ui/App.tsx`, `src/ui/components/Splash.tsx` |
+| "The assistant must not choose folders for me" | **Unchanged.** The question still has to be answered, the folder is still the user's, and a folder that does not exist is still created only after an explicit confirmation. | `src/ui/components/WorkspacePicker.tsx` |
+
+### The idea behind a band instead of a screen
+
+A question and a banner are not rivals. The old code treated them as two
+states of the screen — one replaced the other — so whichever came last won the
+whole window. A terminal screen is not a page: it has room for both, and the
+question is small enough to sit under the box.
+
+So the question became a band with a border of its own, drawn under the welcome
+box, and the layout learned to reserve its rows: `computeLayout()` now takes a
+`workspaceOpen` flag and a `workspaceRows` number. While the band is open the
+chrome is compacted — one line of header, one line of pipeline, no footer, no
+separate hint row — and the prompt card is hidden, because the band owns the
+keyboard while it is open.
+
+The band is measured, not guessed, like every other band in the app:
+`workspaceLines()` builds the lines, `workspacePlan()` cuts them to the rows
+the band was given, and the lines carry a rank so that the two options and the
+line the user types into survive when the terminal is short.
+
+### The idea behind who gives up rows
+
+The mascot is eighteen rows tall, so the box needs twenty of them. At 120×30 —
+the size of the window in the screenshot — that is exactly what is left after
+the header, the pipeline and the band.
+
+For the question to fit next to it, the band has to be able to shrink. It
+starts at eight rows and gives them up one at a time, down to five: the two
+borders, the question and the two options. The calculation is in the app, not
+in the layout, because only the app knows how tall the box wants to be:
+
+```ts
+Math.min(WORKSPACE_BAND_ROWS, Math.max(MIN_WORKSPACE_BAND_ROWS, rows - WORKSPACE_CHROME_ROWS - SPLASH_MASCOT_ROWS))
+```
+
+So the mascot survives down to a twenty-eight row terminal, and below that the
+box degrades on its own terms — the wordmark first, the facts later — instead
+of the question taking the screen away.
+
+### What this round deliberately did not take
+
+The picker was **not** removed. The user must choose the folder; the assistant
+still never picks one on its own. What changed is where the question is asked,
+not whether it is asked.
+
+The voice note also said the writing on top must not get smaller. That was
+already true of the wordmark itself — the frozen art is the last thing the
+splash gives up, and the art was not touched in this round. What *was* missing
+was the screen to draw it on, and that is what came back.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |

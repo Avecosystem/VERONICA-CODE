@@ -52,6 +52,15 @@ const MIN_NOTE_WIDTH = 12;
 /** The columns the left column needs when the mascot stands next to it. */
 const MIN_LEFT_WITH_MASCOT = 12;
 
+/**
+ * The rows the box needs for the mascot.
+ *
+ * The mascot is the tallest part of the box, so this is the height below which
+ * it cannot be drawn at all. The caller uses it to keep the box big enough:
+ * the folder question gives up rows before the box does.
+ */
+export const SPLASH_MASCOT_ROWS = MASCOT_HEIGHT + BORDER_ROWS;
+
 /** The wordmark the splash shows. */
 export type SplashArt = 'wide' | 'stacked' | 'plain';
 

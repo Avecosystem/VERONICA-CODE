@@ -45,10 +45,14 @@ import {
 } from './components/ProviderPicker.js';
 import {SetupWizard} from './components/SetupWizard.js';
 import {Sidebar, SIDEBAR_WIDTH, type SidebarItem} from './components/Sidebar.js';
-import {Splash} from './components/Splash.js';
+import {Splash, SPLASH_MASCOT_ROWS} from './components/Splash.js';
 import {TopBar} from './components/TopBar.js';
-import {WorkspacePicker} from './components/WorkspacePicker.js';
-import {approvalPreviewRows, computeLayout} from './layout.js';
+import {
+  MIN_WORKSPACE_BAND_ROWS,
+  WORKSPACE_BAND_ROWS,
+  WorkspacePicker,
+} from './components/WorkspacePicker.js';
+import {approvalPreviewRows, computeLayout, WORKSPACE_CHROME_ROWS} from './layout.js';
 import {MOUSE_OFF, MOUSE_ON, parseMouseChunk, stripMouseEvents} from './mouse.js';
 import {translationPrompt} from './readmeTranslator.js';
 import {bottomStartIndex, flattenEntries, usableWidth} from './transcript.js';
@@ -1931,23 +1935,6 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     );
   }
 
-  if (mode === 'workspace') {
-    return (
-      <WorkspacePicker
-        current={workspacePath}
-        width={terminalColumns}
-        rows={terminalRows}
-        onSelect={(next) => {
-          setWorkspacePath(next);
-          setMode('main');
-          pushEntry('success', `workspace: ${next}`);
-          pushEntry('system', 'Every new file the agents create will stay inside this folder.');
-        }}
-        onCancel={() => setMode('main')}
-      />
-    );
-  }
-
   if (mode === 'setup') {
     return (
       <SetupWizard
@@ -2012,6 +1999,23 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     Math.min(choice?.options.length ?? 1, Math.floor((terminalRows - 10) / 2)),
   );
   const choiceRowsWanted = choice ? optionPickerRows(choice, choiceMaxVisible) : 0;
+  /**
+   * How many rows the folder question may take.
+   *
+   * The welcome box is the first thing on the screen, so it keeps the rows it
+   * needs for the mascot and the big wordmark; the question gives up its rows
+   * first and shrinks to the fewest rows it can still be answered in.
+   */
+  const workspaceRowsWanted =
+    mode === 'workspace'
+      ? Math.min(
+          WORKSPACE_BAND_ROWS,
+          Math.max(
+            MIN_WORKSPACE_BAND_ROWS,
+            terminalRows - WORKSPACE_CHROME_ROWS - SPLASH_MASCOT_ROWS,
+          ),
+        )
+      : 0;
   const layout = computeLayout({
     rows: terminalRows,
     columns: terminalColumns,
@@ -2021,6 +2025,8 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
     questionOpen: Boolean(question),
     choiceOpen: Boolean(choice),
     choiceRows: choiceRowsWanted,
+    workspaceOpen: mode === 'workspace',
+    workspaceRows: workspaceRowsWanted,
     approvalRows: modalRows,
     paletteMax: 12,
     pickerMax: MODEL_PICKER_ROWS,
@@ -2121,6 +2127,20 @@ export function App({config, workspace, onExit, showWorkspacePicker = false}: Ap
           />
         ) : null}
       </Box>
+      {mode === 'workspace' && layout.workspaceRows > 0 ? (
+        <Box flexShrink={0} height={layout.workspaceRows} overflow="hidden">
+          <WorkspacePicker
+            current={workspacePath}
+            width={terminalColumns}
+            rows={layout.workspaceRows}
+            onSelect={(next) => {
+              setWorkspacePath(next);
+              setMode('main');
+            }}
+            onCancel={() => setMode('main')}
+          />
+        </Box>
+      ) : null}
       {paletteOpen && layout.paletteRows > 0 ? (
         <Box flexShrink={0} height={layout.paletteRows} overflow="hidden">
           <CommandPalette

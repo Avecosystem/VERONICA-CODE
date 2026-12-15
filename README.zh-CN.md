@@ -190,7 +190,7 @@ veronica --remove-launcher      # 再次移除它
 ```
 
 之后 **Spotlight 就能找到它**：按 <kbd>⌘</kbd><kbd>Space</kbd>，输入 `veronica`，按
-<kbd>Enter</kbd> — 欢迎框就会出现在眼前。这个包里不保存任何密钥或配置；它只是调用
+<kbd>Enter</kbd> — 欢迎框就会出现在眼前，文件夹的问题紧贴在它下方的横条里。这个包里不保存任何密钥或配置；它只是调用
 你已经安装好的 `veronica`，所以删掉它不会改变别的东西。
 
 启动器是**可选的**。在你运行 `--install-launcher` 之前，什么都不会写入你的机器；
@@ -201,21 +201,34 @@ veronica --remove-launcher      # 再次移除它
 
 ### 我应该在哪里工作？
 
-如果您在不带 `--workspace` 的情况下启动 `veronica`，第一个界面会询问代理可以访问哪个文件夹：
+如果您在不带 `--workspace` 的情况下启动 `veronica`，应用会询问代理可以访问哪个文件夹 — 但**这个问题不会再占满整个界面**。欢迎框会先出现，带着吉祥物和大号字标，问题则紧贴在它下方的横条里：
 
 ```
-Where should I work?
-Every file the agents create stays inside this folder.
-
-❯ 1. Use this folder
-     /Users/you/project
-     the agent creates new files and folders here
-
-  2. I will give you the path
-     type or paste a folder, then press enter
+╭──────────────────────────────────────────────────────────────────────────────╮
+│                                      /                                       │
+│                                                                              │
+│ █   █ █████ ████   ███  █   █ █████  ████  ███       ████  ███  ████  █████  │
+│ █   █ █     █   █ █   █ ██  █   █   █     █   █     █     █   █ █   █ █      │
+│ █   █ ████  ████  █   █ █ █ █   █   █     █   █     █     █   █ █   █ ████   │
+│  █ █  █     █  █  █   █ █  ██   █   █     █████     █     █   █ █   █ █      │
+│   █   █████ █   █  ███  █   █ █████  ████ █   █      ████  ███  ████  █████  │
+│                                                                              │
+│ API NVIDIA NIM  ·  Model minimaxai/minimax-m3.1-flash  ·  Mode Build         │
+│ by Av Ecosystem .. BABE AI · Planner → Coder → Reviewer → Executor · v0.1.0  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Where should I work?                                                         │
+│ ❯ 1. Use this folder                                                         │
+│      /Users/you/project                                                      │
+│   2. I will give you the path                                                │
+│      type or paste a folder, then press enter                                │
+│ ↑↓ choose · enter select · esc keep the current folder                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
 选择 **1** 在您启动时所在的文件夹中工作。选择 **2** 输入一个路径（如果文件夹不存在，将在一次确认后创建）。所选文件夹会显示在顶栏、页脚**和提示卡片**中，因此输入框始终会显示下一个任务将访问哪个文件夹。之后可以使用 `/workspace` 切换，或者传入 `--workspace <dir>` 完全跳过此问题。
+
+这条横条会比欢迎框先让出空间：它会缩到仍能回答的最少行数，而欢迎框会保留吉祥物和完整尺寸字标所需的二十行。
 
 **不会在您背后创建任何东西。** Veronica Code 从不替您选择文件夹，也从不自行写入某个文件夹。每个新文件都要等待审批窗口——随之而来的每个**新文件夹**也一样：窗口会写出它将要创建的文件夹名称，因此您在同意之前能看到全部改动。应用没有自己偏好的位置，也不会擅自去动 `~/Desktop`；把工作放在您自己设备上任何您想要的位置即可。
 
@@ -731,7 +744,7 @@ src/
     types.ts            transcript entry and agent row types
     components/         top bar, pipeline strip, prompt card, palette, footer,
                         sidebar, output pane, model picker, approval dialog,
-                        workspace picker, splash, setup wizard
+                        workspace band, splash, setup wizard
   version.ts            the package version, read without importing the CLI
 scripts/
   clean.mjs             removes dist/

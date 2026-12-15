@@ -1,10 +1,15 @@
 /**
- * The first screen: where should the agents work?
+ * The first question: where should the agents work?
  *
  * A terminal agent can only be trusted with one directory at a time. The user
  * either accepts the folder the app was started in — the agents create every
  * new file inside it — or types another path. The chosen path is shown in the
  * prompt card, so the input box always says which folder a task will touch.
+ *
+ * The question is a band of the dashboard and not a screen of its own: the
+ * welcome box with the mascot and the big wordmark stays above it. The app
+ * never starts with a question instead of its banner — the question waits
+ * right below the banner.
  */
 import React, {useRef, useState} from 'react';
 import fs from 'node:fs';
@@ -18,22 +23,211 @@ export interface WorkspacePickerProps {
   current: string;
   /** The terminal width, so nothing wraps. */
   width: number;
-  /** The terminal rows, so the panel stays on screen when minimised. */
+  /** The rows the band may use, the border included. */
   rows?: number;
   onSelect: (workspace: string) => void;
   onCancel: () => void;
 }
 
-type Step = 'choose' | 'path' | 'create';
+/** The rows the band takes when the terminal has room for it. */
+export const WORKSPACE_BAND_ROWS = 8;
+
+/**
+ * The fewest rows the band may take.
+ *
+ * Two for the border, the question and the two options: that is the least the
+ * user can still read and answer.
+ */
+export const MIN_WORKSPACE_BAND_ROWS = 5;
+
+/** The steps of the question. */
+export type WorkspaceStep = 'choose' | 'path' | 'create';
+
+/** One line of the band. */
+export interface WorkspaceLine {
+  /** A stable name for the line. */
+  key: string;
+  /** The text of the line. */
+  text: string;
+  /** The colour of the text. */
+  color?: string;
+  /** The line is drawn in bold. */
+  bold?: boolean;
+  /** The line is the input the user types the path into. */
+  input?: boolean;
+  /**
+   * How important the line is.
+   *
+   * When the terminal is too short for the whole band, the lines with the
+   * lowest number are dropped first. The question, the two options and the
+   * line the user types into always survive.
+   */
+  rank: number;
+}
+
+/** The title of the question. */
+const TITLE = 'Where should I work?';
+
+/** What the band shows. */
+export interface WorkspaceLinesOptions {
+  /** The step of the question. */
+  step: WorkspaceStep;
+  /** The option that is highlighted: 0 or 1. */
+  selected: number;
+  /** The folder the app was started in. */
+  current: string;
+  /** What the user has typed so far. */
+  value: string;
+  /** Why the path cannot be used. */
+  error: string;
+  /** The folder that does not exist yet. */
+  pending: string;
+  /** The columns the band may use. */
+  width: number;
+}
+
+/**
+ * The lines of the band.
+ *
+ * The lines are built before they are drawn, so the number of rows the band
+ * takes is known in advance and the caller can reserve exactly that many.
+ */
+export function workspaceLines(options: WorkspaceLinesOptions): WorkspaceLine[] {
+  const {step, selected, current, value, error, pending, width} = options;
+  const inner = Math.max(8, width - 4);
+  const marker = (active: boolean): string => (active ? '❯' : ' ');
+
+  const title: WorkspaceLine = {
+    key: 'title',
+    text: fitText(TITLE, inner),
+    color: theme.orangeBright,
+    bold: true,
+    rank: 70,
+  };
+
+  const optionOne: WorkspaceLine = {
+    key: 'option-one',
+    text: fitText(`${marker(selected === 0)} 1. Use this folder`, inner),
+    color: selected === 0 ? theme.orangeBright : theme.text,
+    rank: step === 'choose' ? 100 : 80,
+  };
+
+  const optionTwo: WorkspaceLine = {
+    key: 'option-two',
+    text: fitText(`${marker(selected === 1)} 2. I will give you the path`, inner),
+    color: selected === 1 ? theme.orangeBright : theme.text,
+    rank: step === 'choose' ? 95 : 80,
+  };
+
+  if (step === 'choose') {
+    return [
+      title,
+      optionOne,
+      {
+        key: 'current',
+        text: fitText(`     ${current}`, inner),
+        color: theme.faint,
+        rank: 40,
+      },
+      optionTwo,
+      {
+        key: 'help',
+        text: fitText('     type or paste a folder, then press enter', inner),
+        color: theme.faint,
+        rank: 30,
+      },
+      {
+        key: 'hints',
+        text: fitText('↑↓ choose · enter select · esc keep the current folder', inner),
+        color: theme.faint,
+        rank: 25,
+      },
+    ];
+  }
+
+  const message =
+    step === 'create'
+      ? `${pending} does not exist. press enter to create it, esc to go back.`
+      : error || 'enter uses the folder · esc goes back';
+
+  return [
+    title,
+    optionOne,
+    optionTwo,
+    {key: 'input', text: '', input: true, rank: 100},
+    {
+      key: 'message',
+      text: fitText(message, inner),
+      color: step === 'create' ? theme.warn : error ? theme.error : theme.faint,
+      rank: 95,
+    },
+    {
+      key: 'hints',
+      text: fitText('esc keeps the current folder', inner),
+      color: theme.faint,
+      rank: 25,
+    },
+  ];
+}
+
+/** What the band draws. */
+export interface WorkspacePlan {
+  /** Whether the band is drawn with a border. */
+  bordered: boolean;
+  /** The lines that are drawn, in the order they appear. */
+  lines: WorkspaceLine[];
+  /** The rows the band takes. */
+  rows: number;
+}
+
+/**
+ * Keep the most important lines of the band.
+ *
+ * The order of the lines never changes — only which of them are left.
+ */
+function trimLines(lines: WorkspaceLine[], count: number): WorkspaceLine[] {
+  if (count >= lines.length) return lines;
+  if (count <= 0) return [];
+
+  const ranked = lines
+    .map((line, index) => ({index, rank: line.rank}))
+    .sort((left, right) => right.rank - left.rank || left.index - right.index);
+  const keep = new Set(
+    ranked
+      .slice(0, count)
+      .map((entry) => entry.index),
+  );
+  return lines.filter((_, index) => keep.has(index));
+}
+
+/**
+ * The lines that fit in the rows the band was given.
+ *
+ * A band that is too short for its border loses the border first, then the
+ * least important lines. It never draws more rows than it was given, so it can
+ * never push the prompt card off the screen.
+ */
+export function workspacePlan(height: number, lines: WorkspaceLine[]): WorkspacePlan {
+  const available = Math.max(0, Math.floor(height));
+  if (available <= 0) return {bordered: false, lines: [], rows: 0};
+
+  // Three rows are the least a bordered band can have: two for the border and
+  // one for the question itself.
+  const bordered = available >= 3;
+  const content = bordered ? available - 2 : available;
+  const kept = trimLines(lines, content);
+
+  return {bordered, lines: kept, rows: kept.length + (bordered ? 2 : 0)};
+}
 
 export function WorkspacePicker({
   current,
   width,
-  rows = 24,
+  rows = WORKSPACE_BAND_ROWS,
   onSelect,
   onCancel,
 }: WorkspacePickerProps): React.ReactElement {
-  const [step, setStep] = useState<Step>('choose');
+  const [step, setStep] = useState<WorkspaceStep>('choose');
   const [selected, setSelected] = useState(0);
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
@@ -122,66 +316,40 @@ export function WorkspacePicker({
     }
   });
 
-  const inner = Math.max(8, width - 6);
-  const lineWidth = Math.max(8, width - 4);
-  const compact = rows < 16;
-  const marker = (active: boolean) => (active ? '❯' : ' ');
+  const lines = workspaceLines({step, selected, current, value, error, pending, width});
+  const plan = workspacePlan(rows, lines);
+  const inner = Math.max(8, width - 4);
   const pathWindow = windowAround(value, value.length, Math.max(6, inner - 2));
 
   return (
-    <Box flexDirection="column" width={width} paddingX={2} paddingY={compact ? 0 : 1}>
-      <Text bold color={theme.orangeBright}>
-        {fitText('Where should I work?', lineWidth)}
-      </Text>
-      {compact ? null : (
-        <Text color={theme.muted}>{fitText('Every file the agents create stays inside this folder.', lineWidth)}</Text>
-      )}
-
-      <Box marginTop={compact ? 0 : 1} flexDirection="column">
-        <Text color={selected === 0 && step === 'choose' ? theme.orangeBright : theme.text}>
-          {fitText(`${marker(selected === 0 && step === 'choose')} 1. Use this folder`, lineWidth)}
-        </Text>
-        {compact ? null : <Text color={theme.faint}>{fitText(`     ${current}`, inner)}</Text>}
-        {compact ? null : (
-          <Text color={theme.faint}>{fitText('     the agent creates new files and folders here', inner)}</Text>
-        )}
-
-        <Box marginTop={compact ? 0 : 1} flexDirection="column">
-          <Text color={selected === 1 && step === 'choose' ? theme.orangeBright : theme.text}>
-            {fitText(`${marker(selected === 1 && step === 'choose')} 2. I will give you the path`, lineWidth)}
-          </Text>
-          {compact ? null : (
-            <Text color={theme.faint}>{fitText('     type or paste a folder, then press enter', inner)}</Text>
-          )}
-        </Box>
-      </Box>
-
-      {step === 'path' || step === 'create' ? (
-        <Box marginTop={compact ? 0 : 1} flexDirection="column">
-          <Box>
+    <Box
+      flexDirection="column"
+      width={width}
+      height={Math.max(plan.rows, 0)}
+      overflow="hidden"
+      paddingX={plan.bordered ? 1 : 0}
+      {...(plan.bordered ? {borderStyle: 'round' as const, borderColor: theme.border} : {})}
+    >
+      {plan.lines.map((line) =>
+        line.input ? (
+          <Box key={line.key}>
             <Text bold color={theme.orangeBright}>
               ❯{' '}
             </Text>
             <Text>
-              {value ? pathWindow : <Text color={theme.faint}>{fitText('/path/to/project', Math.max(6, inner - 2))}</Text>}
+              {value ? (
+                pathWindow
+              ) : (
+                <Text color={theme.faint}>{fitText('/path/to/project', Math.max(6, inner - 2))}</Text>
+              )}
             </Text>
             <Text inverse> </Text>
           </Box>
-          {error ? <Text color={theme.error}>{fitText(error, inner)}</Text> : null}
-          {step === 'create' ? (
-            <Text color={theme.warn}>
-              {fitText(`${pending} does not exist. press enter to create it, esc to go back.`, inner)}
-            </Text>
-          ) : compact ? null : (
-            <Text color={theme.faint}>{fitText('enter uses the folder · esc goes back', inner)}</Text>
-          )}
-        </Box>
-      ) : null}
-
-      {compact ? null : (
-        <Box marginTop={1}>
-          <Text color={theme.faint}>{fitText('↑↓ choose · enter select · esc keep the current folder', lineWidth)}</Text>
-        </Box>
+        ) : (
+          <Text key={line.key} color={line.color} bold={line.bold}>
+            {line.text}
+          </Text>
+        ),
       )}
     </Box>
   );
