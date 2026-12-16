@@ -1,6 +1,8 @@
 //! Veronica Code — AI-powered coding agent with four-agent orchestration.
 //!
-//! Workflow: Planner → Coder → Reviewer → Executor.
+//! Workflow: Planner → Coder → Reviewer → Executor, with a human approval
+//! gate. The Planner answers questions directly; only real work enters the
+//! file-changing pipeline.
 
 mod agents;
 mod app;
@@ -10,6 +12,7 @@ mod llm;
 mod state;
 mod tui;
 mod ui;
+mod update;
 
 use std::path::PathBuf;
 
@@ -18,38 +21,55 @@ use clap::{CommandFactory, FromArgMatches, Parser};
 use tracing_subscriber::EnvFilter;
 
 use app::App;
-use config::Config;
+use config::{ApiStyle, AuthStyle, Config, Overrides};
 use llm::LlmClient;
 
 /// Names the tool also answers to, next to `vero`.
 pub const ALIASES: [&str; 2] = ["veronica", "veronika"];
 
 #[derive(Parser, Debug)]
-#[command(name = "vero", version, about = "Veronica Code — AI Coding Agent")]
+#[command(name = "vero", version, about = "Veronica Code — AI Coding Agent", long_about = None)]
 struct Args {
-    /// Path to a TOML configuration file.
+    /// Path to a configuration file (TOML legacy or JSON).
     #[arg(short, long, value_name = "PATH")]
     config: Option<PathBuf>,
 
-    /// AI provider: openrouter, openai, or openai-compatible.
-    #[arg(long, value_name = "NAME")]
+    /// Provider preset id (see --list-providers) or "custom".
+    #[arg(long, value_name = "ID")]
     provider: Option<String>,
+
+    /// Provider endpoint (OpenAI-compatible APIs included).
+    #[arg(long = "base-url", value_name = "URL")]
+    base_url: Option<String>,
 
     /// Model identifier understood by the selected provider.
     #[arg(long, value_name = "ID")]
     model: Option<String>,
+
+    /// Wire format for custom endpoints: openai | anthropic | gemini.
+    #[arg(long = "api-style", value_name = "STYLE")]
+    api_style: Option<String>,
+
+    /// Credential style: bearer | x-api-key | api-key | query.
+    #[arg(long = "auth-style", value_name = "STYLE")]
+    auth_style: Option<String>,
 
     /// Workspace directory that Veronica Code may inspect.
     #[arg(short, long, value_name = "PATH")]
     workspace: Option<PathBuf>,
 
     /// Trust an additional API endpoint host with the API credential.
+    /// Repeatable.
     #[arg(long = "allow-host", value_name = "HOST")]
     allow_host: Vec<String>,
 
     /// Allow a plain HTTP endpoint that is not on the loopback interface.
     #[arg(long)]
     allow_insecure_endpoint: bool,
+
+    /// Persist the values above to the local config and exit (no UI).
+    #[arg(long)]
+    configure: bool,
 
     /// Validate configuration and exit without starting the TUI.
     #[arg(long)]
@@ -58,6 +78,14 @@ struct Args {
     /// List the models the configured provider offers, then exit.
     #[arg(long)]
     list_models: bool,
+
+    /// Print every supported provider preset, then exit.
+    #[arg(long)]
+    list_providers: bool,
+
+    /// Check GitHub for a newer release and install it, then exit.
+    #[arg(long)]
+    update: bool,
 
     /// Write verbose logs to veronica-code.log.
     #[arg(long)]
@@ -74,66 +102,91 @@ async fn main() -> Result<()> {
     let args = Args::from_arg_matches(&matches)?;
     init_logging(args.debug)?;
 
-    let mut config = Config::load(args.config.as_deref())?;
-
-    if let Some(provider) = args.provider {
-        config.api.provider = provider;
-    }
-    if let Some(model) = args.model {
-        config.api.model = model;
-    }
-    if let Some(workspace) = args.workspace {
-        config.workspace.root = Some(workspace);
-    }
-    for host in args.allow_host {
-        let host = host.trim().to_string();
-        if !host.is_empty() && !config.api.allowed_hosts.iter().any(|h| h == &host) {
-            config.api.allowed_hosts.push(host);
+    if args.update {
+        match update::run_update(env!("CARGO_PKG_VERSION")).await {
+            Ok(update::UpdateOutcome::Updated { version, .. }) => {
+                println!("Updated to v{version}. Restart vero to use the new version.");
+            }
+            Ok(update::UpdateOutcome::Staged { version, path }) => {
+                println!(
+                    "v{version} was downloaded to {}.\nQuit vero, replace the binary, and start again.",
+                    path.display()
+                );
+            }
+            Ok(update::UpdateOutcome::UpToDate { version }) => {
+                println!("Already on the latest version (v{version}).");
+            }
+            Err(error) => {
+                eprintln!("update failed: {error}");
+                std::process::exit(1);
+            }
         }
+        return Ok(());
     }
-    if args.allow_insecure_endpoint {
-        config.api.allow_insecure_endpoint = true;
+
+    if args.list_providers {
+        print_providers();
+        return Ok(());
+    }
+
+    let overrides = Overrides {
+        provider: args.provider.clone(),
+        base_url: args.base_url.clone(),
+        model: args.model.clone(),
+        api_style: args.api_style.as_deref().and_then(ApiStyle::parse),
+        auth_style: args.auth_style.as_deref().and_then(AuthStyle::parse),
+        allowed_hosts: args.allow_host.clone(),
+        workspace: args.workspace.clone(),
+        allow_insecure_endpoint: args.allow_insecure_endpoint,
+        ..Default::default()
+    };
+
+    let config = if let Some(path) = args.config.as_deref() {
+        // An explicit --config file is a deliberate choice, so it may live
+        // anywhere — including inside a project.
+        Config::load_file(path, &overrides)?
+    } else {
+        Config::load(&overrides)?
+    };
+
+    if args.configure {
+        let path = config.save()?;
+        println!("Configuration written to {}", path.display());
+        for line in config::describe_config(&config) {
+            println!("{line}");
+        }
+        return Ok(());
     }
 
     config.validate()?;
 
     if args.check {
         println!("Veronica Code configuration is valid.");
-        println!("Provider: {}", config.api.provider);
-        println!("Model: {}", config.api.model);
-        println!("Endpoint host: {}", config.get_base_host()?);
+        for line in config::describe_config(&config) {
+            println!("{line}");
+        }
         println!(
             "API key: {}",
             if config.get_api_key().is_some() {
-                "configured"
+                "configured (hidden)"
             } else {
-                "not configured (set VERO_API_KEY)"
+                "missing — /api inside the TUI, or VERONICA_API_KEY"
             }
         );
-        println!(
-            "Workspace: {}",
-            config
-                .workspace
-                .root
-                .as_deref()
-                .unwrap_or_else(|| std::path::Path::new("."))
-                .display()
-        );
-        println!(
-            "Protected paths: {}",
-            config
-                .workspace
-                .protected_paths
-                .iter()
-                .map(|path| path.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
+
+        // A real check pings the provider's model catalogue. A missing key or
+        // endpoint is reported but does not fail the check — the TUI can still
+        // start and `/api` fixes it.
+        let client = LlmClient::from_config(&config)?;
+        match client.list_models().await {
+            Ok(models) => println!("Connection: OK — {} model(s) available", models.len()),
+            Err(error) => println!("Connection: FAILED — {error}"),
+        }
         return Ok(());
     }
 
     if args.list_models {
-        let client = LlmClient::new(&config)?;
+        let client = LlmClient::from_config(&config)?;
         match client.list_models().await {
             Ok(models) => {
                 println!(
@@ -157,6 +210,21 @@ async fn main() -> Result<()> {
     }
 
     App::new(config).await?.run().await
+}
+
+fn print_providers() {
+    use config::{ProviderGroup, PROVIDER_PRESETS};
+    for group in [
+        ProviderGroup::Hosted,
+        ProviderGroup::Local,
+        ProviderGroup::Custom,
+    ] {
+        println!("{}:", group.as_str());
+        for preset in PROVIDER_PRESETS.iter().filter(|p| p.group == group) {
+            println!("  {:<14} {:<28} {}", preset.id, preset.label, preset.hint);
+        }
+        println!();
+    }
 }
 
 /// The name the binary was invoked under.

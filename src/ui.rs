@@ -21,6 +21,9 @@ pub struct Ui {
     // Input
     input_buffer: String,
     cursor_position: usize,
+    /// When true the buffer holds a credential: it is rendered as bullets and
+    /// never echoed back into the chat.
+    secret_mode: bool,
 
     // Scrolling
     /// Position of the chat list. The selected entry is the one the view is
@@ -114,6 +117,7 @@ impl Ui {
         Ok(Self {
             input_buffer: String::new(),
             cursor_position: 0,
+            secret_mode: false,
             chat_list_state: ListState::default(),
             chat_follow: true,
             chat_item_count: 0,
@@ -159,7 +163,7 @@ impl Ui {
 
     fn render_header(&self, frame: &mut Frame, area: Rect, state: &AppState) {
         let title = " Veronica Code ";
-        let version = " v0.1.0 ";
+        let version = format!(" v{} ", env!("CARGO_PKG_VERSION"));
 
         let awaiting_approval = state
             .current_task
@@ -673,17 +677,27 @@ impl Ui {
             .current_task
             .as_ref()
             .is_some_and(|task| task.awaiting_approval);
-        let placeholder = if state.is_processing {
+        let placeholder = if self.secret_mode {
+            "Paste your API key — input is hidden. Enter to save, Esc to cancel."
+        } else if state.is_processing {
             "Processing... (Esc to cancel)"
         } else if awaiting_approval {
-            "Approval required — press A to apply, Esc to discard"
+            "Approval required — press A to apply, /approve or /discard"
         } else {
-            "Type your request... (Enter to send, Ctrl+C to quit)"
+            "Type your request or /command... (Enter to send, Ctrl+C to quit)"
         };
 
         let input_text = if self.input_buffer.is_empty() {
             vec![Line::from(Span::styled(
                 placeholder,
+                Style::default().fg(self.theme.muted),
+            ))]
+        } else if self.secret_mode {
+            // The credential is shown as one bullet per character; the real
+            // value never reaches the screen or the scrollback.
+            let bullets = "•".repeat(self.input_buffer.chars().count());
+            vec![Line::from(Span::styled(
+                bullets,
                 Style::default().fg(self.theme.muted),
             ))]
         } else {
@@ -697,7 +711,9 @@ impl Ui {
         } else {
             self.theme.border
         };
-        let title = if awaiting_approval {
+        let title = if self.secret_mode {
+            " API key "
+        } else if awaiting_approval {
             " Approval required "
         } else {
             " Input "
@@ -719,8 +735,15 @@ impl Ui {
         frame.render_widget(input, area);
 
         if !self.input_buffer.is_empty() && !state.is_processing {
+            // In secret mode the cursor sits after the bullets, not after the
+            // real (hidden) text width.
+            let cursor_x = if self.secret_mode {
+                self.input_buffer.chars().count()
+            } else {
+                self.cursor_position.min(self.input_buffer.width())
+            };
             frame.set_cursor_position((
-                area.x + 1 + self.cursor_position.min(self.input_buffer.width()) as u16,
+                area.x + 1 + cursor_x.min(area.width.saturating_sub(2) as usize) as u16,
                 area.y + 1,
             ));
         }
@@ -929,6 +952,26 @@ impl Ui {
             self.cursor_position = 0;
             Some(input)
         }
+    }
+
+    /// Whether the input line is empty — used to keep a bare `a` from being
+    /// read as an approval while the user is typing.
+    pub fn input_is_empty(&self) -> bool {
+        self.input_buffer.is_empty()
+    }
+
+    /// Enters or leaves credential-entry mode. While active, typed characters
+    /// accumulate in the buffer but render as bullets.
+    pub fn set_secret_mode(&mut self, active: bool) {
+        self.secret_mode = active;
+        if !active {
+            self.input_buffer.clear();
+            self.cursor_position = 0;
+        }
+    }
+
+    pub fn secret_mode(&self) -> bool {
+        self.secret_mode
     }
 
     pub fn tick(&mut self) {

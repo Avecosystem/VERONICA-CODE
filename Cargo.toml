@@ -1,6 +1,6 @@
 [package]
 name = "veronica-code"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Veronica Code - AI-powered coding agent with 4-agent orchestration"
 license = "MIT"
@@ -41,11 +41,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Utilities
 anyhow = "1.0"
-thiserror = "1.0"
 uuid = { version = "1.7", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 futures = "0.3"
 unicode-width = "0.1"
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3.9"

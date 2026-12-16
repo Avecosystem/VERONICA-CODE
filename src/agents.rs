@@ -31,6 +31,9 @@ pub enum PipelineEvent {
     Notice(String),
     Prepared(TaskContext),
     ExecutionFinished(TaskContext),
+    /// The Planner answered directly — a question, a greeting, an explanation.
+    /// No file changes were proposed and the pipeline is over.
+    Answered(TaskContext),
     Failed(String),
 }
 
@@ -64,7 +67,7 @@ impl AgentOrchestrator {
     /// checks as the original one: an unacknowledged host or plain HTTP is
     /// refused before any credential is sent.
     pub fn apply_api_config(&mut self, config: Config) -> Result<()> {
-        self.llm = LlmClient::new(&config)?;
+        self.llm = LlmClient::from_config(&config)?;
         self.config = config;
         Ok(())
     }
@@ -102,9 +105,65 @@ impl AgentOrchestrator {
             planner_response.1,
         );
 
-        let planner: PlannerOutput =
-            serde_json::from_value(LlmClient::extract_json(&planner_response.0)?)
-                .context("planner returned an invalid contract")?;
+        // The Planner's first job is routing: a question, a greeting or an
+        // explanation is answered here and the Coder never starts. Only real
+        // work continues to the file-changing stages.
+        let planner_value = match crate::llm::extract_json(&planner_response.0) {
+            Ok(value) => value,
+            Err(error) => {
+                if looks_like_question(&task.user_request) {
+                    // The Planner answered a question in prose instead of the
+                    // JSON contract. That prose IS the reply.
+                    task.complete();
+                    self.emit_status(&events, AgentType::Planner, AgentStatus::Completed);
+                    let _ = events.send(PipelineEvent::Output(
+                        AgentType::Planner,
+                        planner_response.0.clone(),
+                        planner_response.1,
+                    ));
+                    let _ = events.send(PipelineEvent::Answered(task.clone()));
+                    return Ok(task);
+                }
+                return Err(error).context("planner returned an invalid contract");
+            }
+        };
+        let planner: PlannerOutput = serde_json::from_value(planner_value)
+            .context("planner returned an invalid contract")?;
+
+        // Missing intent defaults to "build" (the TS contract): only an
+        // explicit non-build intent — or a question-shaped request that came
+        // back with no plan fields at all — stops before the Coder.
+        let is_build = match planner.intent.as_deref() {
+            Some("build") => true,
+            Some(_) => false,
+            None => !(looks_like_question(&task.user_request) && planner.has_no_plan_fields()),
+        };
+
+        if !is_build {
+            let reply = planner
+                .answer
+                .clone()
+                .or_else(|| {
+                    let analysis = planner.analysis.trim();
+                    if analysis.is_empty() {
+                        None
+                    } else {
+                        Some(analysis.to_string())
+                    }
+                })
+                .unwrap_or_else(|| planner_response.0.clone());
+            task.plan = Some(reply.clone());
+            task.complete();
+            self.emit_status(&events, AgentType::Planner, AgentStatus::Completed);
+            let _ = events.send(PipelineEvent::Output(
+                AgentType::Planner,
+                reply,
+                planner_response.1,
+            ));
+            let _ = events.send(PipelineEvent::Answered(task.clone()));
+            return Ok(task);
+        }
+
         task.plan = Some(format_plan(&planner));
 
         // The Planner may ask for additional files. Every such request is
@@ -168,7 +227,7 @@ impl AgentOrchestrator {
             );
 
             let coder: CoderOutput =
-                serde_json::from_value(LlmClient::extract_json(&coder_response.0)?)
+                serde_json::from_value(crate::llm::extract_json(&coder_response.0)?)
                     .context("coder returned an invalid contract")?;
             task.code_changes = self.validate_changes(coder.changes).await?;
 
@@ -185,7 +244,7 @@ impl AgentOrchestrator {
             );
 
             let reviewer: ReviewerOutput =
-                serde_json::from_value(LlmClient::extract_json(&reviewer_response.0)?)
+                serde_json::from_value(crate::llm::extract_json(&reviewer_response.0)?)
                     .context("reviewer returned an invalid contract")?;
             let review = reviewer.into_review();
             task.review = Some(review.clone());
@@ -239,7 +298,7 @@ impl AgentOrchestrator {
         );
 
         let executor: ExecutorOutput =
-            serde_json::from_value(LlmClient::extract_json(&executor_response.0)?)
+            serde_json::from_value(crate::llm::extract_json(&executor_response.0)?)
                 .context("executor returned an invalid contract")?;
         task.commands = executor
             .commands
@@ -276,14 +335,17 @@ impl AgentOrchestrator {
     }
 
     async fn call_agent(&self, agent_type: AgentType, prompt: String) -> Result<(String, u32)> {
+        let agent_config = self.agent_config(agent_type);
         let messages = vec![
             ChatMessage::system(self.system_prompt(agent_type)),
             ChatMessage::user(prompt),
         ];
-        self.llm
-            .chat_with_retry(messages, agent_type, 3)
+        let response = self
+            .llm
+            .chat_for_agent(&messages, agent_config.temperature, agent_config.max_tokens)
             .await
-            .with_context(|| format!("{} agent request failed", agent_type.as_str()))
+            .with_context(|| format!("{} agent request failed", agent_type.as_str()))?;
+        Ok((response.content, response.total_tokens))
     }
 
     fn system_prompt(&self, agent_type: AgentType) -> String {
@@ -835,6 +897,13 @@ fn glob_match(pattern: &str, value: &str) -> bool {
 
 #[derive(Debug, Deserialize)]
 struct PlannerOutput {
+    /// "answer" for questions/greetings, "build" for real work. Anything
+    /// else is treated as an answer — the safe direction is to change no
+    /// files.
+    #[serde(default)]
+    intent: Option<String>,
+    #[serde(default)]
+    answer: Option<String>,
     #[serde(default)]
     analysis: String,
     #[serde(default)]
@@ -849,6 +918,17 @@ struct PlannerOutput {
     estimated_complexity: String,
     #[serde(default)]
     risks: Vec<String>,
+}
+
+impl PlannerOutput {
+    /// True when the response carries no plan at all — used to tell a prose
+    /// answer to a question apart from an old-style plan object.
+    fn has_no_plan_fields(&self) -> bool {
+        self.files_to_read.is_empty()
+            && self.files_to_create.is_empty()
+            && self.files_to_modify.is_empty()
+            && self.steps.is_empty()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -919,6 +999,59 @@ impl ReviewerOutput {
             summary: self.summary,
         }
     }
+}
+
+/// Whether a message reads like a question or a greeting rather than a task.
+///
+/// Safety net for a Planner that answers in prose instead of the JSON
+/// protocol: it keeps a normal question from being turned into a made-up
+/// plan that starts the Coder.
+fn looks_like_question(text: &str) -> bool {
+    let value = text.trim();
+    if value.is_empty() {
+        return false;
+    }
+    if value.ends_with('?') {
+        return true;
+    }
+    const OPENERS: &[&str] = &[
+        "hi",
+        "hello",
+        "hey",
+        "thanks",
+        "thank you",
+        "what",
+        "why",
+        "how",
+        "when",
+        "where",
+        "who",
+        "which",
+        "can",
+        "could",
+        "would",
+        "should",
+        "is",
+        "are",
+        "do",
+        "does",
+        "did",
+        "explain",
+        "tell me",
+        "help me understand",
+    ];
+    let lower = value.to_ascii_lowercase();
+    // An opener only counts at a word boundary: "hi there" is a greeting but
+    // "hidden files" is not.
+    OPENERS.iter().any(|opener| {
+        lower.strip_prefix(opener).is_some_and(|rest| {
+            rest.is_empty()
+                || !rest
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphanumeric())
+        })
+    })
 }
 
 fn default_severity() -> String {
@@ -1301,7 +1434,7 @@ mod tests {
         let mut config = Config::default();
         config.api.provider = "openai-compatible".into();
         config.api.base_url = Some("http://127.0.0.1:1/v1".into());
-        let client = LlmClient::new(&config).expect("test client must build");
+        let client = LlmClient::from_config(&config).expect("test client must build");
         AgentOrchestrator::new(client, root.to_path_buf(), config).expect("orchestrator must build")
     }
 }
