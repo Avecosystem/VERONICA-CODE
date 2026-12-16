@@ -144,7 +144,7 @@ Consulte [SECURITY.md](SECURITY.md) para o modelo completo.
 
 ## 4. Instalação
 
-### A partir do npm (qualquer plataforma)
+### Com o instalador (qualquer plataforma)
 
 > **O pacote npm ainda não foi publicado.** `npm install -g veronica-code` falha hoje — o registro não tem esse pacote. Assim que um token do npm for configurado, o job de release o publica. Até lá, use um dos dois jeitos abaixo:
 
@@ -235,6 +235,18 @@ de dizer sim. O aplicativo não tem lugar preferido e nunca procura
 `~/Desktop` sozinho; deixe o trabalho onde você quiser, dentro do seu próprio
 dispositivo.
 
+**A primeira coisa de que o app precisa é da sua chave de API.** Até uma chave
+ser guardada, o cabeçalho e o cartão do prompt mostram o provedor padrão —
+OpenRouter — porque esse é apenas o ponto de partida, não uma escolha sua. No
+momento em que você envia algo sem uma chave, o app diz isso e diz o que fazer:
+
+```
+✖ No API key is configured. Type /api to add one — the model is picked for you.
+```
+
+Tudo o que vem abaixo — a caixa de boas-vindas, a pasta, o pipeline — é o que
+você vê depois que a chave está no lugar.
+
 Inicie a ferramenta e a **caixa de boas-vindas** aparece — um quadro
 arredondado no estilo das outras CLIs de programação, em que o espaço vazio dos
 dois lados do letreiro virou duas caixas próprias. Na **esquerda** fica a caixa
@@ -282,13 +294,13 @@ tempo de execução: o PNG de 2,3 MB fica fora do pacote npm e só a grade gerad
 e pequena é publicada.
 
 A caixa **se adapta ao terminal em vez de quebrar**. Tudo é medido antes de
-uma única linha ser desenhada, e as partes se dispensam numa ordem fixa: a caixa
-do mascote sai primeiro (é a parte mais alta), depois a nota do modelo, depois o
-crédito e por fim a caixa de fatos; o logotipo grande é a última coisa a ser
-dispensada — ele é largo num terminal largo, empilhado em duas palavras num
-terminal médio e vira um nome colorido num terminal estreito. Nada nunca quebra
-em duas linhas, porque uma linha quebrada empurraria o cartão do prompt para
-fora da tela.
+uma única linha ser desenhada, e as partes se dispensam numa ordem fixa: a nota
+do modelo vem primeiro, depois o crédito, depois a caixa de fatos; a caixa do
+mascote precisa da altura que precisa e sai quando o terminal é baixo demais
+para ela — o grande letreiro é sempre a última coisa a mudar: largo num
+terminal largo, empilhado em duas palavras num terminal médio e um nome
+colorido num terminal estreito. Nada nunca quebra em duas linhas, porque uma
+linha quebrada empurraria o cartão do prompt para fora da tela.
 
 A caixa é a **primeira tela e nada mais**: ela desaparece no momento em que a
 conversa tem algo dentro, o Planner faz uma pergunta ou o app pede uma chave. A

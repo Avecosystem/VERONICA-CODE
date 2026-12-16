@@ -217,7 +217,7 @@ cd VERONICA-CODE
 
 The installer is a POSIX shell script: it works in macOS Terminal, Linux and
 Windows (Git Bash, MSYS, WSL). It checks that Node.js 18 or newer is present,
-builds the project, links the three commands and copies the **shell
+builds the project, links the `veronica` command and copies the **shell
 completions** for `bash` and `fish` — but only into a folder the shell already
 reads, so nothing is created behind your back.
 
@@ -242,9 +242,9 @@ anywhere on your `PATH`.
 
 | Platform | Notes |
 | --- | --- |
-| **macOS** | `chmod +x` the launcher if you copied it manually. Unsigned downloads may need `xattr -d com.apple.quarantine /usr/local/bin/veronica`. |
+| **macOS** | `chmod +x` the launcher if you copied it manually. An unsigned download may need `xattr -d com.apple.quarantine "$(npm prefix -g)/bin/veronica"` before it runs. |
 | **Linux** | The launcher is a `#!/usr/bin/env node` script; keep the executable bit. |
-| **Windows** | `npm install -g` works in CMD, PowerShell and Git Bash. The launcher is `veronica.cmd`. Use `npm run setup` or `npm link` while the package is not on npm. |
+| **Windows** | `npm link` works in CMD, PowerShell and Git Bash, and the linked launcher is `veronica.cmd`. Use the installer or `npm run setup` while the package is not on npm. |
 
 ### The commands
 
@@ -303,13 +303,22 @@ clear reason instead of being silently ignored.
 **Nothing is created behind your back.** Veronica Code never picks a folder for
 you and never writes into one on its own. Every new file waits for the approval
 dialog — and so does every **new folder** that comes with it: the dialog names
-**Nothing is created behind your back.** Veronica Code never picks a folder for
-you and never writes into one on its own. Every new file waits for the approval
-dialog — and so does every **new folder** that comes with it: the dialog names
 the folder it is about to create, so you can see the whole change before you
 say yes. The app has no favourite place of its own and never reaches for
 `~/Desktop` behind your back; keep the work wherever you want it inside your
 own device.
+
+**The first thing the app needs is your API key.** Until one is stored, the
+header and the prompt card show the default provider — OpenRouter — because
+that is the starting point, not a choice you made. The moment you send
+something without a key, the app says so and tells you what to do:
+
+```
+✖ No API key is configured. Type /api to add one — the model is picked for you.
+```
+
+Everything below — the welcome box, the folder, the pipeline — is what you see
+once the key is in place.
 
 Start the tool and the **welcome box** comes up — a rounded frame in the style
 of the other coding CLIs, with the empty space on both sides of the wordmark
@@ -359,31 +368,17 @@ generated grid is shipped.
 
 The box **adapts to the terminal instead of breaking**. Everything is measured
 before a single row is drawn, and the parts give themselves up in a fixed
-order: the mascot box goes first (it is the tallest part), then the note about
-the model, then the credit and then the box of facts; the big wordmark is the
-last thing that is given up — it is wide on a wide terminal, stacked into two
-words on a medium one and a plain coloured name on a narrow one. Nothing is
-ever wrapped, because a wrapped line would push the prompt card off the screen.
+order: the note about the model goes first, then the credit, then the box of
+facts; the mascot's box needs the height it needs and goes when the terminal is
+too short for it — the wordmark is always the last thing to change: wide on a
+wide terminal, stacked into two words on a medium one and a plain coloured
+name on a narrow one. Nothing is ever wrapped, because a wrapped line would
+push the prompt card off the screen.
 
 The box is the **first screen and nothing else**: it goes away the moment the
 conversation has something in it, the Planner asks a question or the app asks
 for a key. From then on the screen belongs to the answer — and the sidebar,
 which shares the transcript band, gives its width to the box while it is up.
-
-The mascot is the artwork from `assets/veronica-mascot.png`. A terminal cannot
-show a PNG, so the picture is reduced to **half blocks** — one character cell
-carries two pixels, the top one in the foreground colour and the bottom one in
-the background colour. The conversion is done by a committed script
-(`node scripts/render-mascot.mjs assets/veronica-mascot.png 10`), never at
-runtime: the 2.3 MB PNG stays out of the npm package and only the small
-generated grid is shipped.
-
-The box **adapts to the terminal instead of breaking**. The mascot goes first
-(it is the tallest part), then the note about the model, then the credit and
-then the information line; the big wordmark is the last thing that is given up
-— it is wide on a wide terminal, stacked into two words on a medium one and a
-plain coloured name on a narrow one. Nothing is ever wrapped, because a
-wrapped line would push the prompt card off the screen.
 
 There is **no blocking wizard**. Type `/api`, paste the key, and the tool
 picks a model for you — then opens the catalogue of your API so you can pick
@@ -1280,11 +1275,12 @@ The English README is the source of truth. Translation files sit next to it:
 | Brazilian Portuguese | [`README.pt-BR.md`](README.pt-BR.md) |
 | Bengali | [`README.bn.md`](README.bn.md) |
 
-> The three translations are **one round behind** the English file — they
-> describe the release before the rainbow banner, the question gate, the
-> provider picker, the repair loop and the browser MCP. The install section
-> was corrected by hand, because a wrong install command is worth more than
-> a round of translation. Everything else waits for the next translation run.
+> The translations carry the same sections as this file, but they are **one
+> round behind** on the newest parts — the self-healing repair loop, the
+> option picker, the scrolling band, the local `/run` preview and the browser
+> MCP are described here first. The install commands in every translation
+> were corrected by hand, because a wrong install command is worse than a
+> missing paragraph. Everything else waits for the next translation run.
 
 To add another language, use the configured model:
 

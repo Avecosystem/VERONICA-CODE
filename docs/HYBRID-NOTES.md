@@ -513,6 +513,38 @@ while the welcome box is on the screen the sidebar steps aside entirely, because
 the three columns need every column the terminal has. Ink merges overlapping
 text, so a floating overlay would corrupt the screen instead of decorating it.
 
+## Round fifteen — the README a stranger can follow, and a fresh-machine proof
+
+The fifteenth round came with a standing instruction: nothing goes to GitHub
+that could open a vulnerability or break anything — and the README files are
+the specific concern, because a README is what somebody who has never heard of
+this tool reads first. The ask was to prove it: walk the documented path on
+this machine from a completely fresh state, exactly the way a stranger would,
+and fix whatever got in the way.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| "Make the READMEs easy for a normal user" | The four README files were audited line by line as a stranger's first read. The English file had **three duplicated blocks** in the most-read sections — a paragraph interrupted mid-sentence, the mascot paragraph twice, and two disagreeing copies of the degradation rule — all removed; the install paragraph claimed the installer links **three commands** when `package.json` ships exactly one (`veronica`), corrected in the English file; the stale "from npm" install headings were corrected in the Bangla, Portuguese and Chinese files; the platform notes no longer guess `/usr/local/bin` (Apple Silicon uses the npm prefix) and the Windows note no longer describes the unpublished npm install as the working path. | `README.md`, `README.bn.md`, `README.pt-BR.md`, `README.zh-CN.md` |
+| "Test it yourself from a completely fresh state" | A clean-room run: `git clone` of the public repo, a **fresh `HOME`**, a sandboxed npm global prefix, `./install.sh --check`, then the real `./install.sh` — dependencies downloaded from scratch, built, linked. `veronica --version`, `--help` and `--list-providers` answer with no config at all. The full documented path was then driven interactively against a local fake provider: `/api <url>` → masked key prompt → catalogue read → model picked → build request → the Planner's one question → answer → the Coder's file proposal → `y` → `index.html` on disk and the config file written `0600`. | proven, no code change needed |
+| "Never push anything that could open a vulnerability or break things" | The changes are documentation-only: Markdown text in four files and this section. No command, permission, policy or safety code was touched, and every fact written is one the walkthrough actually observed. The degradation rule now matches the code instead of promising the wrong order. | this file, `README.md` |
+
+### What the fresh run actually showed
+
+- The installer is honest: `set -eu`, a Node version check, `npm install` →
+  `npm run build` → `npm link`, completions copied **only** into folders the
+  shell already reads. No `sudo`, no `curl | bash`, nothing behind the user's
+  back.
+- The first screen before a key exists is the welcome box with the **default
+  provider** (OpenRouter) in the header — misleading if the user thinks it was
+  chosen for them, harmless because the moment anything is sent the app says
+  `No API key is configured. Type /api to add one`. All four READMEs now say
+  this up front instead of letting the reader wonder.
+- The degradation rule the READMEs promised ("the mascot gives itself up
+  first") was **wrong**: at 100 columns the box of facts goes and the mascot
+  stays. The tests describe the real order — note, then credit, then facts,
+  with the mascot leaving only when the terminal is too short — and the
+  READMEs now say exactly that.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |
