@@ -352,6 +352,13 @@ impl LlmClient {
                     last_error = Some(error.clone());
                     let can_retry = error.retryable && attempt < max_retries;
                     if !can_retry {
+                        tracing::error!(
+                            provider = %self.provider_id,
+                            attempt,
+                            error = %error.message,
+                            status = error.status,
+                            "provider request failed"
+                        );
                         return Err(error);
                     }
                     let backoff =
@@ -373,7 +380,11 @@ impl LlmClient {
             }
         }
 
-        Err(last_error.unwrap_or_else(|| self.error("The request failed.")))
+        Err(last_error.unwrap_or_else(|| {
+            let error = self.error("The request failed.");
+            tracing::error!(provider = %self.provider_id, error = %error.message, "provider request failed");
+            error
+        }))
     }
 
     async fn attempt(&self, request: &HttpRequest, timeout: Duration) -> Result<Value, LlmError> {
@@ -383,6 +394,11 @@ impl LlmClient {
         };
         builder = builder.timeout(timeout);
         for (name, value) in &request.headers {
+            // `.json()` already sets Content-Type; sending it twice makes
+            // strict gateways (NVIDIA NIM) reject the request with a 400.
+            if request.body.is_some() && name.eq_ignore_ascii_case("content-type") {
+                continue;
+            }
             builder = builder.header(name.as_str(), value.as_str());
         }
 

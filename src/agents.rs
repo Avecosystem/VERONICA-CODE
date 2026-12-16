@@ -98,16 +98,11 @@ impl AgentOrchestrator {
         let planner_response = self
             .call_agent(AgentType::Planner, self.build_planner_prompt(&task))
             .await?;
-        self.emit_output(
-            &events,
-            AgentType::Planner,
-            planner_response.0.clone(),
-            planner_response.1,
-        );
-
         // The Planner's first job is routing: a question, a greeting or an
         // explanation is answered here and the Coder never starts. Only real
-        // work continues to the file-changing stages.
+        // work continues to the file-changing stages. The raw response is
+        // only shown once the intent is known — an "answer" shows the reply,
+        // not the JSON envelope.
         let planner_value = match crate::llm::extract_json(&planner_response.0) {
             Ok(value) => value,
             Err(error) => {
@@ -165,6 +160,12 @@ impl AgentOrchestrator {
         }
 
         task.plan = Some(format_plan(&planner));
+        self.emit_output(
+            &events,
+            AgentType::Planner,
+            planner_response.0.clone(),
+            planner_response.1,
+        );
 
         // The Planner may ask for additional files. Every such request is
         // re-checked against the sensitive-file and protected-path rules: the

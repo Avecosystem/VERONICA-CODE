@@ -808,7 +808,7 @@ impl App {
         let events = self.pipeline_tx.clone();
         self.task_handle = Some(tokio::spawn(async move {
             if let Err(error) = orchestrator.prepare(task, events.clone()).await {
-                let _ = events.send(PipelineEvent::Failed(error.to_string()));
+                let _ = events.send(PipelineEvent::Failed(format!("{error:#}")));
             }
         }));
 
@@ -835,7 +835,7 @@ impl App {
         let events = self.pipeline_tx.clone();
         self.task_handle = Some(tokio::spawn(async move {
             if let Err(error) = orchestrator.apply_and_execute(task, events.clone()).await {
-                let _ = events.send(PipelineEvent::Failed(error.to_string()));
+                let _ = events.send(PipelineEvent::Failed(format!("{error:#}")));
             }
         }));
 
@@ -904,8 +904,11 @@ impl App {
                 self.task_handle = None;
                 self.state.is_processing = false;
                 self.state.error = Some(error.clone());
-                self.state
-                    .add_message(MessageRole::System, format!("Task failed: {error}"), None);
+                self.state.add_message(
+                    MessageRole::System,
+                    format!("Task failed: {error:#}"),
+                    None,
+                );
             }
         }
         Ok(())
