@@ -1,18 +1,26 @@
-# Veronica Code - Fish Completion
-# Place in ~/.config/fish/completions/veronica.fish
+# fish completion for Veronica Code
+# Install: copy to ~/.config/fish/completions/veronica.fish
 
-# The tool answers to three names: veronica, veronica, and .
-for veronica_command in veronica veronica 
-    complete -c $veronica_command -f
-    complete -c $veronica_command -s c -l config -d "Config file path" -F
-    complete -c $veronica_command -l provider -d "API provider" -xa "openrouter openai openai-compatible"
-    complete -c $veronica_command -l model -d "Model to use"
-    complete -c $veronica_command -s w -l workspace -d "Workspace root" -F
-    complete -c $veronica_command -l allow-host -d "Trust an API endpoint host" -r
-    complete -c $veronica_command -l allow-insecure-endpoint -d "Allow a plain HTTP endpoint"
-    complete -c $veronica_command -l check -d "Validate configuration and exit"
-    complete -c $veronica_command -l list-models -d "List the provider's models and exit"
-    complete -c $veronica_command -l debug -d "Enable debug logging"
-    complete -c $veronica_command -s h -l help -d "Show help"
-    complete -c $veronica_command -s V -l version -d "Show version"
+for cmd in veronica
+    complete -c $cmd -f
+    complete -c $cmd -l version -d 'print the version'
+    complete -c $cmd -l help -d 'print the help'
+    complete -c $cmd -l check -d 'validate configuration and connectivity'
+    complete -c $cmd -l list-models -d 'list the models the provider offers'
+    complete -c $cmd -l provider -r -d 'set the provider' -a 'openrouter openai anthropic gemini custom'
+    complete -c $cmd -l base-url -r -d 'set the endpoint'
+    complete -c $cmd -l model -r -d 'set the model'
+    complete -c $cmd -l workspace -r -d 'set the workspace directory'
+    complete -c $cmd -l allow-host -r -d 'acknowledge a host'
+    complete -c $cmd -l save -d 'persist the settings'
+    complete -c $cmd -l verbose -d 'write a debug log'
+    complete -c $cmd -a '/help' -d 'show the command list'
+    complete -c $cmd -a '/status' -d 'show the current configuration'
+    complete -c $cmd -a '/models' -d 'fetch the model catalogue'
+    complete -c $cmd -a '/use' -d 'switch to a model'
+    complete -c $cmd -a '/model' -d 'set the model directly'
+    complete -c $cmd -a '/provider' -d 'switch provider'
+    complete -c $cmd -a '/save' -d 'save the settings locally'
+    complete -c $cmd -a '/clear' -d 'clear the output pane'
+    complete -c $cmd -a '/quit' -d 'leave Veronica Code'
 end

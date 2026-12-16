@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push makes the previous run pointless. Cancelling it keeps the badge
+# honest and stops an old run from finishing after the new one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # A job that hangs must fail on its own instead of sitting in the queue
+    # forever. The queue wait of the hosted macOS runners can be long, so the
+    # timeout covers the run, not the queue.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The macOS image is pinned on purpose. `macos-latest` now points at
+        # macOS 26 (arm64), and that newest pool is the one that sits in the
+        # queue for a long time before it gets a runner — the job is then
+        # cancelled while still queued, with no step ever run. `macos-15` is a
+        # stable image that also keeps Node 20 on a known-good system. Bump it
+        # deliberately, never by accident.
+        os: [ubuntu-latest, macos-15, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Verify docs, safety and plan files
+        if: runner.os == 'Linux'
+        run: python3 scripts/verify.py
+      - name: Smoke test the CLI
+        shell: bash
+        run: |
+          node dist/src/index.js --version
+          node dist/src/index.js --help > /dev/null

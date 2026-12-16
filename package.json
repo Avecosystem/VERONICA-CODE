@@ -1,0 +1,69 @@
+{
+  "name": "veronica-code",
+  "version": "0.1.0",
+  "description": "Veronica Code — a terminal AI coding agent with a linear 4-agent pipeline (Planner → Coder → Reviewer → Executor)",
+  "license": "MIT",
+  "author": "AV Ecosystem",
+  "homepage": "https://github.com/Avecosystem/VERONICA-CODE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Avecosystem/VERONICA-CODE.git"
+  },
+  "keywords": [
+    "ai",
+    "cli",
+    "tui",
+    "coding-agent",
+    "terminal",
+    "openrouter",
+    "anthropic",
+    "gemini"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "veronica": "dist/src/index.js"
+  },
+  "files": [
+    "dist/src",
+    "skills",
+    "completions",
+    "README.md",
+    "README.*.md",
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "npm run clean && tsc -p tsconfig.json && node scripts/postbuild.mjs",
+    "clean": "node scripts/clean.mjs",
+    "dev": "tsc -p tsconfig.json --watch",
+    "start": "node dist/src/index.js",
+    "setup": "npm run build && npm link",
+    "test": "npm run build && node scripts/run-tests.mjs",
+    "test:only": "node scripts/run-tests.mjs",
+    "translate-readme": "npm run build && node scripts/translate-readme.mjs",
+    "skills:sync": "npm run build && node scripts/sync-skills.mjs",
+    "skills:check": "npm run build && node scripts/sync-skills.mjs --check",
+    "selftest": "npm run build && node scripts/selftest.mjs",
+    "verify": "npm run build && python3 scripts/verify.py",
+    "pty:regression": "npm run build && python3 scripts/pty/regression.py",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "docs:sync": "npm run build && node dist/src/index.js --sync-docs",
+    "docs:check": "npm run build && node dist/src/index.js --sync-docs --check"
+  },
+  "dependencies": {
+    "cli-spinners": "^3.0.0",
+    "ink": "^6.0.0",
+    "ora": "^9.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

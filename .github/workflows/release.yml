@@ -3,188 +3,142 @@ name: Release
 on:
   push:
     tags:
-      - "v*"
+      - 'v*'
   workflow_dispatch:
 
-# Default to read-only. Only the release job needs write access.
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo fmt --all -- --check
-      - run: cargo check --all-targets
-      - run: cargo test --all-targets
-      - run: cargo clippy --all-targets -- -D warnings
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
 
-  build:
-    # One job per operating system. Every target for that operating system is
-    # produced by the same runner, which keeps the number of simultaneous
-    # macOS runner requests low: GitHub-hosted macOS capacity is the most
-    # common cause of a release pipeline stalling in the queue.
-    name: Build ${{ matrix.group }}
-    needs: test
+  package:
+    name: Package (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
-            group: linux
-            cross: true
-            targets: |
-              x86_64-unknown-linux-gnu
-              aarch64-unknown-linux-gnu
+            target: linux-x64
+          - os: ubuntu-latest
+            target: linux-arm64
           - os: macos-latest
-            group: macos
-            cross: false
-            targets: |
-              aarch64-apple-darwin
-              x86_64-apple-darwin
+            target: macos-arm64
+          - os: macos-latest
+            target: macos-x64
           - os: windows-latest
-            group: windows
-            cross: false
-            targets: |
-              x86_64-pc-windows-msvc
-
+            target: windows-x64
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          targets: ${{ matrix.targets }}
-
-      - name: Install cross
-        if: matrix.cross
-        uses: taiki-e/install-action@e91988d262bf7ec60899553c01afdaf2cd236ead # cross
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: ${{ matrix.group }}
-
-      - name: Build
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Create the npm package
+        run: npm pack --pack-destination staging
+      - name: Build the platform bundle
         shell: bash
-        env:
-          # The matrix value is a multi-line list. Passing it through an
-          # environment variable keeps the YAML expression out of the shell
-          # script; the shell then splits it on whitespace.
-          TARGETS: ${{ matrix.targets }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          for target in $TARGETS; do
-            # Only the Linux ARM64 target needs a cross image; everything else
-            # is built natively by the runner itself.
-            if [ "$target" = "aarch64-unknown-linux-gnu" ]; then
-              cross build --release --target "$target"
-            else
-              cargo build --release --target "$target"
-            fi
-
-            case "$target" in
-              x86_64-unknown-linux-gnu) asset="veronica-linux-x86_64" ;;
-              aarch64-unknown-linux-gnu) asset="veronica-linux-aarch64" ;;
-              aarch64-apple-darwin) asset="veronica-macos-aarch64" ;;
-              x86_64-apple-darwin) asset="veronica-macos-x86_64" ;;
-              x86_64-pc-windows-msvc) asset="veronica-windows-x86_64.exe" ;;
-              *) echo "unknown target $target" >&2; exit 1 ;;
-            esac
-
-            if [ "$target" = "x86_64-pc-windows-msvc" ]; then
-              cp "target/$target/release/veronica.exe" "dist/$asset"
-            else
-              cp "target/$target/release/veronica" "dist/$asset"
-              chmod +x "dist/$asset"
-            fi
-          done
-      - name: Upload artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: binaries-${{ matrix.group }}
-          path: dist/*
-          if-no-files-found: error
-
-  release:
-    name: Create GitHub Release
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Download artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: artifacts
-
-      - name: Collect release files
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          mkdir -p release
-          find artifacts -type f -exec cp {} release/ \;
-          # Exclude the release directory itself so the archive being written
-          # is never included in its own contents.
-          tar --exclude='./target' --exclude='./.git' --exclude='./dist' \
-            --exclude='./release' \
-            -czf "release/veronica-code-${version}.tar.gz" .
-
-      - name: Build platform bundles
         run: |
           set -euo pipefail
           mkdir -p bundle
-
-          # Each platform bundle is a single self-contained binary named
-          # `veronica` — there is exactly one command name.
-          for asset in veronica-linux-x86_64 veronica-linux-aarch64 veronica-macos-aarch64 veronica-macos-x86_64; do
-            source_file=$(find artifacts -type f -name "$asset" -print -quit)
-            if [ -z "$source_file" ]; then
-              echo "missing artifact: $asset" >&2
-              exit 1
-            fi
-            stage="bundle/$asset"
-            mkdir -p "$stage"
-            cp "$source_file" "$stage/veronica"
-            chmod +x "$stage/veronica"
-            tar -czf "release/$asset.tar.gz" -C "$stage" .
-          done
-
-          # Windows ships the same single binary as a zip.
-          windows_source=$(find artifacts -type f -name 'veronica-windows-x86_64.exe' -print -quit)
-          if [ -z "$windows_source" ]; then
-            echo "missing artifact: veronica-windows-x86_64.exe" >&2
-            exit 1
+          cp staging/*.tgz bundle/
+          cp package.json README.md LICENSE SECURITY.md bundle/
+          cp -r dist bundle/dist
+          printf '%s\n' '#!/usr/bin/env sh' 'exec node "$(dirname "$0")/dist/src/index.js" "$@"' > bundle/veronica
+          chmod +x bundle/veronica
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            printf '%s\n' '@echo off' 'node "%~dp0dist\src\index.js" %*' > bundle/veronica.cmd
+            cd bundle && zip -r ../veronica-code-${{ matrix.target }}.zip . && cd ..
+          else
+            tar -czf veronica-code-${{ matrix.target }}.tar.gz -C bundle .
           fi
-          stage="bundle/veronica-windows-x86_64"
-          mkdir -p "$stage"
-          cp "$windows_source" "$stage/veronica.exe"
-          (cd "$stage" && zip -q -r "$GITHUB_WORKSPACE/release/veronica-code-windows-x86_64.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            veronica-code-${{ matrix.target }}.tar.gz
+            veronica-code-${{ matrix.target }}.zip
+          if-no-files-found: error
 
+  publish-npm:
+    name: Publish to npm
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Check for an npm token
+        id: npm_token
+        shell: bash
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "NPM_TOKEN is not configured; skipping the npm publish."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish
+        if: steps.npm_token.outputs.available == 'true'
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  release:
+    name: Create the GitHub release
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Collect the release files
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp artifacts/*.tar.gz release/ 2>/dev/null || true
+          cp artifacts/*.zip release/ 2>/dev/null || true
+          ls -la release
       - name: Checksums
         run: |
           set -euo pipefail
           cd release
-          sha256sum $(find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -printf '%f\n' | sort) > SHA256SUMS
+          sha256sum *.tar.gz *.zip > SHA256SUMS 2>/dev/null || shasum -a 256 *.tar.gz *.zip > SHA256SUMS
           cat SHA256SUMS
-
-      - name: Create release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+      - uses: softprops/action-gh-release@v2
         with:
           files: release/*
           generate_release_notes: true
-          fail_on_unmatched_files: true
+          body: |
+            Veronica Code — terminal AI coding agent.
+
+            Download the bundle for your platform, unpack it, and run `veronica`.
+            Node.js 18 or newer is required.
+
+            Verify a download with `SHA256SUMS`.
