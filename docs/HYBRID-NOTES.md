@@ -545,6 +545,35 @@ and fix whatever got in the way.
   with the mascot leaving only when the terminal is too short — and the
   READMEs now say exactly that.
 
+## Round sixteen — the cloud mark, the plan file and a README that fits
+
+The sixteenth round asked for five things at once: remove the character picture
+from the welcome screen and replace it with a cloud, use the empty top of the
+splash, make the Planner write a real Markdown plan file that drives the other
+agents, shorten the README to install steps plus slash commands, and make the
+build stronger with Python or Rust where it actually helps. The mascot notes in
+rounds twelve through fifteen are history; this is what is true now.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| "Remove the doll, put a cloud instead" | The PNG, its generator script, the half-block grid and the component are deleted. A new block-art cloud (`22×10` cells, sky blue to violet, one colour per row) stands beside the rainbow wordmark. The splash is still planned before it is drawn and still fills its band exactly. | `src/ui/cloud.ts`, `src/ui/components/CloudMark.tsx`, `src/ui/components/Splash.tsx` |
+| "Use the empty top area" | The band under the cloud hero is now filled with three cards: **Session** (API, model, mode, folder, plan directory, model note), **Pipeline** (the four agents and what each does) and **Commands** (the commands a new user needs). On narrow terminals it drops to two cards, then one, then the wordmark, never drawing more rows or columns than it was given. | `src/ui/components/Splash.tsx`, `tests/round12.test.ts`, `tests/round14.test.ts` |
+| "The Planner must create an MD plan file the coder reads" | Every build request writes `.veronica/plans/<UTC-stamp>-<slug>.md` with a goal, task checklist, verify command and stage progress. The Coder's first action must be `read_file` on that file — a write before it is refused without opening the approval dialog. The Reviewer and Executor get the same path, and the planner/coder/reviewer/executor progress lines and checkboxes are rewritten as stages finish. The file is plain Markdown, never parsed back, and is written without approval because it is an app artifact. Code writes and commands still wait for `y`. | `src/agents/planFile.ts`, `src/agents/orchestrator.ts`, `src/agents/prompts.ts`, `tests/planFile.test.ts` |
+| "Shorten the README, give installs for Mac Intel, Mac Apple Silicon, Windows and Linux" | The 82k-character README became a single practical page: what the app does, four source-install blocks (Apple Silicon, Mac Intel, Windows PowerShell, Linux), first run, plan files, keys/modes, the full slash-command table and a short safety/development section. The npm package is still unpublished and the verified download path is the source install, so the README says exactly that. The Chinese, Brazilian Portuguese and Bangla READMEs were regenerated from the new source. | `README.md`, `README.zh-CN.md`, `README.pt-BR.md`, `README.bn.md` |
+| "Use Python or Rust where it makes the build stronger" | No rewrite: the one-command install stays Node/TypeScript. Instead a standard-library Python gate (`scripts/verify.py`, run by `npm run verify` and Linux CI) checks the README against the 44 slash commands the build actually ships, checks install sections and translations, verifies the cloud mark is in and mascot files are gone, checks that plan files use the workspace guard and never touch the approval gate, and runs the compiled plan-file, safety, README and splash suites. | `scripts/verify.py`, `package.json`, `.github/workflows/ci.yml` |
+
+### What this round deliberately did not change
+
+- The pipeline stays linear and the approval gate stays mandatory. The only
+  file written without a dialog is the app's own Markdown plan under
+  `.veronica/plans/`, and that write still goes through `resolveWorkspacePath`.
+- The splash still fills its band exactly; when rows are tight the cloud goes
+  before the cards and the cards before the wordmark.
+- The plan file has no schema to migrate: it is written for people and agents to
+  read as Markdown. A prose-only Planner answer still produces a useful file.
+- The README does not advertise npm or prebuilt downloads that do not exist
+  yet. `./install.sh` and `npm run setup` remain the working install paths.
+
 ## What we deliberately did not take
 
 | Idea | Why not (yet) |

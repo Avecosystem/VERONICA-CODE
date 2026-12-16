@@ -1,24 +1,16 @@
 /**
- * Round fourteen — the three-column welcome box and a folder that is never
- * asked about.
+ * Round fourteen — the welcome box, the workspace flag and the folder that is
+ * never asked about.
  *
- * The user asked for three things:
- * - the empty space on both sides of the wordmark becomes two boxes: the one on
- *   the left holds the facts (with the note and the credit at its bottom), the
- *   one on the right holds the mascot;
- * - "Where should I work?" is removed completely: `veronica` opens in the folder
- *   it was started in, and the folder is switched with `/workspace <path>` or
- *   `--workspace <dir>`;
- * - the big welcome box never comes back once the app asks something or the user
- *   has typed a message.
- *
- * These tests lock all three down; the pseudo-terminal regression proves the
- * app really opens on the box without the question.
+ * Round sixteen changed the box again: the character picture is gone, the
+ * cloud and the rainbow wordmark stand at the top, and the rest of the band is
+ * filled with session, pipeline and command cards. The folder rules from
+ * round fourteen are unchanged and stay locked here.
  */
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import React from 'react';
 import {renderToString} from 'ink';
 import {test} from 'node:test';
@@ -29,13 +21,6 @@ const {parseCliArgs, helpText} = await import('../src/cli.js');
 const {findSkill} = await import('../src/ui/skills.js');
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
-
-/** The columns the border of a box takes. */
-const BORDER_COLUMNS = 2;
-/** The columns the outer box keeps for its padding. */
-const PADDING_COLUMNS = 2;
-/** The blank column between two parts of the box. */
-const COLUMN_GAP = 1;
 
 /** The colour codes Ink writes around the text. */
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
@@ -51,6 +36,7 @@ function splashLines(width: number, height: number): string[] {
       model: 'minimaxai/minimax-m3.1-flash',
       note: 'context 128k · tools yes',
       mode: 'Build',
+      workspace: '/Users/ankanbayen/projects/demo',
     }),
     {columns: width},
   );
@@ -62,110 +48,82 @@ function readSource(relative: string): string {
   return readFileSync(path.join(repoRoot, relative), 'utf8');
 }
 
-test('the box is three columns: facts, wordmark, mascot', () => {
+test('the box fills the band with the cloud, the wordmark and three cards', () => {
   const plan = splashPlan(120, 40, true);
 
   assert.equal(plan.bordered, true, 'the box keeps its border');
-  assert.equal(plan.art, 'wide', 'the frozen wordmark is drawn as it always was');
-  assert.equal(plan.mascot, true, 'the mascot stands in a box of its own');
-  assert.equal(plan.slash, true, 'the slash mark stands above the wordmark');
-  assert.equal(plan.info, true, 'the facts stand in a box of their own');
-  assert.equal(plan.note, true, 'the note about the model is drawn');
-  assert.equal(plan.credit, true, 'the credit is drawn');
+  assert.equal(plan.hero, 'wide', 'the cloud and the one-line wordmark fit');
+  assert.equal(plan.cards, 3, 'session, pipeline and commands cards');
+  assert.equal(plan.footer, true, 'the hint sits at the bottom');
+  assert.equal(plan.rows, 40, 'the box fills the band');
+  assert.equal(plan.heroRows + plan.cardRows + plan.footerRows + 2, 40, 'the rows add up');
+});
 
-  // The three parts and the gaps between them fill the box exactly.
-  const content = 120 - BORDER_COLUMNS - PADDING_COLUMNS;
-  const gaps = (plan.info ? COLUMN_GAP : 0) + (plan.mascot ? COLUMN_GAP : 0);
-  const used = plan.infoColumns + plan.middleColumns + plan.mascotColumns + gaps;
-  assert.equal(
-    used + plan.leftPad + plan.rightPad,
-    content,
-    'the three columns fill the box and nothing else does',
+test('the cloud is drawn and the old character picture is not imported', () => {
+  const source = readSource('src/ui/components/Splash.tsx');
+  assert.ok(!/Mascot|mascot/.test(source), 'the character picture is gone from the box');
+  const lines = splashLines(120, 40);
+  assert.ok(lines.some((line) => line.includes('██████')), 'the cloud has ink in it');
+  assert.ok(
+    lines.some((line) => line.includes('SESSION') && line.includes('PIPELINE') && line.includes('COMMANDS')),
+    'the three cards share a row',
   );
-  assert.ok(plan.leftPad >= 0 && plan.rightPad >= 0, 'the box is centred, not pushed');
 });
 
-test('the facts box is on the left and the mascot box is on the right', () => {
+test('the session card shows the API, model, mode, folder and plan directory', () => {
   const lines = splashLines(120, 40);
-  // The second row is the one that opens both inner boxes: the facts on the
-  // left, the mascot on the right.
-  const corners = lines.find((line) => line.match(/╭/g)?.length === 2) ?? '';
-  const factStart = corners.indexOf('╭');
-  const mascotStart = corners.lastIndexOf('╭');
-  assert.ok(factStart < mascotStart, 'the facts are left of the mascot');
-  // The mascot box is the last thing on the row, before the outer border.
-  assert.ok(mascotStart < corners.lastIndexOf('│'), 'the mascot box sits inside the outer box');
-
-  // The wordmark stands between the two boxes.
-  const art = lines.find((line) => line.includes('█   █ █████')) ?? '';
-  assert.ok(art.indexOf('█') > factStart, 'the wordmark is right of the facts');
-  assert.ok(art.lastIndexOf('█') < mascotStart, 'the wordmark is left of the mascot');
+  const text = lines.join('\n');
+  assert.match(text, /API\s+NVIDIA NIM/);
+  assert.match(text, /MODEL\s+minimaxai\/minimax-m3\.1/);
+  assert.match(text, /MODE\s+Build/);
+  assert.match(text, /FOLDER\s+~\/projects\/demo/);
+  assert.match(text, /PLANS\s+\.veronica\/plans\//);
+  assert.ok(lines.some((line) => line.includes('context 128k')), 'the model note is shown');
 });
 
-test('the note and the credit sit at the bottom of the facts box', () => {
-  const lines = splashLines(120, 40);
-  const apiRow = lines.findIndex((line) => line.includes('API'));
-  const modelRow = lines.findIndex((line) => line.includes('Model'));
-  const modeRow = lines.findIndex((line) => line.includes('Mode Build'));
-  const noteRow = lines.findIndex((line) => line.includes('context 128k'));
-  const creditRow = lines.findIndex((line) => line.includes('by Av Ecosystem'));
-  assert.equal(apiRow + 1, modelRow, 'the three facts are one per line');
-  assert.equal(modelRow + 1, modeRow, 'the three facts are one per line');
-  assert.ok(noteRow > modeRow, 'the note is below the facts');
-  assert.equal(noteRow + 1, creditRow, 'the credit is below the note');
-  assert.ok(creditRow === lines.length - 3, 'the two lines sit at the bottom of the box');
-  // The mascot is drawn in the same rows, in its own box on the right.
-  assert.ok(lines[noteRow]?.includes('▀'), 'the mascot shares the rows');
-  assert.ok(lines[creditRow]?.includes('▀'), 'the mascot shares the rows');
+test('the welcome box draws exactly the rows and columns it was given', () => {
+  const sizes: Array<[number, number]> = [
+    [120, 40],
+    [120, 24],
+    [120, 12],
+    [80, 30],
+    [60, 20],
+    [40, 12],
+    [120, 4],
+    [10, 12],
+  ];
+  for (const [width, height] of sizes) {
+    const lines = splashLines(width, height);
+    assert.equal(lines.length, height, `${width}×${height} rows`);
+    for (const line of lines) {
+      assert.ok(line.length <= width, `${width}×${height} drew ${line.length} columns`);
+    }
+  }
 });
 
-test('the mascot is the first thing to go, the wordmark the last', () => {
-  const tall = splashPlan(120, 40);
-  const short = splashPlan(120, 12);
-  assert.equal(tall.mascot, true);
-  assert.equal(short.mascot, false, 'twelve rows cannot hold the mascot');
-  assert.equal(short.art, 'wide', 'the wordmark keeps its frozen form');
-  assert.equal(short.info, true, 'the facts stay for a while');
-
-  // The note goes before the credit, the credit before the facts, and the
-  // wordmark form is the very last thing to give itself up.
-  const noNote = splashPlan(120, 9);
-  assert.equal(noNote.mascot, false);
-  assert.equal(noNote.note, false, 'the note is the first extra to go');
-  assert.equal(noNote.credit, true, 'the credit outlives the note');
-  assert.equal(noNote.info, true, 'the facts outlive the credit');
-
-  const noFacts = splashPlan(120, 7);
-  assert.equal(noFacts.info, false, 'the facts box goes before the wordmark');
-  assert.equal(noFacts.art, 'wide', 'the wordmark survives to the end');
-});
-
-test('a narrow terminal stacks the wordmark and keeps the three columns', () => {
+test('a narrow terminal stacks the wordmark and keeps the cloud', () => {
   const plan = splashPlan(80, 40);
-  assert.equal(plan.art, 'stacked', 'the wordmark is stacked when it cannot be one line');
-  assert.equal(plan.mascot, true, 'the mascot box stays');
-  assert.equal(plan.info, true, 'the facts box stays');
-
-  const content = 80 - BORDER_COLUMNS - PADDING_COLUMNS;
-  const gaps = COLUMN_GAP + COLUMN_GAP;
-  assert.equal(
-    plan.infoColumns + plan.middleColumns + plan.mascotColumns + gaps + plan.leftPad + plan.rightPad,
-    content,
-    'the three columns still fill the box exactly',
-  );
+  assert.equal(plan.hero, 'stacked', 'the cloud sits beside the two-line wordmark');
+  assert.equal(plan.cards, 3, 'the three cards still fit');
+  const lines = splashLines(80, 40);
+  assert.ok(lines.some((line) => line.includes('VERONICA') || line.includes('████')), 'the wordmark is drawn');
 });
 
-test('the plan never asks for more than the terminal has', () => {
+test('a short terminal keeps the cards and drops the cloud before the wordmark', () => {
+  const short = splashPlan(120, 12);
+  assert.equal(short.rows, 12);
+  assert.notEqual(short.hero, 'wide', 'twelve rows cannot hold the cloud');
+  assert.ok(short.cards >= 1, 'the session card survives');
+});
+
+test('the plan never asks for more rows or columns than the terminal has', () => {
   for (const width of [10, 13, 20, 30, 47, 48, 60, 76, 120, 200]) {
     for (const height of [1, 2, 3, 4, 5, 8, 12, 20, 30, 40]) {
       const plan = splashPlan(width, height);
       assert.ok(plan.rows <= height, `${width}×${height} asked for ${plan.rows} rows`);
-      const content = Math.max(0, width - BORDER_COLUMNS - PADDING_COLUMNS);
-      const gaps = (plan.info ? COLUMN_GAP : 0) + (plan.mascot ? COLUMN_GAP : 0);
-      assert.ok(
-        plan.infoColumns + plan.middleColumns + plan.mascotColumns + gaps <= content,
-        `${width}×${height} drew wider than its content`,
-      );
+      if (height > 0 && width > 0) {
+        assert.equal(plan.rows, height, `${width}×${height} should fill its band`);
+      }
     }
   }
 });
@@ -248,16 +206,4 @@ test('the welcome box goes away the moment the app asks or the user types', () =
     /const showSidebar = layout\.sidebar && !showSplash/,
     'the sidebar gives its width to the box',
   );
-});
-
-test('the slash stands centred above the frozen wordmark', () => {
-  const plan = splashPlan(160, 30);
-  assert.equal(plan.slash, true);
-  const lines = splashLines(160, 30);
-  const artRow = lines.find((line) => line.includes('█   █ █████')) ?? '';
-  const slashRow = lines[lines.indexOf(artRow) - 2] ?? '';
-  assert.ok(slashRow.includes('/'), 'the slash stands two rows above the wordmark');
-  const slashColumn = slashRow.indexOf('/');
-  const middle = Math.floor((artRow.indexOf('█') + artRow.lastIndexOf('█')) / 2);
-  assert.ok(Math.abs(slashColumn - middle) <= 1, 'the slash is centred over the wordmark');
 });

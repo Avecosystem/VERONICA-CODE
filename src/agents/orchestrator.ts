@@ -47,10 +47,19 @@ import {
   type TaskIntent,
   formatPlan,
   parseAgentTurn,
+  parsePlan,
 } from './types.js';
 import {buildRepoMap} from '../context/repoMap.js';
 import {loadMcpServers} from '../mcp/config.js';
 import {callMcpTool} from '../mcp/registry.js';
+import {
+  createPlanFile,
+  initialProgress,
+  rewritePlanFile,
+  type PlanProgress,
+  type PlanStage,
+  type StageStatus,
+} from './planFile.js';
 
 export const PIPELINE: readonly AgentName[] = AGENT_NAMES;
 
@@ -146,6 +155,32 @@ interface StageResult {
   plan?: PlanDocument;
 }
 
+/** The saved plan file and the state needed to rewrite it as stages finish. */
+interface SavedPlanFile {
+  /** Workspace-relative path, forward slashes. */
+  relative: string;
+  absolute: string;
+  task: string;
+  plan: PlanDocument;
+  createdAt: Date;
+  progress: PlanProgress;
+  note: string;
+}
+
+/**
+ * The plan document that goes into the plan file.
+ *
+ * A structured plan is used as-is. A prose answer from the Planner still
+ * becomes a readable document, and a completely empty answer falls back to
+ * the task itself, so every build request produces a plan file.
+ */
+function planDocument(plan: PlanDocument | undefined, fallback: string, task: string): PlanDocument {
+  if (plan && (plan.goal.trim() || plan.steps.length > 0)) return plan;
+  const prose = parsePlan(fallback);
+  if (prose && (prose.goal.trim() || prose.steps.length > 0)) return prose;
+  return {goal: task.trim() || 'The requested work', steps: []};
+}
+
 /**
  * What one action produced.
  *
@@ -178,6 +213,8 @@ export class Orchestrator {
   private choiceCounter = 0;
   private questionCounter = 0;
   private plan = '';
+  /** The Markdown plan file of the current run, when a build plan was made. */
+  private planFile: SavedPlanFile | null = null;
   private review = '';
   private answer = '';
   private repoMapText = '';
@@ -227,6 +264,11 @@ export class Orchestrator {
     return this.currentAgent;
   }
 
+  /** The workspace-relative path of the run's Markdown plan file, if any. */
+  get planFilePath(): string | null {
+    return this.planFile?.relative ?? null;
+  }
+
   get changedFiles(): readonly FileChange[] {
     return this.changes;
   }
@@ -250,6 +292,7 @@ export class Orchestrator {
     this.changes.length = 0;
     this.commands.length = 0;
     this.plan = '';
+    this.planFile = null;
     this.review = '';
     this.answer = '';
     const expandedTask = this.expandMentions(task);
@@ -270,8 +313,12 @@ export class Orchestrator {
       }
 
       this.emitEvent({type: 'phase', agent, status: 'started'});
+      if (this.planFile && agent !== 'planner') this.updatePlanStage(agent, 'active');
       try {
         const result = await this.runAgent(agent, expandedTask);
+        if (this.planFile && agent !== 'planner') {
+          this.updatePlanStage(agent, 'done', agent === 'executor' ? result.summary : undefined);
+        }
         this.emitEvent({type: 'phase', agent, status: 'completed', detail: result.summary});
 
         if (agent === 'planner' && result.intent !== 'build') {
@@ -282,11 +329,13 @@ export class Orchestrator {
         }
       } catch (error) {
         if (error instanceof UserAbortError) {
+          if (this.planFile) this.updatePlanStage(agent, 'failed', 'cancelled');
           this.emitEvent({type: 'phase', agent, status: 'failed', detail: 'cancelled'});
           this.emitEvent({type: 'error', message: 'The run was cancelled.'});
           return;
         }
         const message = error instanceof Error ? error.message : String(error);
+        if (this.planFile) this.updatePlanStage(agent, 'failed', message);
         logger.error(`agent ${agent} failed`, message);
         this.emitEvent({type: 'phase', agent, status: 'failed', detail: message});
         this.emitEvent({type: 'error', message});
@@ -313,17 +362,24 @@ export class Orchestrator {
     }
     this.phaseIndex = PIPELINE.indexOf(agent);
     this.currentAgent = agent;
+    if (agent === 'planner') this.planFile = null;
     this.emitEvent({type: 'phase', agent, status: 'started'});
+    if (this.planFile && agent !== 'planner') this.updatePlanStage(agent, 'active');
     try {
       const result = await this.runAgent(agent, this.expandMentions(task));
+      if (this.planFile && agent !== 'planner') {
+        this.updatePlanStage(agent, 'done', agent === 'executor' ? result.summary : undefined);
+      }
       this.emitEvent({type: 'phase', agent, status: 'completed', detail: result.summary});
     } catch (error) {
       if (error instanceof UserAbortError) {
+        if (this.planFile) this.updatePlanStage(agent, 'failed', 'cancelled');
         this.emitEvent({type: 'phase', agent, status: 'failed', detail: 'cancelled'});
         this.emitEvent({type: 'error', message: 'The stage was cancelled.'});
         return;
       }
       const message = error instanceof Error ? error.message : String(error);
+      if (this.planFile) this.updatePlanStage(agent, 'failed', message);
       logger.error(`agent ${agent} failed`, message);
       this.emitEvent({type: 'phase', agent, status: 'failed', detail: message});
       this.emitEvent({type: 'error', message});
@@ -333,7 +389,67 @@ export class Orchestrator {
   private buildSummary(): string {
     const files = this.changes.map((change) => change.path).join(', ') || 'none';
     const commands = this.commands.length;
-    return `Pipeline finished. Files changed: ${files}. Verification commands run: ${commands}.`;
+    const plan = this.planFile ? ` Plan file: ${this.planFile.relative}.` : '';
+    return `Pipeline finished. Files changed: ${files}. Verification commands run: ${commands}.${plan}`;
+  }
+
+  /**
+   * Save the Planner's plan as a Markdown file under `.veronica/plans/`.
+   *
+   * This is an app-generated artifact: it never goes through the approval
+   * gate and it is not listed as a model file change. It is still written
+   * through the workspace guard, so it can only land inside the workspace. A
+   * failure to write the file does not stop the pipeline — the plan text is
+   * still passed to the other agents inline.
+   */
+  private savePlanFile(task: string, plan: PlanDocument): void {
+    const createdAt = new Date();
+    const progress = initialProgress();
+    progress.planner = 'done';
+    const created = createPlanFile(this.workspace, {
+      task,
+      plan,
+      createdAt,
+      progress,
+      completedFiles: this.changes.map((change) => change.path),
+    });
+    if (!created.ok || !created.relative || !created.absolute || !created.markdown) {
+      this.emitEvent({type: 'log', text: `Could not save the plan file: ${created.reason ?? 'unknown error'}`});
+      return;
+    }
+    this.planFile = {relative: created.relative, absolute: created.absolute, task, plan, createdAt, progress, note: ''};
+    this.emitEvent({type: 'plan-file', path: created.relative, markdown: created.markdown, status: 'created'});
+    this.emitEvent({type: 'log', text: `Plan saved to ${created.absolute} (${created.bytes ?? 0} bytes)`});
+  }
+
+  /** Rewrite the plan file with a new stage status, tasks and note. */
+  private updatePlanStage(stage: PlanStage, status: StageStatus, note?: string): void {
+    const current = this.planFile;
+    if (!current) return;
+    current.progress = {...current.progress, [stage]: status};
+    if (note !== undefined) current.note = note.trim().slice(0, 1200);
+    const written = rewritePlanFile(this.workspace, current.relative, {
+      task: current.task,
+      plan: current.plan,
+      createdAt: current.createdAt,
+      progress: current.progress,
+      completedFiles: this.changes.map((change) => change.path),
+      note: current.note,
+    });
+    if (!written.ok || !written.markdown) {
+      this.emitEvent({type: 'log', text: `Could not update the plan file: ${written.reason ?? 'unknown error'}`});
+      return;
+    }
+    this.emitEvent({type: 'plan-file', path: current.relative, markdown: written.markdown, status: 'updated'});
+  }
+
+  /** True when a Coder read targets the run's plan file. */
+  private readsPlanFile(target: string | undefined): boolean {
+    if (!this.planFile || !target) return false;
+    const resolution = resolveWorkspacePath(this.workspace, target);
+    if (resolution.ok && resolution.absolute && resolution.absolute === this.planFile.absolute) return true;
+    const normalised = target.replace(/\\/g, '/').replace(/^\.\//, '');
+    return normalised === this.planFile.relative;
   }
 
   private async runAgent(agent: AgentName, task: string): Promise<StageResult> {
@@ -351,6 +467,8 @@ export class Orchestrator {
     let intent: TaskIntent = 'build';
     let answer: string | undefined;
     let plan: PlanDocument | undefined;
+    /** Set once the Coder has read the Planner's Markdown plan file. */
+    let planFileRead = false;
     // A choice round (the user picks a path) gets its own turn, so the Planner
     // does not run out of budget between "here are the options" and "here is
     // the plan for the option you picked".
@@ -480,14 +598,30 @@ export class Orchestrator {
         }
         this.emitEvent({type: 'message', agent, text: finalText});
         if (agent === 'planner') {
-          this.plan = this.planText(plan, finalText);
-          if (plan) this.emitEvent({type: 'plan', plan});
+          const document = planDocument(plan, finalText, task);
+          this.plan = this.planText(document, finalText);
+          this.emitEvent({type: 'plan', plan: document});
+          this.savePlanFile(task, document);
         }
         if (agent === 'reviewer') this.review = finalText;
         return {summary, intent, answer, plan};
       }
 
       for (const action of parsed.actions) {
+        // The Coder must read the Planner's Markdown plan before its first
+        // write. A write that comes first is refused without opening the
+        // approval dialog, and the model is told to read the file.
+        if (agent === 'coder' && this.planFile && !planFileRead) {
+          if (action.type === 'read_file' && this.readsPlanFile(action.path)) {
+            planFileRead = true;
+          } else if (action.type === 'write_file') {
+            const text = `BLOCKED: read the plan file ${this.planFile.relative} with read_file before writing any file.`;
+            this.emitEvent({type: 'log', text});
+            messages.push({role: 'assistant', content: JSON.stringify({thought: parsed.thought, actions: [action]})});
+            messages.push({role: 'user', content: text});
+            continue;
+          }
+        }
         const outcome = await this.performAction(agent, action);
         messages.push({role: 'assistant', content: JSON.stringify({thought: parsed.thought, actions: [action]})});
         messages.push({role: 'user', content: outcome.text});
@@ -548,7 +682,14 @@ export class Orchestrator {
         this.emitEvent({type: 'log', text: 'The last failure was not fixed within the repair budget.'});
       }
     }
-    if (agent === 'planner') this.plan = this.planText(plan, summary);
+    if (agent === 'planner') {
+      const document = planDocument(plan, summary, task);
+      this.plan = this.planText(document, summary);
+      if (intent === 'build') {
+        this.emitEvent({type: 'plan', plan: document});
+        this.savePlanFile(task, document);
+      }
+    }
     if (agent === 'reviewer') this.review = summary;
     return {summary, intent, answer, plan};
   }
@@ -572,15 +713,16 @@ export class Orchestrator {
     const context = instructions
       ? `Project instructions (${INSTRUCTION_FILES.join(' / ')}):\n${instructions}\n\n`
       : '';
+    const planFile = this.planFile?.relative;
     switch (agent) {
       case 'planner':
         return `${context}${plannerUserPrompt(task, this.workspace, this.repoMapText)}`;
       case 'coder':
-        return `${context}${coderUserPrompt(task, this.plan)}`;
+        return `${context}${coderUserPrompt(task, this.plan, planFile)}`;
       case 'reviewer':
-        return `${context}${reviewerUserPrompt(task, this.plan, this.changes.map((change) => change.path))}`;
+        return `${context}${reviewerUserPrompt(task, this.plan, this.changes.map((change) => change.path), planFile)}`;
       case 'executor':
-        return `${context}${executorUserPrompt(task, this.plan, this.changes.map((change) => change.path), this.review)}`;
+        return `${context}${executorUserPrompt(task, this.plan, this.changes.map((change) => change.path), this.review, planFile)}`;
     }
   }
 

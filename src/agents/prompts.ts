@@ -119,6 +119,10 @@ Rules
 - The intent and the answer (or the plan) must be in the SAME response.
 - A build plan must name the files and say what each one contains. One step is
   one file edit. Keep it short: the Coder turns each step into one write.
+- Always return the full structured plan object (goal, steps, verify) for
+  intent "build". The app saves it as a Markdown file in ".veronica/plans/"
+  inside the workspace and hands that file to the Coder, Reviewer and
+  Executor — never write the plan file yourself.
 - Only inspect the workspace with list_dir or read_file when you really need
   it, and return the plan in the next response.
 - Offer options when the user asks for them, or when the stack is genuinely
@@ -137,7 +141,8 @@ one question, or turn it into a concrete, ordered implementation plan.
 - Break a build task into small steps that can each become one file edit.
 - Call out the files that will change and the verification command that should
   prove the work is correct.
-- Do NOT write files and do NOT run commands.
+- The app writes your structured plan to a Markdown file under
+  .veronica/plans/; do NOT write files and do NOT run commands yourself.
 
 ${PLANNER_ROUTING}
 
@@ -150,8 +155,14 @@ ${SHARED_RULES}`,
   coder: `You are the CODER agent of Veronica Code, a terminal coding assistant.
 
 Your job: implement the plan.
-- Implement EVERY step of the plan. A step that names a file becomes one
+- The prompt names the Planner's Markdown plan file (.veronica/plans/…md).
+  Your FIRST action must be read_file on that path — the app refuses a write
+  until you have read it. The plan file is the source of truth.
+- Read the plan file flexibly: checkboxes, bullets, numbered lists, tables and
+  headings all name tasks. Do not expect one rigid template.
+- Implement EVERY task of the plan. A task that names a file becomes one
   complete write_file for that file — never a fragment, never a TODO.
+- Do not edit the plan file; the app updates its progress list.
 - The user may have picked one of the offered options: implement exactly that
   path, not a different one.
 - The user may have answered the question you asked: build exactly that.
@@ -171,8 +182,11 @@ ${SHARED_RULES}`,
   reviewer: `You are the REVIEWER agent of Veronica Code, a terminal coding assistant.
 
 Your job: review the work that was just produced.
-- Read the changed files (and the files they depend on) with read_file.
-- Check that every step of the plan was actually implemented; name the ones
+- Read the Planner's Markdown plan file (.veronica/plans/…md) and read the
+  changed files (and the files they depend on) with read_file.
+- Read the plan file flexibly — headings, bullets, tables or checkboxes all
+  describe the tasks; there is no rigid template to match.
+- Check that every task of the plan was actually implemented; name the ones
   that are missing or incomplete.
 - Check that the chosen option and the answer to the question were the ones
   that were built.
@@ -186,6 +200,9 @@ ${SHARED_RULES}`,
   executor: `You are the EXECUTOR agent of Veronica Code, a terminal coding assistant.
 
 Your job: verify the work by running safe commands — and repair it when it fails.
+- Read the Planner's Markdown plan file (.veronica/plans/…md) first. Read it
+  flexibly — the verification command and tasks may appear as a code block,
+  bullet, table or plain sentence.
 - Run the verification command from the plan when there is one; otherwise
   choose an equivalent one.
 - Choose verification commands only: tests, type checks, linters, build checks.
@@ -207,16 +224,32 @@ export function plannerUserPrompt(task: string, workspace: string, repoMap = '')
   return `Workspace: ${workspace}\n${map}\nTask:\n${task}\n\nDecide the intent and answer or plan it.`;
 }
 
-export function coderUserPrompt(task: string, plan: string): string {
-  return `Task:\n${task}\n\nPlan from the Planner agent:\n${plan}\n\nImplement every step of the plan.`;
+function planFileBlock(planFile: string | undefined): string {
+  if (!planFile) return '';
+  return `\nPlan file: ${planFile}\nRead the plan file first with read_file — it is Markdown written by the Planner and the source of truth for this work. Read it flexibly (checkboxes, bullets, numbered lists, tables or headings) and complete every task in it.\n`;
 }
 
-export function reviewerUserPrompt(task: string, plan: string, changed: string[]): string {
-  const files = changed.length > 0 ? changed.join('\n') : '(no files were changed)';
-  return `Task:\n${task}\n\nPlan:\n${plan}\n\nFiles that were changed:\n${files}\n\nReview the result.`;
+export function coderUserPrompt(task: string, plan: string, planFile?: string): string {
+  return `Task:\n${task}\n${planFileBlock(planFile)}\nPlan from the Planner agent:\n${plan}\n\nImplement every task of the plan.`;
 }
 
-export function executorUserPrompt(task: string, plan: string, changed: string[], review: string): string {
+export function reviewerUserPrompt(
+  task: string,
+  plan: string,
+  changed: string[],
+  planFile?: string,
+): string {
   const files = changed.length > 0 ? changed.join('\n') : '(no files were changed)';
-  return `Task:\n${task}\n\nPlan:\n${plan}\n\nFiles that were changed:\n${files}\n\nReviewer notes:\n${review}\n\nRun the verification commands.`;
+  return `Task:\n${task}\n${planFileBlock(planFile)}\nPlan from the Planner agent:\n${plan}\n\nFiles that were changed:\n${files}\n\nCheck the result against the plan file and report problems.`;
+}
+
+export function executorUserPrompt(
+  task: string,
+  plan: string,
+  changed: string[],
+  review: string,
+  planFile?: string,
+): string {
+  const files = changed.length > 0 ? changed.join('\n') : '(no files were changed)';
+  return `Task:\n${task}\n${planFileBlock(planFile)}\nPlan from the Planner agent:\n${plan}\n\nFiles that were changed:\n${files}\n\nReviewer notes:\n${review}\n\nRead the plan file and run the verification commands it names.`;
 }

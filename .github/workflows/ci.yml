@@ -42,6 +42,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Verify docs, safety and plan files
+        if: runner.os == 'Linux'
+        run: python3 scripts/verify.py
       - name: Smoke test the CLI
         shell: bash
         run: |

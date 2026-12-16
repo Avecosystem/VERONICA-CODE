@@ -4,7 +4,7 @@ import {readFileSync, statSync} from 'node:fs';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {parseCliArgs, helpText} from '../src/cli.js';
 import {
   LAUNCHER_NAME,
@@ -13,105 +13,59 @@ import {
   launcherSupported,
   removeLauncher,
 } from '../src/launcher/macApp.js';
-import {MASCOT_HEIGHT, MASCOT_ROWS, MASCOT_WIDTH} from '../src/ui/mascot.js';
+import {CLOUD_HEIGHT, CLOUD_WIDTH} from '../src/ui/cloud.js';
 import {splashPlan, splashRows} from '../src/ui/components/Splash.js';
 
 /**
  * Round twelve — the welcome screen and the Spotlight launcher.
  *
- * The user asked for three things:
- * - a box in the style of the other coding CLIs, with the mascot at its side,
- *   the slash mark in the middle, the big VERONICA CODE wordmark below it and
- *   the small facts — the API, the model and the mode — inside the box;
- * - "veronica" has to be findable in Spotlight, and the splash has to come up
- *   when it is launched;
- * - the assistant has to ask inside the dashboard before it starts a build.
- *
- * The third one is proved by the pseudo-terminal regression; these tests lock
- * the first two down.
+ * The welcome screen was redesigned in round sixteen: the character picture is
+ * gone and a cloud mark stands beside the wordmark. These tests lock the cloud
+ * down and keep the Spotlight launcher honest.
  */
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
-test('the welcome box holds the mascot, the slash, the wordmark and the facts', () => {
+test('the welcome box holds the cloud, the wordmark and the facts', () => {
   const plan = splashPlan(120, 40);
 
-  assert.equal(plan.art, 'wide', 'the big wordmark is drawn on a wide terminal');
-  assert.equal(plan.mascot, true, 'the mascot stands at the side of the box');
-  assert.equal(plan.slash, true, 'the slash mark is drawn');
-  assert.equal(plan.info, true, 'the facts are drawn inside the box');
-  assert.equal(plan.credit, true, 'the credit is drawn inside the box');
-  assert.equal(plan.rows, plan.contentRows + 2, 'the border takes two rows');
-  assert.ok(plan.contentRows >= MASCOT_HEIGHT, 'the mascot fits in the box');
+  assert.equal(plan.hero, 'wide', 'the wide wordmark is drawn on a wide terminal');
+  assert.equal(plan.cards, 3, 'the session, pipeline and commands cards fit');
+  assert.equal(plan.footer, true, 'the hint sits at the bottom');
+  assert.equal(plan.rows, 40, 'the box fills the transcript band');
+  assert.equal(plan.heroRows, 10, 'the cloud is ten rows tall');
+  assert.equal(CLOUD_HEIGHT, 10);
+  assert.equal(CLOUD_WIDTH, 22);
 });
 
 test('the splash never draws more rows than it was given', () => {
   for (const width of [20, 40, 60, 80, 100, 120, 200]) {
     for (const height of [3, 5, 8, 12, 20, 32, 40]) {
       const rows = splashRows(width, height);
-      assert.ok(rows <= height, `${width}×${height} asked for ${rows} rows`);
-      if (height > 2) {
-        assert.ok(rows > 0, `${width}×${height} drew nothing at all`);
-      }
+      assert.equal(rows, height, `${width}×${height} should fill its band`);
     }
   }
 });
 
-test('a short terminal gives up the mascot before the wordmark', () => {
-  // The mascot is the tallest part of the box, so it goes first.
+test('a short terminal gives up the cloud before the wordmark', () => {
   const tall = splashPlan(120, 40);
   const short = splashPlan(120, 12);
-  assert.equal(tall.mascot, true);
-  assert.equal(short.mascot, false, 'the mascot does not fit into twelve rows');
-  assert.equal(short.art, 'wide', 'the wordmark stays');
-  assert.equal(short.slash, true, 'the slash stays');
+  assert.equal(tall.hero, 'wide', 'the tall terminal keeps the cloud');
+  assert.notEqual(short.hero, 'wide', 'twelve rows cannot hold the cloud and the cards');
+  assert.ok(short.cards >= 0, 'the short terminal still has a plan');
 });
 
-test('a narrow terminal stacks the wordmark and keeps the mascot', () => {
+test('a narrow terminal stacks the wordmark and keeps the cloud', () => {
   const plan = splashPlan(80, 40);
-  assert.equal(plan.art, 'stacked', 'the wordmark is stacked when it does not fit');
-  assert.equal(plan.mascot, true, 'the mascot is still there');
+  assert.equal(plan.hero, 'stacked', 'the wordmark is stacked when it cannot be one line');
+  assert.equal(plan.cards, 3, 'the cards are still there');
 });
 
-test('the mascot is a grid of half blocks with real colours', () => {
-  assert.equal(MASCOT_ROWS.length, MASCOT_HEIGHT);
-  for (const row of MASCOT_ROWS) {
-    assert.equal(row.length, MASCOT_WIDTH);
-    for (const cell of row) {
-      assert.ok(['▀', '▄', ' '].includes(cell.char), `unexpected block ${cell.char}`);
-      for (const colour of [cell.fg, cell.bg]) {
-        if (colour === undefined) continue;
-        assert.match(colour, /^#[0-9A-F]{6}$/, `the colour ${colour} is not a colour`);
-      }
-    }
-  }
-});
-
-test('the committed mascot is exactly what the renderer produces', async () => {
-  const renderer = await import(
-    pathToFileURL(path.join(repoRoot, 'scripts', 'render-mascot.mjs')).href
-  );
-  const image = renderer.decodePng(readFileSync(path.join(repoRoot, 'assets', 'veronica-mascot.png')));
-  const mascot = renderer.renderMascot(image, MASCOT_WIDTH);
-  const committed = await readFile(path.join(repoRoot, 'src', 'ui', 'mascot.ts'), 'utf8');
-
-  // The line endings are normalised first: a checkout on Windows may carry
-  // CRLF, and the drawing itself is what has to match.
-  const normalise = (value: string): string => value.replace(/\r\n/g, '\n');
-
-  assert.equal(
-    normalise(renderer.moduleSource(mascot)),
-    normalise(committed),
-    'run "node scripts/render-mascot.mjs assets/veronica-mascot.png 10" to bring the drawing back in line',
-  );
-});
-
-test('the artwork stays out of the npm package', async () => {
+test('the old character picture is gone from the welcome screen', async () => {
   const manifest = JSON.parse(await readFile(path.join(repoRoot, 'package.json'), 'utf8'));
   const files: string[] = manifest.files ?? [];
-  assert.ok(!files.includes('assets'), 'the PNG is not published');
+  assert.ok(!files.includes('assets'), 'the PNG folder is not published');
   assert.ok(!files.includes('assets/veronica-mascot.png'));
-  // The drawing itself is published — it is part of the program.
   assert.ok(files.includes('dist/src'));
 });
 

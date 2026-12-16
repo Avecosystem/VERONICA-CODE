@@ -84,6 +84,7 @@ test('the layout counts the provider picker and keeps the prompt for a question'
 });
 
 test('the planner asks one question before it plans anything', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-question-'));
   const events: OrchestratorEvent[] = [];
   const conversations: {role: string; content: string}[][] = [];
   const orchestrator = new Orchestrator({
@@ -107,7 +108,7 @@ test('the planner asks one question before it plans anything', async () => {
         return JSON.stringify({summary: 'nothing to do here', actions: []});
       },
     } as never,
-    workspace: '/tmp',
+    workspace,
     gate: {
       request: async () => {
         throw new Error('nothing may be written before the answer');
@@ -119,31 +120,35 @@ test('the planner asks one question before it plans anything', async () => {
     emit: (event) => events.push(event),
   });
 
-  await orchestrator.run('make me a website');
+  try {
+    await orchestrator.run('make me a website');
 
-  const question = events.find((event) => event.type === 'question');
-  assert.ok(question, 'the planner must ask a question');
-  assert.match(
-    question.type === 'question' ? question.request.question : '',
-    /Which stack should the site use/,
-  );
-  assert.ok(
-    events.some((event) => event.type === 'question-resolved' && event.answer === 'plain HTML, no framework'),
-    'the answer comes back',
-  );
+    const question = events.find((event) => event.type === 'question');
+    assert.ok(question, 'the planner must ask a question');
+    assert.match(
+      question.type === 'question' ? question.request.question : '',
+      /Which stack should the site use/,
+    );
+    assert.ok(
+      events.some((event) => event.type === 'question-resolved' && event.answer === 'plain HTML, no framework'),
+      'the answer comes back',
+    );
 
-  const plannerTurns = conversations.filter((messages) => systemOf(messages).includes('PLANNER agent'));
-  assert.ok(plannerTurns.length >= 2, 'the planner continues after the answer');
-  assert.ok(
-    plannerTurns.some((messages) =>
-      messages.some((message) => message.content.includes('plain HTML, no framework')),
-    ),
-    'the answer is part of the conversation',
-  );
-  assert.ok(
-    events.some((event) => event.type === 'phase' && event.agent === 'coder' && event.status === 'started'),
-    'the pipeline continues after the answer',
-  );
+    const plannerTurns = conversations.filter((messages) => systemOf(messages).includes('PLANNER agent'));
+    assert.ok(plannerTurns.length >= 2, 'the planner continues after the answer');
+    assert.ok(
+      plannerTurns.some((messages) =>
+        messages.some((message) => message.content.includes('plain HTML, no framework')),
+      ),
+      'the answer is part of the conversation',
+    );
+    assert.ok(
+      events.some((event) => event.type === 'phase' && event.agent === 'coder' && event.status === 'started'),
+      'the pipeline continues after the answer',
+    );
+  } finally {
+    fs.rmSync(workspace, {recursive: true, force: true});
+  }
 });
 
 test('the executor repairs a failed command and runs it again', async () => {

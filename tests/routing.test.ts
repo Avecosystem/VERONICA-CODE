@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {test} from 'node:test';
 import {Orchestrator} from '../src/agents/orchestrator.js';
 import {formatPlan, parseAgentTurn, parsePlan} from '../src/agents/types.js';
@@ -130,6 +133,7 @@ test('a vague request asks one question instead of planning', async () => {
 });
 
 test('a build request walks the whole pipeline and the coder gets the plan', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-routing-'));
   const events: OrchestratorEvent[] = [];
   const coderPrompts: string[] = [];
   const orchestrator = new Orchestrator({
@@ -154,18 +158,23 @@ test('a build request walks the whole pipeline and the coder gets the plan', asy
         return JSON.stringify({summary: 'all good', actions: []});
       },
     } as never,
-    workspace: '/tmp',
+    workspace,
     gate: {request: async () => false},
     emit: (event) => events.push(event),
   });
 
-  await orchestrator.run('make a BMW website');
+  try {
+    await orchestrator.run('make a BMW website');
 
-  assert.equal(coderPrompts.length, 1);
-  assert.match(coderPrompts[0] ?? '', /index\.html/);
-  assert.match(coderPrompts[0] ?? '', /Verify with: npm test/);
-  assert.ok(events.some((event) => event.type === 'phase' && event.agent === 'executor' && event.status === 'completed'));
-  assert.ok(!events.some((event) => event.type === 'phase' && event.agent === 'coder' && event.status === 'skipped'));
+    assert.equal(coderPrompts.length, 1);
+    assert.match(coderPrompts[0] ?? '', /index\.html/);
+    assert.match(coderPrompts[0] ?? '', /Verify with: npm test/);
+    assert.match(coderPrompts[0] ?? '', /Plan file: \.veronica\/plans\//);
+    assert.ok(events.some((event) => event.type === 'phase' && event.agent === 'executor' && event.status === 'completed'));
+    assert.ok(!events.some((event) => event.type === 'phase' && event.agent === 'coder' && event.status === 'skipped'));
+  } finally {
+    fs.rmSync(workspace, {recursive: true, force: true});
+  }
 });
 
 test('the first planner turn has a shorter fuse than the rest of the pipeline', async () => {

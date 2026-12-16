@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {test} from 'node:test';
 import {Orchestrator} from '../src/agents/orchestrator.js';
 import {parseAgentTurn, parseOptions, type OrchestratorEvent} from '../src/agents/types.js';
@@ -69,6 +72,7 @@ test('the picker asks for two rows per option', () => {
 });
 
 test('the planner offers the options and the choice goes back into the conversation', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-options-'));
   const events: OrchestratorEvent[] = [];
   const plannerPrompts: string[] = [];
   let plannerCalls = 0;
@@ -97,7 +101,7 @@ test('the planner offers the options and the choice goes back into the conversat
         return JSON.stringify({summary: 'done', actions: []});
       },
     } as never,
-    workspace: '/tmp',
+    workspace,
     gate: {request: async () => false},
     choiceGate: {
       request: async (request) => request.options[1] ?? null,
@@ -105,19 +109,23 @@ test('the planner offers the options and the choice goes back into the conversat
     emit: (event) => events.push(event),
   });
 
-  await orchestrator.run('create options for a website');
+  try {
+    await orchestrator.run('create options for a website');
 
-  const choice = events.find((event) => event.type === 'choice');
-  assert.ok(choice && choice.type === 'choice');
-  assert.equal(choice.request.options.length, 2);
-  assert.equal(choice.request.options[0]?.label, 'Static HTML + CSS', 'the first option is the first one');
+    const choice = events.find((event) => event.type === 'choice');
+    assert.ok(choice && choice.type === 'choice');
+    assert.equal(choice.request.options.length, 2);
+    assert.equal(choice.request.options[0]?.label, 'Static HTML + CSS', 'the first option is the first one');
 
-  const resolved = events.find((event) => event.type === 'choice-resolved');
-  assert.ok(resolved && resolved.type === 'choice-resolved');
-  assert.equal(resolved.option?.label, 'React + Vite');
+    const resolved = events.find((event) => event.type === 'choice-resolved');
+    assert.ok(resolved && resolved.type === 'choice-resolved');
+    assert.equal(resolved.option?.label, 'React + Vite');
 
-  assert.equal(plannerCalls, 2, 'the planner continues after the choice');
-  assert.match(plannerPrompts[1] ?? '', /The user chose "React \+ Vite"/);
+    assert.equal(plannerCalls, 2, 'the planner continues after the choice');
+    assert.match(plannerPrompts[1] ?? '', /The user chose "React \+ Vite"/);
+  } finally {
+    fs.rmSync(workspace, {recursive: true, force: true});
+  }
 });
 
 test('cancelling the picker ends the run without writing anything', async () => {

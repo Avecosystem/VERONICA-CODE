@@ -182,12 +182,19 @@ test('a declined file is not requested a second time', async () => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'veronica-denied-'));
   const events: OrchestratorEvent[] = [];
   let approvals = 0;
+  let coderTurns = 0;
 
   const orchestrator = new Orchestrator({
     client: {
       chat: async (messages: {role: string; content: string}[]) => {
         const system = messages.find((message) => message.role === 'system')?.content ?? '';
         if (system.includes('CODER agent')) {
+          coderTurns += 1;
+          if (coderTurns === 1) {
+            const user = messages.find((message) => message.role === 'user')?.content ?? '';
+            const plan = /Plan file: ([^\s]+)/.exec(user)?.[1] ?? '';
+            return JSON.stringify({thought: 'reading the plan first', actions: [{type: 'read_file', path: plan}]});
+          }
           // The model insists on the same file, exactly like a confused one.
           return JSON.stringify({
             thought: 'writing the file',

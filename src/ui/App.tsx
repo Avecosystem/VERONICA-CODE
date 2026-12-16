@@ -45,7 +45,7 @@ import {
 } from './components/ProviderPicker.js';
 import {SetupWizard} from './components/SetupWizard.js';
 import {Sidebar, SIDEBAR_WIDTH, type SidebarItem} from './components/Sidebar.js';
-import {Splash, SPLASH_MASCOT_ROWS} from './components/Splash.js';
+import {Splash} from './components/Splash.js';
 import {TopBar} from './components/TopBar.js';
 import {approvalPreviewRows, computeLayout} from './layout.js';
 import {MOUSE_OFF, MOUSE_ON, parseMouseChunk, stripMouseEvents} from './mouse.js';
@@ -567,6 +567,11 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
           break;
         case 'plan':
           setPlan(event.plan);
+          break;
+        case 'plan-file':
+          if (event.status === 'created') {
+            pushEntry('tool', `plan file: ${event.path}`);
+          }
           break;
         case 'done':
           pushEntry('success', event.summary);
@@ -2079,6 +2084,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
               note={modelNote}
               mode={modeLabel?.label ?? uiMode}
               status="no API key yet — type /api"
+              workspace={workspacePath}
             />
           ) : (
             <OutputPane

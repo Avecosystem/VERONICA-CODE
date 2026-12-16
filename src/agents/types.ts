@@ -157,6 +157,8 @@ export type OrchestratorEvent =
   | {type: 'question-resolved'; request: QuestionRequest; answer: string | null}
   | {type: 'repair'; agent: AgentName; attempt: number; detail: string}
   | {type: 'plan'; plan: PlanDocument}
+  /** The app saved the plan file; `status` says whether it is new or an update. */
+  | {type: 'plan-file'; path: string; markdown: string; status: 'created' | 'updated'}
   | {type: 'log'; text: string}
   | {type: 'done'; summary: string}
   | {type: 'error'; message: string};
