@@ -8,6 +8,7 @@ mod agents;
 mod app;
 mod config;
 mod events;
+mod languages;
 mod llm;
 mod state;
 mod tui;
@@ -24,11 +25,8 @@ use app::App;
 use config::{ApiStyle, AuthStyle, Config, Overrides};
 use llm::LlmClient;
 
-/// Names the tool also answers to, next to `vero`.
-pub const ALIASES: [&str; 2] = ["veronica", "veronika"];
-
 #[derive(Parser, Debug)]
-#[command(name = "vero", version, about = "Veronica Code — AI Coding Agent", long_about = None)]
+#[command(name = "veronica", version, about = "Veronica Code — AI Coding Agent", long_about = None)]
 struct Args {
     /// Path to a configuration file (TOML legacy or JSON).
     #[arg(short, long, value_name = "PATH")]
@@ -94,22 +92,18 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let invoked = invoked_name();
-    let matches = Args::command()
-        .name(invoked)
-        .bin_name(invoked)
-        .get_matches();
+    let matches = Args::command().get_matches();
     let args = Args::from_arg_matches(&matches)?;
     init_logging(args.debug)?;
 
     if args.update {
         match update::run_update(env!("CARGO_PKG_VERSION")).await {
-            Ok(update::UpdateOutcome::Updated { version, .. }) => {
-                println!("Updated to v{version}. Restart vero to use the new version.");
+            Ok(update::UpdateOutcome::Updated { version }) => {
+                println!("Updated to v{version}. Restart veronica to use the new version.");
             }
             Ok(update::UpdateOutcome::Staged { version, path }) => {
                 println!(
-                    "v{version} was downloaded to {}.\nQuit vero, replace the binary, and start again.",
+                    "v{version} was downloaded to {}.\nQuit veronica, replace the binary, and start again.",
                     path.display()
                 );
             }
@@ -225,28 +219,6 @@ fn print_providers() {
         }
         println!();
     }
-}
-
-/// The name the binary was invoked under.
-///
-/// The tool installs as `vero` and also answers to `veronica` and `veronika`.
-/// Whichever alias the user typed is what the help text and the version line
-/// show, so the interface never contradicts the command that was run.
-fn invoked_name() -> &'static str {
-    std::env::args_os()
-        .next()
-        .map(PathBuf::from)
-        .and_then(|path| {
-            path.file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-        })
-        .and_then(|name| {
-            ALIASES
-                .iter()
-                .copied()
-                .find(|alias| *alias == name.as_str())
-        })
-        .unwrap_or("vero")
 }
 
 fn init_logging(debug: bool) -> Result<()> {

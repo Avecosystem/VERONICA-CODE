@@ -29,11 +29,11 @@ struct Release {
 /// The release asset for the platform this binary was built for.
 pub fn platform_asset() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("macos", "aarch64") => Some("vero-macos-aarch64"),
-        ("macos", "x86_64") => Some("vero-macos-x86_64"),
-        ("linux", "x86_64") => Some("vero-linux-x86_64"),
-        ("linux", "aarch64") => Some("vero-linux-aarch64"),
-        ("windows", "x86_64") => Some("vero-windows-x86_64.exe"),
+        ("macos", "aarch64") => Some("veronica-macos-aarch64"),
+        ("macos", "x86_64") => Some("veronica-macos-x86_64"),
+        ("linux", "x86_64") => Some("veronica-linux-x86_64"),
+        ("linux", "aarch64") => Some("veronica-linux-aarch64"),
+        ("windows", "x86_64") => Some("veronica-windows-x86_64.exe"),
         _ => None,
     }
 }
@@ -256,14 +256,14 @@ mod tests {
     fn parses_sha256_sums_lines() {
         let sum = "a".repeat(64);
         let text = format!(
-            "{sum}  vero-macos-aarch64\n{sum} *vero-windows-x86_64.exe\n{sum}  ./bundled.tar.gz\n"
+            "{sum}  veronica-macos-aarch64\n{sum} *veronica-windows-x86_64.exe\n{sum}  ./bundled.tar.gz\n"
         );
         assert_eq!(
-            parse_sha256_sums(&text, "vero-macos-aarch64"),
+            parse_sha256_sums(&text, "veronica-macos-aarch64"),
             Some(sum.clone())
         );
         assert_eq!(
-            parse_sha256_sums(&text, "vero-windows-x86_64.exe"),
+            parse_sha256_sums(&text, "veronica-windows-x86_64.exe"),
             Some(sum.clone())
         );
         assert_eq!(parse_sha256_sums(&text, "bundled.tar.gz"), Some(sum));
@@ -274,7 +274,7 @@ mod tests {
     fn platform_asset_matches_release_names() {
         // Whatever the host, the name must be one the release workflow ships.
         if let Some(asset) = platform_asset() {
-            assert!(asset.starts_with("vero-"));
+            assert!(asset.starts_with("veronica-"));
         }
     }
 }

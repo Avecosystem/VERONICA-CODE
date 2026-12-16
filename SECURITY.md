@@ -31,7 +31,7 @@ Any statement about safety in this repository is scoped to the list above. "Vero
 
 | Asset | Where it lives | What a compromise costs |
 |---|---|---|
-| Provider credential | `VERO_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `~/.config/veronica-code/config.toml` | Direct spend, access to every model the key unlocks |
+| Provider credential | `VERONICA_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `~/.config/veronica-code/config.toml` | Direct spend, access to every model the key unlocks |
 | Repository secrets | `.env`, `*.pem`, `*.key`, `id_rsa*`, cloud credential files in the workspace | Full compromise of every service those secrets reach |
 | Source code | The workspace and its git history | Competitive loss, supply-chain position |
 | Host machine | Anything the user account can reach | Credential theft, lateral movement, ransomware staging |
@@ -106,7 +106,7 @@ These are verified against the implementation, not aspirational.
 | Dangerous flags rejected | `src/agents.rs:1006` | `--manifest-path`, `--target-dir`, `--config`, `-C` pointing at another tree |
 | Command working directory confined | `src/agents.rs:598` | `working_dir` escaping the workspace |
 | Command timeout and kill-on-drop | `src/agents.rs:598` | Commands that never terminate |
-| Child environment scrubbed to an allow-list | `src/agents.rs:657`, `src/agents.rs:692` | `VERO_API_KEY`, `GITHUB_TOKEN`, and cloud credentials reaching `npm test` / `pytest` |
+| Child environment scrubbed to an allow-list | `src/agents.rs:657`, `src/agents.rs:692` | `VERONICA_API_KEY`, `GITHUB_TOKEN`, and cloud credentials reaching `npm test` / `pytest` |
 | Sensitive filenames excluded from bulk context | `src/agents.rs:948` | `.env`, `*.pem`, `*.key`, `id_rsa*`, `*credential*`, `*secret*`, `.netrc`, `.npmrc`, `.pypirc` |
 | Context bounded by file count, size, and characters | `src/agents.rs:22` | Token blow-up and cost blow-up from a large repository |
 | Approval required before any mutation | `src/agents.rs:199`, `src/app.rs` | All writes and all command execution require the `A` keypress; `Esc` discards |
@@ -149,20 +149,20 @@ in [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
 
 ### F3 — Verification commands inherit the full environment, including the API key (High) — **Fixed**
 
-`execute_command` built the child process without `env_clear` (`src/agents.rs:518`). The child therefore received `VERO_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GITHUB_TOKEN`, cloud credentials, and every other secret in the environment. Verification commands are exactly the commands most likely to run untrusted project code: `npm test` executes `package.json` scripts, `pytest` imports and runs repository test modules, `cargo test` runs `build.rs` and integration tests. Any of them can read the environment and post it to a network host — and `cargo`, `npm`, and `pytest` are all network-capable by default.
+`execute_command` built the child process without `env_clear` (`src/agents.rs:518`). The child therefore received `VERONICA_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GITHUB_TOKEN`, cloud credentials, and every other secret in the environment. Verification commands are exactly the commands most likely to run untrusted project code: `npm test` executes `package.json` scripts, `pytest` imports and runs repository test modules, `cargo test` runs `build.rs` and integration tests. Any of them can read the environment and post it to a network host — and `cargo`, `npm`, and `pytest` are all network-capable by default.
 
-*Fix applied:* child processes are created with `env_clear` and an explicit allow-list (`PATH`, `HOME`, `LANG`, `CARGO_HOME`, `RUSTUP_HOME`, and the equivalent variables for the other toolchains) at `src/agents.rs:657` and `src/agents.rs:692`. Test: `child_processes_never_see_the_api_key` spawns a child and asserts that no variable outside the allow-list — and no `VERO_API_KEY` — is present.
+*Fix applied:* child processes are created with `env_clear` and an explicit allow-list (`PATH`, `HOME`, `LANG`, `CARGO_HOME`, `RUSTUP_HOME`, and the equivalent variables for the other toolchains) at `src/agents.rs:657` and `src/agents.rs:692`. Test: `child_processes_never_see_the_api_key` spawns a child and asserts that no variable outside the allow-list — and no `VERONICA_API_KEY` — is present.
 
 ### F4 — The credential follows an arbitrary base URL (High) — **Fixed**
 
-The bearer token was attached to the client at construction (`src/llm.rs:93`) and then sent to whatever `base_url` the configuration resolved to (`src/llm.rs:173`). For `openai-compatible` providers that is by design, but there was no host allowlist, no confirmation, and no prominent display of the destination host before the first request. A configuration file supplied by someone else, or a `VERO_BASE_URL` environment variable set by a hostile shell profile, silently redirected the key to that endpoint.
+The bearer token was attached to the client at construction (`src/llm.rs:93`) and then sent to whatever `base_url` the configuration resolved to (`src/llm.rs:173`). For `openai-compatible` providers that is by design, but there was no host allowlist, no confirmation, and no prominent display of the destination host before the first request. A configuration file supplied by someone else, or a `VERONICA_BASE_URL` environment variable set by a hostile shell profile, silently redirected the key to that endpoint.
 
 *Fix applied, in four parts:*
 
-1. `Config::validate_endpoint` (`src/config.rs:306`) refuses plain HTTP outside loopback unless `--allow-insecure-endpoint` is given, and refuses any host other than the built-in provider hosts unless the user names it with `--allow-host`, `VERO_ALLOW_HOST`, or `api.allowed_hosts`.
+1. `Config::validate_endpoint` (`src/config.rs:306`) refuses plain HTTP outside loopback unless `--allow-insecure-endpoint` is given, and refuses any host other than the built-in provider hosts unless the user names it with `--allow-host`, `VERONICA_ALLOW_HOST`, or `api.allowed_hosts`.
 2. The HTTP client refuses redirects (`src/llm.rs:114`), so a 3xx cannot move the credential to another host.
 3. A configuration file in the current working directory is no longer loaded (`src/config.rs:219`); only user-scoped paths and an explicit `--config` are read, so a cloned repository cannot ship a config that redirects the key.
-4. The resolved host is displayed in the TUI header and in `vero --check` (`src/ui.rs:188`, `src/main.rs:91`).
+4. The resolved host is displayed in the TUI header and in `veronica --check` (`src/ui.rs:188`, `src/main.rs:91`).
 
 Tests: `unknown_host_must_be_acknowledged`, `insecure_endpoints_are_refused_unless_allowed`, `loopback_http_endpoints_are_allowed`, `builtin_provider_hosts_are_trusted`.
 
@@ -206,7 +206,7 @@ File contents were pasted verbatim into the Coder prompt (`src/agents.rs:288`) a
 
 A key in `~/.config/veronica-code/config.toml` is stored in plaintext, and nothing ensures the file is not world-readable.
 
-*Fix applied:* the configuration file that Veronica Code itself writes — the one `/save` produces — is created with mode `0600` on Unix-like systems, and it never contains the credential at all: `api_key` is skipped during serialization, so the key keeps coming from `VERO_API_KEY` or a secret manager (`src/config.rs:401`). The file also never stores the workspace root, so it cannot pin later runs to one folder. Tests: `saved_configuration_is_owner_only`, `saved_configuration_never_contains_the_credential`, `saved_configuration_round_trips`.
+*Fix applied:* the configuration file that Veronica Code itself writes — the one `/save` produces — is created with mode `0600` on Unix-like systems, and it never contains the credential at all: `api_key` is skipped during serialization, so the key keeps coming from `VERONICA_API_KEY` or a secret manager (`src/config.rs:401`). The file also never stores the workspace root, so it cannot pin later runs to one folder. Tests: `saved_configuration_is_owner_only`, `saved_configuration_never_contains_the_credential`, `saved_configuration_round_trips`.
 
 *Still open:* a file the user writes by hand can still contain `api_key = "…"`, and the tool does not warn when such a file is world-readable. Remaining work: detect a hand-written credential in a config file, warn about permissive modes, and offer to migrate the key into the environment. Scheduled for P1.
 
@@ -248,14 +248,14 @@ The full reliability plan, with acceptance criteria for each item, lives in [`do
 F1–F4 are fixed, but the boundary still stops at the process edge. Treat a run against an unfamiliar repository as if the repository were hostile:
 
 - Run the tool inside a container or VM for code you did not write. The command allow-list does not make `npm test` or `pytest` safe — both execute repository code with your privileges. There is no OS sandbox yet.
-- Export `VERO_API_KEY` for the session rather than storing it in a config file inside a project. The credential is now only sent to a host you acknowledged, but it is still your credential.
-- Do not run `vero` in a directory that contains credentials you would mind losing. Symlinked secrets are no longer reachable by the context gatherer, but a credential file with an ordinary name still is.
+- Export `VERONICA_API_KEY` for the session rather than storing it in a config file inside a project. The credential is now only sent to a host you acknowledged, but it is still your credential.
+- Do not run `veronica` in a directory that contains credentials you would mind losing. Symlinked secrets are no longer reachable by the context gatherer, but a credential file with an ordinary name still is.
 - Read the diff, not the summary, before pressing `A`. `A` applies every proposed file and then runs every proposed command.
 - Prefer a repository that is under your control, or one you have already audited.
 - If you must run a verification command that needs network access, know that it is not blocked — but the environment it runs in no longer contains your API key.
 - Point the tool at a custom endpoint only after checking it, and acknowledge it explicitly with `--allow-host`.
 - `/provider` and `/save` change where your credential is allowed to go and record that decision on disk. Treat the trusted-host list in the saved configuration as sensitive: it is written with mode `0600`, but it still describes your infrastructure.
-- The command aliases (`veronica`, `veronika`) are symlinks or small shims next to the real binary. If `PATH` contains a writable directory before the install directory, a hostile file with one of those names would run first.
+- The command aliases (`veronica`, ``) are symlinks or small shims next to the real binary. If `PATH` contains a writable directory before the install directory, a hostile file with one of those names would run first.
 
 ## 8. Reporting a vulnerability
 

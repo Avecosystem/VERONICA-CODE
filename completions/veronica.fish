@@ -1,8 +1,8 @@
 # Veronica Code - Fish Completion
-# Place in ~/.config/fish/completions/vero.fish
+# Place in ~/.config/fish/completions/veronica.fish
 
-# The tool answers to three names: vero, veronica, and veronika.
-for veronica_command in vero veronica veronika
+# The tool answers to three names: veronica, veronica, and .
+for veronica_command in veronica veronica 
     complete -c $veronica_command -f
     complete -c $veronica_command -s c -l config -d "Config file path" -F
     complete -c $veronica_command -l provider -d "API provider" -xa "openrouter openai openai-compatible"

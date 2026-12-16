@@ -120,7 +120,7 @@ model, the repository, or the prompt:
 | Command allow-list | `is_allowed_command` (`src/agents.rs:990`) | installs, network calls, deployment, destructive operations |
 | Shell metacharacter rejection | `is_allowed_command` (`src/agents.rs:990`) | `; & | > < \` $ ( ) { } * ? [ ] ! ' " % ^` |
 | Path escape rejection in arguments | `references_outside_workspace` (`src/agents.rs:1006`) | `--manifest-path ../other/Cargo.toml`, `--rootdir=/tmp` |
-| Environment scrubbing for child processes | `ENV_ALLOWLIST` (`src/agents.rs:657`) | `VERO_API_KEY`, `GITHUB_TOKEN`, cloud credentials reaching `npm test` / `pytest` |
+| Environment scrubbing for child processes | `ENV_ALLOWLIST` (`src/agents.rs:657`) | `VERONICA_API_KEY`, `GITHUB_TOKEN`, cloud credentials reaching `npm test` / `pytest` |
 | Stale-content check before apply | `apply_changes` (`src/agents.rs:534`) | overwriting a file that changed after review |
 | Atomic writes and whole-set pre-validation | `write_atomic` (`src/agents.rs:726`) | truncated files and half-applied change sets |
 | Endpoint trust rules | `validate_endpoint` (`src/config.rs:306`) | the credential following an arbitrary base URL |

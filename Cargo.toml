@@ -6,7 +6,7 @@ description = "Veronica Code - AI-powered coding agent with 4-agent orchestratio
 license = "MIT"
 
 [[bin]]
-name = "vero"
+name = "veronica"
 path = "src/main.rs"
 
 [dependencies]

@@ -35,7 +35,7 @@ written so that the error branch refuses.
 | 1 | Provider returns HTTP 429 | `LlmError::Api { status: 429 }` | Retry with exponential backoff (1s, 2s, 4s), up to 3 attempts per agent call (`src/llm.rs:250`) | Sustained rate limiting ends the run with a clear error | Longer backoff with jitter, resumable sessions |
 | 2 | Provider returns 5xx | `LlmError::Api { status }` | Same retry path as above | A provider outage longer than the retry budget fails the run | Circuit breaker across agents |
 | 3 | Request times out | `LlmError::Timeout` | Retried, then surfaced with the configured timeout in the message | A slow but working provider is indistinguishable from a hung one | Streaming, which surfaces progress |
-| 4 | Credential missing or rejected | `LlmError::Authentication` on 401/403 | **Not retried.** The run stops with "authentication failed; check VERO_API_KEY" | — | — |
+| 4 | Credential missing or rejected | `LlmError::Authentication` on 401/403 | **Not retried.** The run stops with "authentication failed; check VERONICA_API_KEY" | — | — |
 | 5 | Model returns malformed JSON | `serde_json` error in `extract_json` | Three-stage extraction: raw parse, fenced-block strip, embedded `{…}` scan | A model that emits prose with no JSON object fails the run | Schema-guided retry with a repair prompt |
 | 6 | Model returns an empty message | `LlmError::InvalidResponse` | Not retried; reported as "provider returned no usable response" | — | — |
 | 7 | Model asks for a forbidden file (`.env`) | `read_context_file` refusal | The read is refused **and** reported to the user as a blocked request | — | — |
@@ -95,9 +95,9 @@ The most common first-run failure, now caused by a deliberate control.
 
 | Message | Cause | Fix |
 |---|---|---|
-| `refusing to send the API credential to '<host>'` | A custom endpoint that was never acknowledged | `--allow-host <host>`, `VERO_ALLOW_HOST=<host>`, or `api.allowed_hosts = ["<host>"]` in the config |
+| `refusing to send the API credential to '<host>'` | A custom endpoint that was never acknowledged | `--allow-host <host>`, `VERONICA_ALLOW_HOST=<host>`, or `api.allowed_hosts = ["<host>"]` in the config |
 | `refusing to use the insecure endpoint '<url>'` | Plain HTTP to a non-loopback host | Use HTTPS, point at `127.0.0.1` for a local model, or pass `--allow-insecure-endpoint` |
-| `base_url is required for provider 'openai-compatible'` | The provider needs an explicit endpoint | Set `base_url` in the config or pass `VERO_BASE_URL` |
+| `base_url is required for provider 'openai-compatible'` | The provider needs an explicit endpoint | Set `base_url` in the config or pass `VERONICA_BASE_URL` |
 | `unsupported provider '<name>'` | Unknown provider name | Use `openrouter`, `openai`, or `openai-compatible` |
 
 ### 4.2 "The model never sees my file"
@@ -137,8 +137,8 @@ currently shown in the interface; this is on the P1 list.
 
 ### 4.5 "The provider keeps failing"
 
-1. Check the endpoint host shown in the TUI header and in `vero --check`.
-2. Check the key: `VERO_API_KEY`, or the provider-specific variable, or the config.
+1. Check the endpoint host shown in the TUI header and in `veronica --check`.
+2. Check the key: `VERONICA_API_KEY`, or the provider-specific variable, or the config.
 3. 401/403 is never retried — the key is wrong.
 4. 429/5xx is retried three times per agent call with backoff. A four-agent pipeline can
    therefore make up to twelve requests per iteration.
@@ -162,7 +162,7 @@ The endpoint has to be the same one the chat calls use. A proxy that forwards
 ### 4.7 "The alias does not work"
 
 ```bash
-command -v veronica veronika vero
+command -v veronica  veronica
 ```
 
 If nothing is found, the install directory is not on the `PATH`:
@@ -171,12 +171,12 @@ If nothing is found, the install directory is not on the `PATH`:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-If `vero` works but `veronica` does not, the alias was never created — reinstall with
+If `veronica` works but `veronica` does not, the alias was never created — reinstall with
 `install.sh`, or create it by hand:
 
 ```bash
-ln -sf "$(command -v vero)" ~/.local/bin/veronica
-ln -sf "$(command -v vero)" ~/.local/bin/veronika
+ln -sf "$(command -v veronica)" ~/.local/bin/veronica
+ln -sf "$(command -v veronica)" ~/.local/bin/
 ```
 
 All three names are the same binary. The name you type is the name shown in the help text
@@ -188,7 +188,7 @@ and the version line.
 2. `cargo check --all-targets`
 3. `cargo test --all-targets`
 4. `cargo clippy --all-targets -- -D warnings`
-5. `cargo build --release --bin vero`
+5. `cargo build --release --bin veronica`
 6. Update `SECURITY.md` and `docs/` if the change affects them.
 7. Commit, push `main`, move the tag, push the tag.
 
@@ -198,8 +198,8 @@ target fails. macOS runners are the most common source of queue delay; the workf
 restructured to make a single macOS request rather than two.
 
 Each platform also gets a bundle that carries the command aliases: a tarball with the
-binary plus the `veronica` and `veronika` symlinks on macOS and Linux, and a zip with
-`vero.exe` plus the two `.cmd` shims on Windows. The bundles are checksummed together with
+binary plus the `veronica` and `` symlinks on macOS and Linux, and a zip with
+`veronica.exe` plus the two `.cmd` shims on Windows. The bundles are checksummed together with
 the rest of the release.
 
 ---
@@ -221,7 +221,7 @@ Each item states the failure it removes and how it will be verified.
 | Dropped-command visibility | Failure #9 | Every command the Executor proposed is visible, with the reason it was dropped |
 | Warning about a permissive or hand-written credential config | Failure #30 residual risk; F11 | A config the user wrote with an `api_key` is reported, with its file mode |
 | Cached model catalogue | Failure #27 | The catalogue survives a provider outage, and the cache expires on a schedule |
-| Startup cleanup of `*.vero-tmp` | Failure #11 residual risk | A leftover temporary file is removed on the next run |
+| Startup cleanup of `*.veronica-tmp` | Failure #11 residual risk | A leftover temporary file is removed on the next run |
 | Direct argv spawning on Windows | The `cmd /C` injection surface | A command containing `%` or `^` can never reach a shell |
 
 ### P2 — the quarter after release

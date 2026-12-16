@@ -26,6 +26,8 @@ enum Command {
     Help,
     Status,
     Providers,
+    Languages,
+    Lang(String),
     Provider {
         id: String,
         base_url: Option<String>,
@@ -61,6 +63,8 @@ fn parse_command(input: &str) -> Command {
         "help" | "?" => Command::Help,
         "status" => Command::Status,
         "providers" | "provider-list" => Command::Providers,
+        "languages" | "langs" => Command::Languages,
+        "lang" | "language" => Command::Lang(rest.to_string()),
         "provider" => {
             let mut parts = rest.splitn(2, char::is_whitespace);
             match parts.next() {
@@ -110,6 +114,8 @@ Commands:
   /api                   paste your API key (input hidden); auto-detects the provider
   /api <key>             save a key directly (never echoed back)
   /providers             list every supported provider preset
+  /languages             list the languages the agents can write
+  /lang <id>             show one language's rules (e.g. /lang rust)
   /provider <id> [url]   switch provider (see /providers)
   /endpoint <url>        set a custom API endpoint
   /models                fetch the model list from the current provider
@@ -354,6 +360,27 @@ impl App {
             Command::Help => self.say(COMMAND_HELP),
             Command::Status => self.show_status(),
             Command::Providers => self.show_providers(),
+            Command::Languages => self.show_languages(),
+            Command::Lang(id) => {
+                let id = id.trim();
+                if id.is_empty() {
+                    self.say("Usage: /lang <id> — see /languages for the ids.");
+                } else {
+                    match crate::languages::language_by_id(id) {
+                        Some(spec) => self.say(format!(
+                            "{} ({})\nFiles: {}\nUse for: {}\nRule: {}",
+                            spec.label,
+                            spec.id,
+                            spec.extensions.join(" "),
+                            spec.use_for,
+                            spec.rule
+                        )),
+                        None => {
+                            self.say(format!("No language '{id}'. See /languages for the list."))
+                        }
+                    }
+                }
+            }
             Command::Provider { id, base_url } => {
                 if id.trim().is_empty() {
                     self.say("Usage: /provider <id> [base-url] — see /providers for the list.");
@@ -473,6 +500,12 @@ impl App {
         self.say(lines.join("\n"));
     }
 
+    fn show_languages(&mut self) {
+        let mut text = String::from("Languages the agents can write:\n");
+        text.push_str(&crate::languages::language_table().join("\n"));
+        self.say(text);
+    }
+
     fn show_providers(&mut self) {
         use crate::config::{ProviderGroup, PROVIDER_PRESETS};
         let mut text = String::from("Providers:\n");
@@ -543,10 +576,10 @@ impl App {
                 .await
                 .map(|outcome| match outcome {
                     crate::update::UpdateOutcome::Updated { version, .. } => format!(
-                        "Updated to v{version}. Restart vero to use the new version."
+                        "Updated to v{version}. Restart veronica to use the new version."
                     ),
                     crate::update::UpdateOutcome::Staged { version, path } => format!(
-                        "v{version} was downloaded to {}. Quit vero, replace the binary, and start again.",
+                        "v{version} was downloaded to {}. Quit veronica, replace the binary, and start again.",
                         path.display()
                     ),
                     crate::update::UpdateOutcome::UpToDate { version } => {
@@ -925,6 +958,8 @@ mod tests {
         assert_eq!(parse_command("?"), Command::Help);
         assert_eq!(parse_command("status"), Command::Status);
         assert_eq!(parse_command("providers"), Command::Providers);
+        assert_eq!(parse_command("languages"), Command::Languages);
+        assert_eq!(parse_command("lang rust"), Command::Lang("rust".into()));
         assert_eq!(parse_command("models"), Command::Models);
         assert_eq!(parse_command("save"), Command::Save);
         assert_eq!(parse_command("setup"), Command::Setup);

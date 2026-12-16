@@ -899,14 +899,17 @@ impl Config {
                 auth_style,
                 timeout_secs: 120,
                 allow_insecure_endpoint: overrides.allow_insecure_endpoint
-                    || env_var("VERO_ALLOW_INSECURE_ENDPOINT")
-                        .map(|value| {
-                            matches!(
-                                value.trim().to_ascii_lowercase().as_str(),
-                                "1" | "true" | "yes" | "on"
-                            )
-                        })
-                        .unwrap_or(false),
+                    || env_preference(
+                        "VERONICA_ALLOW_INSECURE_ENDPOINT",
+                        "VERO_ALLOW_INSECURE_ENDPOINT",
+                    )
+                    .map(|value| {
+                        matches!(
+                            value.trim().to_ascii_lowercase().as_str(),
+                            "1" | "true" | "yes" | "on"
+                        )
+                    })
+                    .unwrap_or(false),
                 allowed_hosts,
             },
             ui: stored.ui.clone().unwrap_or_else(|| defaults.ui.clone()),
@@ -931,7 +934,7 @@ impl Config {
                 self.api.api_key = env_var(env_name);
             }
         }
-        if let Some(value) = env_var("VERO_MAX_ITERATIONS") {
+        if let Some(value) = env_preference("VERONICA_MAX_ITERATIONS", "VERO_MAX_ITERATIONS") {
             if let Ok(parsed) = value.parse() {
                 self.agents.max_iterations = parsed;
             }

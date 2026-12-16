@@ -25,5 +25,5 @@ _veronica_code_completions() {
     fi
 }
 
-# The tool answers to three names: vero, veronica, and veronika.
-complete -F _veronica_code_completions vero veronica veronika
+# The tool answers to three names: veronica, veronica, and .
+complete -F _veronica_code_completions veronica veronica 

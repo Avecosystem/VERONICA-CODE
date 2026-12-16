@@ -4,7 +4,7 @@
 [api]
 provider = "openrouter"  # openrouter, openai, or openai-compatible
 model = "openai/gpt-4o-mini"
-# api_key = "..."  # Prefer the VERO_API_KEY environment variable
+# api_key = "..."  # Prefer the VERONICA_API_KEY environment variable
 # base_url = "https://openrouter.ai/api/v1"
 temperature = 0.7
 max_tokens = 4096

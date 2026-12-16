@@ -1,7 +1,7 @@
-#compdef vero veronica veronika
+#compdef veronica veronica 
 
 # Veronica Code - Zsh Completion
-# Place in ~/.zsh/completions/_vero or /usr/local/share/zsh/site-functions/_vero
+# Place in ~/.zsh/completions/_veronica or /usr/local/share/zsh/site-functions/_veronica
 
 _veronica_code() {
     local -a options

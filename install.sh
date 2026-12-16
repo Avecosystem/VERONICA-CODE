@@ -5,9 +5,8 @@
 set -e
 
 REPO="${VERONICA_CODE_REPO:-}"
-BINARY_NAME="vero"
+BINARY_NAME="veronica"
 INSTALL_DIR="${HOME}/.local/bin"
-ALIASES="veronica veronika"
 IS_WINDOWS=0
 
 # Colors
@@ -33,21 +32,21 @@ ARCH=$(uname -m)
 case "$OS" in
     linux)
         case "$ARCH" in
-            x86_64) TARGET="x86_64-unknown-linux-gnu"; ARTIFACT="vero-linux-x86_64" ;;
-            aarch64|arm64) TARGET="aarch64-unknown-linux-gnu"; ARTIFACT="vero-linux-aarch64" ;;
+            x86_64) TARGET="x86_64-unknown-linux-gnu"; ARTIFACT="veronica-linux-x86_64" ;;
+            aarch64|arm64) TARGET="aarch64-unknown-linux-gnu"; ARTIFACT="veronica-linux-aarch64" ;;
             *) error "Unsupported architecture: $ARCH" ;;
         esac
         ;;
     darwin)
         case "$ARCH" in
-            x86_64) TARGET="x86_64-apple-darwin"; ARTIFACT="vero-macos-x86_64" ;;
-            arm64) TARGET="aarch64-apple-darwin"; ARTIFACT="vero-macos-aarch64" ;;
+            x86_64) TARGET="x86_64-apple-darwin"; ARTIFACT="veronica-macos-x86_64" ;;
+            arm64) TARGET="aarch64-apple-darwin"; ARTIFACT="veronica-macos-aarch64" ;;
             *) error "Unsupported architecture: $ARCH" ;;
         esac
         ;;
     mingw*|msys*|cygwin*)
         TARGET="x86_64-pc-windows-msvc"
-        ARTIFACT="vero-windows-x86_64.exe"
+        ARTIFACT="veronica-windows-x86_64.exe"
         IS_WINDOWS=1
         ;;
     *)
@@ -92,23 +91,6 @@ fi
 info "Installing to $INSTALL_DIR/$INSTALLED_BINARY..."
 mv "$TEMP_FILE" "$INSTALL_DIR/$INSTALLED_BINARY"
 
-# Install the command aliases.
-#
-# The same binary answers to `vero`, `veronica`, and `veronika`. On Unix the
-# aliases are symlinks to the real binary, so an update replaces all three at
-# once. On Windows a small .cmd shim runs the binary beside it.
-info "Installing aliases: $ALIASES"
-for alias in $ALIASES; do
-    if [ "$IS_WINDOWS" = "1" ]; then
-        cat > "$INSTALL_DIR/$alias.cmd" <<'SHIM'
-@echo off
-"%~dp0vero.exe" %*
-SHIM
-    else
-        ln -sf "$INSTALL_DIR/$INSTALLED_BINARY" "$INSTALL_DIR/$alias"
-    fi
-done
-
 # Verify
 if "$INSTALL_DIR/$INSTALLED_BINARY" --version >/dev/null 2>&1; then
     success "Veronica Code installed successfully!"
@@ -127,9 +109,9 @@ fi
 
 echo ""
 echo "Get started:"
-echo "  export VERO_API_KEY=\"your-api-key\""
+echo "  export VERONICA_API_KEY=\"your-api-key\""
 echo "  cd your-project"
-echo "  veronica        # or: veronika, or: vero"
+echo "  veronica"
 echo ""
 echo "Inside the tool: /models lists the provider's models, /use <n> switches."
 echo ""

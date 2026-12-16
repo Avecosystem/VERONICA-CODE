@@ -41,7 +41,7 @@ the same path rules, command rules, environment scrubbing, and approval gate app
 you run a frontier model or a local 7B model on your own laptop.
 
 There is no website, no web app, and no companion software to install. You download one
-binary, put it on your `PATH`, and run `veronica` (or `veronika`, or `vero`) in a terminal.
+binary, put it on your `PATH`, and run `veronica` (or ``, or `veronica`) in a terminal.
 
 <p align="center">
   <b>Planner → Coder → Reviewer → Executor</b><br>
@@ -60,7 +60,7 @@ binary, put it on your `PATH`, and run `veronica` (or `veronika`, or `vero`) in 
 
 - **Native terminal UI**: Ratatui + Crossterm, four views (Chat, Agents, Execution, Files), no web server, no browser, no daemon.
 
-- **One binary, three names**: `vero`, `veronica`, and `veronika` are the same program. No runtime, no virtualenv, no companion service — download one file and it runs.
+- **One binary, three names**: `veronica`, `veronica`, and `` are the same program. No runtime, no virtualenv, no companion service — download one file and it runs.
 
 - **Auditable by design**: 54 automated tests, zero clippy warnings under `-D warnings`, and a published threat model that states what the tool does *not* protect against.
 
@@ -93,7 +93,7 @@ Veronica Code
 
 - **No configuration in the working directory is auto-loaded**: A cloned repository cannot ship a `veronica-code.toml` that redirects your credential to an attacker's host. Project-local config must be passed explicitly with `--config`.
 
-- **Credential destination is an explicit decision**: The API key is only sent over HTTPS to a host you acknowledged (`--allow-host`, `VERO_ALLOW_HOST`, or `api.allowed_hosts`). Plain HTTP is refused outside loopback, and HTTP redirects are refused outright.
+- **Credential destination is an explicit decision**: The API key is only sent over HTTPS to a host you acknowledged (`--allow-host`, `VERONICA_ALLOW_HOST`, or `api.allowed_hosts`). Plain HTTP is refused outside loopback, and HTTP redirects are refused outright.
 
 - **Secrets never enter the model's context**: `.env`, `*.pem`, `*.key`, `credentials.json`, `.netrc`, `secrets.yaml` and friends are excluded from the workspace snapshot — including when the Planner explicitly asks to read one.
 
@@ -191,15 +191,15 @@ cd VERONICA-CODE
 cargo install --path .
 ```
 
-The installed command is `vero`. Requires a stable Rust toolchain.
+The installed command is `veronica`. Requires a stable Rust toolchain.
 
 ### One command, three names
 
-The same binary answers to `vero`, `veronica`, and `veronika`. Type any of them in the
+The same binary answers to `veronica`, `veronica`, and ``. Type any of them in the
 terminal and the tool starts:
 
 ```bash
-veronica      # or: veronika, or: vero
+veronica      # or: , or: veronica
 ```
 
 Whichever name you type is the name shown in the help text and the version line, so
@@ -212,13 +212,13 @@ Release artifacts are produced by `.github/workflows/release.yml` whenever a `v*
 
 | Asset | Platform |
 |---|---|
-| `vero-macos-aarch64` | macOS Apple Silicon (M1/M2/M3/M4) |
-| `vero-macos-x86_64` | macOS Intel |
-| `vero-linux-x86_64` | Linux x86_64 |
-| `vero-linux-aarch64` | Linux ARM64 |
-| `vero-windows-x86_64.exe` | Windows x86_64 |
-| `vero-<platform>.tar.gz` | Bundle: the binary plus the `veronica` and `veronika` aliases |
-| `veronica-code-vero-windows-x86_64.zip` | Windows bundle: `vero.exe` plus the alias shims |
+| `veronica-macos-aarch64` | macOS Apple Silicon (M1/M2/M3/M4) |
+| `veronica-macos-x86_64` | macOS Intel |
+| `veronica-linux-x86_64` | Linux x86_64 |
+| `veronica-linux-aarch64` | Linux ARM64 |
+| `veronica-windows-x86_64.exe` | Windows x86_64 |
+| `veronica-<platform>.tar.gz` | Bundle: the binary plus the `veronica` and `` aliases |
+| `veronica-code-veronica-windows-x86_64.zip` | Windows bundle: `veronica.exe` plus the alias shims |
 | `SHA256SUMS` | Checksums for every published asset |
 | `veronica-code-<version>.tar.gz` | Source archive |
 
@@ -231,31 +231,31 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 The installer detects `uname -s` / `uname -m`, resolves the latest release tag, downloads the
-matching asset, installs `vero` into `$HOME/.local/bin`, creates the `veronica` and `veronika`
-aliases beside it, and verifies the binary by running `vero --version`.
+matching asset, installs `veronica` into `$HOME/.local/bin`, creates the `veronica` and ``
+aliases beside it, and verifies the binary by running `veronica --version`.
 
 **macOS, manual install:**
 
 ```bash
 # Apple Silicon
-curl -fsSL -o vero https://github.com/Avecosystem/VERONICA-CODE/releases/latest/download/vero-macos-aarch64
+curl -fsSL -o veronica https://github.com/Avecosystem/VERONICA-CODE/releases/latest/download/veronica-macos-aarch64
 # Intel
-curl -fsSL -o vero https://github.com/Avecosystem/VERONICA-CODE/releases/latest/download/vero-macos-x86_64
+curl -fsSL -o veronica https://github.com/Avecosystem/VERONICA-CODE/releases/latest/download/veronica-macos-x86_64
 
-chmod +x vero
-sudo mv vero /usr/local/bin/    # or: mkdir -p ~/.local/bin && mv vero ~/.local/bin/
+chmod +x veronica
+sudo mv veronica /usr/local/bin/    # or: mkdir -p ~/.local/bin && mv veronica ~/.local/bin/
 
 # The aliases, if you installed the binary by hand
-sudo ln -sf /usr/local/bin/vero /usr/local/bin/veronica
-sudo ln -sf /usr/local/bin/vero /usr/local/bin/veronika
+sudo ln -sf /usr/local/bin/veronica /usr/local/bin/veronica
+sudo ln -sf /usr/local/bin/veronica /usr/local/bin/
 ```
 
 Alternatively, download the platform bundle, which already contains the aliases:
 
 ```bash
-curl -fsSL -O https://github.com/Avecosystem/VERONICA-CODE/releases/latest/download/vero-macos-aarch64.tar.gz
-tar -xzf vero-macos-aarch64.tar.gz
-sudo mv vero veronica veronika /usr/local/bin/
+curl -fsSL -O https://github.com/Avecosystem/VERONICA-CODE/releases/latest/download/veronica-macos-aarch64.tar.gz
+tar -xzf veronica-macos-aarch64.tar.gz
+sudo mv veronica veronica  /usr/local/bin/
 ```
 
 Verify the download against the published checksums:
@@ -273,7 +273,7 @@ browser (Safari, Chrome) instead of `curl`, macOS attaches a quarantine attribut
 Gatekeeper blocks the first launch. Clear it once:
 
 ```bash
-xattr -d com.apple.quarantine /usr/local/bin/vero
+xattr -d com.apple.quarantine /usr/local/bin/veronica
 ```
 
 Downloading with `curl` never sets the quarantine attribute, so this step is usually
@@ -301,7 +301,7 @@ irm "https://raw.githubusercontent.com/$VERONICA_CODE_REPO/main/install.sh" | ie
 #### Quick start
 
 ```bash
-export VERO_API_KEY="your-openrouter-key"
+export VERONICA_API_KEY="your-openrouter-key"
 cd /path/to/your/project
 veronica
 ```
@@ -313,7 +313,7 @@ apply and execute, or **Esc** to discard the proposal — in which case nothing 
 Validate configuration without starting the TUI:
 
 ```bash
-vero --check
+veronica --check
 ```
 
 ```text
@@ -439,16 +439,16 @@ watch_files = false
 
 | Variable | Purpose |
 |---|---|
-| `VERO_API_KEY` | Primary API credential for any provider |
+| `VERONICA_API_KEY` | Primary API credential for any provider |
 | `OPENROUTER_API_KEY` | OpenRouter credential fallback |
 | `OPENAI_API_KEY` | OpenAI credential fallback |
-| `VERO_PROVIDER` | `openrouter`, `openai`, or `openai-compatible` |
-| `VERO_MODEL` | Provider model identifier |
-| `VERO_BASE_URL` | Base URL for a custom OpenAI-compatible provider |
-| `VERO_WORKSPACE` | Workspace root |
-| `VERO_MAX_ITERATIONS` | Maximum coder/reviewer attempts, from 1 to 20 |
-| `VERO_ALLOW_HOST` | Comma-separated hosts trusted with the credential |
-| `VERO_ALLOW_INSECURE_ENDPOINT` | `1`/`true` permits plain HTTP outside loopback |
+| `VERONICA_PROVIDER` | `openrouter`, `openai`, or `openai-compatible` |
+| `VERONICA_MODEL` | Provider model identifier |
+| `VERONICA_BASE_URL` | Base URL for a custom OpenAI-compatible provider |
+| `VERONICA_WORKSPACE` | Workspace root |
+| `VERONICA_MAX_ITERATIONS` | Maximum coder/reviewer attempts, from 1 to 20 |
+| `VERONICA_ALLOW_HOST` | Comma-separated hosts trusted with the credential |
+| `VERONICA_ALLOW_INSECURE_ENDPOINT` | `1`/`true` permits plain HTTP outside loopback |
 
 Credentials are never written to disk by Veronica Code, never included in a command's
 environment, and are redacted from `--debug` output. The debug log itself is created with
@@ -463,7 +463,7 @@ already use). Two rules apply to that file:
 - it is created with mode `0600` on Unix-like systems, because it records where your
   credential is allowed to go;
 - the credential itself is **never** written — `api_key` is skipped during serialization,
-  and the key still comes from `VERO_API_KEY` or a secret manager.
+  and the key still comes from `VERONICA_API_KEY` or a secret manager.
 
 The workspace root is deliberately not written either: it belongs to one run, and
 persisting it would pin every later run to the folder that happened to be open when the
@@ -496,16 +496,16 @@ allowed_hosts = ["your-endpoint.example"]
 ```
 
 The host must be acknowledged before the credential is sent to it — with `allowed_hosts`,
-`--allow-host`, or `VERO_ALLOW_HOST`. Plain HTTP is refused unless the host is on the
+`--allow-host`, or `VERONICA_ALLOW_HOST`. Plain HTTP is refused unless the host is on the
 loopback interface or `--allow-insecure-endpoint` is passed.
 
 ```bash
 # Loopback (local model server) — works with no extra flags
-VERO_BASE_URL="http://127.0.0.1:11434/v1" VERO_PROVIDER=openai-compatible vero --check
+VERONICA_BASE_URL="http://127.0.0.1:11434/v1" VERONICA_PROVIDER=openai-compatible veronica --check
 
 # Remote host — must be acknowledged explicitly
-VERO_BASE_URL="https://models.example.com/v1" VERO_PROVIDER=openai-compatible \
-  VERO_ALLOW_HOST=models.example.com vero --check
+VERONICA_BASE_URL="https://models.example.com/v1" VERONICA_PROVIDER=openai-compatible \
+  VERONICA_ALLOW_HOST=models.example.com veronica --check
 ```
 
 Switching at runtime, from inside the TUI:
@@ -535,7 +535,7 @@ scores. Every control in the table above is backed by a test.
 | Compilation | `cargo check --all-targets` | clean |
 | Test suite | `cargo test --all-targets` | **54 passed, 0 failed** |
 | Lints | `cargo clippy --all-targets -- -D warnings` | clean |
-| Release build | `cargo build --release --bin vero` | `vero 0.1.0` |
+| Release build | `cargo build --release --bin veronica` | `veronica 0.1.0` |
 | TUI smoke test | PTY harness, 34×120, tab switching | alt screen entered and left, exit 0, no key leakage |
 | Cross-compile | `cargo build --release --target x86_64-apple-darwin` | Mach-O 64-bit executable x86_64 |
 | CI matrix | Linux x86_64/ARM64, macOS ARM64/Intel, Windows x86_64 | all published with `SHA256SUMS` |
@@ -572,9 +572,9 @@ src/
 └── ui.rs         # Ratatui rendering and input handling
 
 completions/
-├── vero.bash     # Bash completion for vero, veronica, veronika
-├── vero.fish     # Fish completion for vero, veronica, veronika
-└── _vero         # Zsh completion for vero, veronica, veronika
+├── veronica.bash     # Bash completion for veronica, veronica, 
+├── veronica.fish     # Fish completion for veronica, veronica, 
+└── _veronica         # Zsh completion for veronica, veronica, 
 
 assets/
 └── veronica-ai-logo.png

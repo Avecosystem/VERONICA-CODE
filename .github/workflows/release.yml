@@ -96,18 +96,18 @@ jobs:
             fi
 
             case "$target" in
-              x86_64-unknown-linux-gnu) asset="vero-linux-x86_64" ;;
-              aarch64-unknown-linux-gnu) asset="vero-linux-aarch64" ;;
-              aarch64-apple-darwin) asset="vero-macos-aarch64" ;;
-              x86_64-apple-darwin) asset="vero-macos-x86_64" ;;
-              x86_64-pc-windows-msvc) asset="vero-windows-x86_64.exe" ;;
+              x86_64-unknown-linux-gnu) asset="veronica-linux-x86_64" ;;
+              aarch64-unknown-linux-gnu) asset="veronica-linux-aarch64" ;;
+              aarch64-apple-darwin) asset="veronica-macos-aarch64" ;;
+              x86_64-apple-darwin) asset="veronica-macos-x86_64" ;;
+              x86_64-pc-windows-msvc) asset="veronica-windows-x86_64.exe" ;;
               *) echo "unknown target $target" >&2; exit 1 ;;
             esac
 
             if [ "$target" = "x86_64-pc-windows-msvc" ]; then
-              cp "target/$target/release/vero.exe" "dist/$asset"
+              cp "target/$target/release/veronica.exe" "dist/$asset"
             else
-              cp "target/$target/release/vero" "dist/$asset"
+              cp "target/$target/release/veronica" "dist/$asset"
               chmod +x "dist/$asset"
             fi
           done
@@ -149,10 +149,9 @@ jobs:
           set -euo pipefail
           mkdir -p bundle
 
-          # Unix bundles carry the command aliases as symlinks next to the
-          # binary, so `veronica` and `veronika` work as soon as the folder is
-          # on the PATH.
-          for asset in vero-linux-x86_64 vero-linux-aarch64 vero-macos-aarch64 vero-macos-x86_64; do
+          # Each platform bundle is a single self-contained binary named
+          # `veronica` — there is exactly one command name.
+          for asset in veronica-linux-x86_64 veronica-linux-aarch64 veronica-macos-aarch64 veronica-macos-x86_64; do
             source_file=$(find artifacts -type f -name "$asset" -print -quit)
             if [ -z "$source_file" ]; then
               echo "missing artifact: $asset" >&2
@@ -160,36 +159,21 @@ jobs:
             fi
             stage="bundle/$asset"
             mkdir -p "$stage"
-            cp "$source_file" "$stage/vero"
-            chmod +x "$stage/vero"
-            ln -s vero "$stage/veronica"
-            ln -s vero "$stage/veronika"
+            cp "$source_file" "$stage/veronica"
+            chmod +x "$stage/veronica"
             tar -czf "release/$asset.tar.gz" -C "$stage" .
           done
 
-          # Windows has no symlinks, so the aliases are small command shims that
-          # run the binary sitting beside them.
-          windows_source=$(find artifacts -type f -name 'vero-windows-x86_64.exe' -print -quit)
+          # Windows ships the same single binary as a zip.
+          windows_source=$(find artifacts -type f -name 'veronica-windows-x86_64.exe' -print -quit)
           if [ -z "$windows_source" ]; then
-            echo "missing artifact: vero-windows-x86_64.exe" >&2
+            echo "missing artifact: veronica-windows-x86_64.exe" >&2
             exit 1
           fi
-          stage="bundle/vero-windows-x86_64"
+          stage="bundle/veronica-windows-x86_64"
           mkdir -p "$stage"
-          cp "$windows_source" "$stage/vero.exe"
-          for alias in veronica veronika; do
-            printf '%s\n' \
-              '@echo off' \
-              'setlocal' \
-              'set "VERO_BIN=%~dp0vero.exe"' \
-              'if not exist "%VERO_BIN%" set "VERO_BIN=%~dp0vero-windows-x86_64.exe"' \
-              'if not exist "%VERO_BIN%" (' \
-              '    echo Could not find the Veronica Code binary next to this script. 1>&2' \
-              '    exit /b 1' \
-              ')' \
-              '"%VERO_BIN%" %*' > "$stage/$alias.cmd"
-          done
-          (cd "$stage" && zip -q -r "$GITHUB_WORKSPACE/release/veronica-code-vero-windows-x86_64.zip" .)
+          cp "$windows_source" "$stage/veronica.exe"
+          (cd "$stage" && zip -q -r "$GITHUB_WORKSPACE/release/veronica-code-windows-x86_64.zip" .)
 
       - name: Checksums
         run: |

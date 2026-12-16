@@ -350,10 +350,20 @@ impl AgentOrchestrator {
     }
 
     fn system_prompt(&self, agent_type: AgentType) -> String {
-        self.agent_config(agent_type)
+        let base = self
+            .agent_config(agent_type)
             .system_prompt
             .clone()
-            .unwrap_or_else(|| default_system_prompt(agent_type).to_string())
+            .unwrap_or_else(|| default_system_prompt(agent_type).to_string());
+        // The Planner picks languages for the plan and the Coder writes the
+        // files, so both get the registry block — the same split the
+        // TypeScript prompts use.
+        match agent_type {
+            AgentType::Planner | AgentType::Coder => {
+                format!("{base}\n\n{}", crate::languages::language_rules())
+            }
+            _ => base,
+        }
     }
 
     fn agent_config(&self, agent_type: AgentType) -> &AgentConfig {
@@ -821,7 +831,7 @@ async fn write_atomic(target: &Path, content: &str) -> Result<()> {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("file");
-    let temporary = parent.join(format!(".{file_name}.vero-tmp"));
+    let temporary = parent.join(format!(".{file_name}.veronica-tmp"));
 
     tokio::fs::write(&temporary, content).await?;
     match tokio::fs::rename(&temporary, target).await {
@@ -1123,27 +1133,13 @@ fn is_sensitive_file(name: &str) -> bool {
 }
 
 fn detect_language(path: &Path) -> Option<String> {
+    let text = path.to_string_lossy();
+    if let Some(spec) = crate::languages::language_for_path(&text) {
+        return Some(spec.id.to_string());
+    }
     path.extension()
         .and_then(|extension| extension.to_str())
-        .map(|extension| {
-            match extension {
-                "rs" => "rust",
-                "py" => "python",
-                "js" | "jsx" => "javascript",
-                "ts" | "tsx" => "typescript",
-                "go" => "go",
-                "java" => "java",
-                "cpp" | "cc" | "cxx" => "cpp",
-                "c" | "h" => "c",
-                "json" => "json",
-                "toml" => "toml",
-                "yaml" | "yml" => "yaml",
-                "md" => "markdown",
-                "sh" => "shell",
-                _ => "text",
-            }
-            .into()
-        })
+        .map(|_| "text".to_string())
 }
 
 fn is_allowed_command(command: &str) -> bool {
@@ -1291,7 +1287,7 @@ mod tests {
     fn environment_is_reduced_to_the_allowlist() {
         let environment = sanitize_environment(|key| match key {
             "PATH" => Some("/usr/bin".to_string()),
-            "VERO_API_KEY" => Some("super-secret".to_string()),
+            "VERONICA_API_KEY" => Some("super-secret".to_string()),
             "GITHUB_TOKEN" => Some("gh-token".to_string()),
             _ => None,
         });
@@ -1302,7 +1298,7 @@ mod tests {
             .collect::<Vec<_>>()
             .to_vec();
         assert_eq!(names, vec!["PATH"]);
-        assert!(!names.contains(&"VERO_API_KEY"));
+        assert!(!names.contains(&"VERONICA_API_KEY"));
         assert!(!names.contains(&"GITHUB_TOKEN"));
     }
 
@@ -1323,7 +1319,7 @@ mod tests {
                 "unexpected variable '{name}' reached the child process"
             );
         }
-        assert!(!stdout.contains("VERO_API_KEY"));
+        assert!(!stdout.contains("VERONICA_API_KEY"));
     }
 
     #[tokio::test]
@@ -1418,7 +1414,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .ends_with(".vero-tmp")),
+                .ends_with(".veronica-tmp")),
             "a temporary file was left behind"
         );
 
