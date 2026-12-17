@@ -1,27 +1,39 @@
-# Dependencies and build output
-node_modules/
-dist/
-target/
-release/
-*.tgz
+# Rust
+/target/
+**/*.rs.bk
 
-# Test output
-coverage/
-
-# Secrets and local config
-.env
-.env.*
-.veronica/
-
-# Logs
-*.log
-logs/
-
-# Editor and OS noise
+# IDE
 .idea/
 .vscode/
 *.swp
 *.swo
 *~
+
+# OS
 .DS_Store
 Thumbs.db
+
+# Config
+*.toml.local
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+logs/
+
+# Build artifacts
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Release
+dist/
+release/
+
+# Test
+coverage/
+*.profraw
+*.profdata

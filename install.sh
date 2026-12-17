@@ -1,88 +1,118 @@
-#!/usr/bin/env sh
-#
-# Veronica Code installer.
-#
-#   ./install.sh              install the CLI globally from this checkout
-#   ./install.sh --check      verify the checkout without installing
-#
-# Works on macOS, Linux and Windows (Git Bash / MSYS / WSL).
+#!/bin/bash
+# Veronica Code - Quick Install Script
+# Set VERONICA_CODE_REPO to the GitHub repository slug before piping this script to bash.
 
-set -eu
+set -e
 
-REPO_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-CHECK_ONLY=0
+REPO="${VERONICA_CODE_REPO:-}"
+BINARY_NAME="veronica"
+INSTALL_DIR="${HOME}/.local/bin"
+IS_WINDOWS=0
 
-for arg in "$@"; do
-  case "$arg" in
-    --check) CHECK_ONLY=1 ;;
-    -h|--help)
-      printf 'Usage: %s [--check]\n' "$0"
-      exit 0
-      ;;
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
+
+info() { echo -e "${BLUE}[INFO]${NC} $*"; }
+success() { echo -e "${GREEN}[SUCCESS]${NC} $*"; }
+warn() { echo -e "${YELLOW}[WARN]${NC} $*"; }
+error() { echo -e "${RED}[ERROR]${NC} $*"; exit 1; }
+
+if [ -z "$REPO" ]; then
+    error "VERONICA_CODE_REPO is required (example: owner/veronica-code)"
+fi
+
+# Detect OS and architecture
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+ARCH=$(uname -m)
+
+case "$OS" in
+    linux)
+        case "$ARCH" in
+            x86_64) TARGET="x86_64-unknown-linux-gnu"; ARTIFACT="veronica-linux-x86_64" ;;
+            aarch64|arm64) TARGET="aarch64-unknown-linux-gnu"; ARTIFACT="veronica-linux-aarch64" ;;
+            *) error "Unsupported architecture: $ARCH" ;;
+        esac
+        ;;
+    darwin)
+        case "$ARCH" in
+            x86_64) TARGET="x86_64-apple-darwin"; ARTIFACT="veronica-macos-x86_64" ;;
+            arm64) TARGET="aarch64-apple-darwin"; ARTIFACT="veronica-macos-aarch64" ;;
+            *) error "Unsupported architecture: $ARCH" ;;
+        esac
+        ;;
+    mingw*|msys*|cygwin*)
+        TARGET="x86_64-pc-windows-msvc"
+        ARTIFACT="veronica-windows-x86_64.exe"
+        IS_WINDOWS=1
+        ;;
     *)
-      printf 'Unknown option: %s\n' "$arg" >&2
-      exit 1
-      ;;
-  esac
-done
+        error "Unsupported OS: $OS"
+        ;;
+esac
 
-printf '\n  Veronica Code installer\n  ========================\n\n'
+info "Detected: $OS/$ARCH -> $TARGET ($ARTIFACT)"
 
-if ! command -v node >/dev/null 2>&1; then
-  printf '  Node.js 18 or newer is required and was not found on PATH.\n' >&2
-  printf '  Install it from https://nodejs.org and run this script again.\n\n' >&2
-  exit 1
+# Get latest release version
+info "Fetching latest release..."
+LATEST_URL="https://api.github.com/repos/${REPO}/releases/latest"
+VERSION=$(curl -fsSL "$LATEST_URL" | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": "\([^"]*\)".*/\1/')
+
+if [ -z "$VERSION" ]; then
+    error "Could not fetch latest version. Check repository: $REPO"
 fi
 
-NODE_MAJOR=$(node -p "process.versions.node.split('.')[0]")
-if [ "$NODE_MAJOR" -lt 18 ]; then
-  printf '  Node.js 18 or newer is required (found %s).\n\n' "$(node --version)" >&2
-  exit 1
+info "Latest version: $VERSION"
+
+# Download URL
+DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${VERSION}/${ARTIFACT}"
+
+# Create install directory
+mkdir -p "$INSTALL_DIR"
+
+# Download
+info "Downloading from $DOWNLOAD_URL..."
+TEMP_FILE=$(mktemp)
+curl -fsSL -o "$TEMP_FILE" "$DOWNLOAD_URL" || error "Download failed"
+
+# Make executable
+chmod +x "$TEMP_FILE"
+
+# Install
+if [ "$IS_WINDOWS" = "1" ]; then
+    INSTALLED_BINARY="$BINARY_NAME.exe"
+else
+    INSTALLED_BINARY="$BINARY_NAME"
 fi
 
-printf '  node       %s\n' "$(node --version)"
-printf '  npm        %s\n' "$(npm --version)"
-printf '  directory  %s\n\n' "$REPO_DIR"
+info "Installing to $INSTALL_DIR/$INSTALLED_BINARY..."
+mv "$TEMP_FILE" "$INSTALL_DIR/$INSTALLED_BINARY"
 
-if [ "$CHECK_ONLY" -eq 1 ]; then
-  printf '  --check requested, nothing was installed.\n\n'
-  exit 0
+# Verify
+if "$INSTALL_DIR/$INSTALLED_BINARY" --version >/dev/null 2>&1; then
+    success "Veronica Code installed successfully!"
+else
+    error "Installation verification failed"
 fi
 
-cd "$REPO_DIR"
+# Check PATH
+if [[ ":$PATH:" != *":$INSTALL_DIR:"* ]]; then
+    warn "$INSTALL_DIR is not in your PATH"
+    echo "Add this to your shell config (.bashrc, .zshrc, etc.):"
+    echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
+    echo ""
+    echo "Then reload: source ~/.bashrc (or ~/.zshrc)"
+fi
 
-printf '  Installing dependencies…\n'
-npm install --no-audit --no-fund
-
-printf '  Building…\n'
-npm run build
-
-printf '  Linking the CLI globally…\n'
-npm link
-
-# The shell completions are optional: they are only copied when the folder
-# the shell reads them from already exists. Nothing is created silently.
-install_completions() {
-  COMPLETIONS_DIR="$REPO_DIR/completions"
-  [ -d "$COMPLETIONS_DIR" ] || return 0
-
-  BASH_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
-  if [ -d "$BASH_DIR" ]; then
-    cp "$COMPLETIONS_DIR/veronica.bash" "$BASH_DIR/veronica" 2>/dev/null || true
-    printf '  bash completion  %s\n' "$BASH_DIR/veronica"
-  fi
-
-  FISH_DIR="$HOME/.config/fish/completions"
-  if [ -d "$FISH_DIR" ]; then
-    cp "$COMPLETIONS_DIR/veronica.fish" "$FISH_DIR/veronica.fish" 2>/dev/null || true
-    printf '  fish completion  %s\n' "$FISH_DIR/veronica.fish"
-  fi
-}
-
-printf '  Installing the shell completions…\n'
-install_completions
-
-printf '\n  Done. Open a new terminal (or reload your shell) and run:\n\n'
-printf '      veronica --help\n'
-printf '      veronica        # the one and only name\n\n'
-printf '  Uninstall with: npm uninstall -g veronica-code\n\n'
+echo ""
+echo "Get started:"
+echo "  export VERONICA_API_KEY=\"your-api-key\""
+echo "  cd your-project"
+echo "  veronica"
+echo ""
+echo "Inside the tool: /models lists the provider's models, /use <n> switches."
+echo ""
+echo "Config: ~/.config/veronica-code/config.toml"
