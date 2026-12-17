@@ -115,6 +115,7 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 | `/clear` | Clear the transcript |
 | `/quit` | Leave Veronica Code |
 | `/version` | Show the version and the runtime |
+| `/update` | Check for a newer release and show how to install it |
 | `/skill new <name> \| install <path\|url> \| list \| remove <name>` | Create, install or remove your own skills |
 | **API and model** | |
 | `/providers` | List every supported provider preset |

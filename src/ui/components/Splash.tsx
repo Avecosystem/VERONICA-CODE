@@ -25,6 +25,14 @@ export interface SplashProps {
   status?: string;
   /** The folder the agents work in, shown in the session card. */
   workspace?: string;
+  /**
+   * The newest published version, when it is newer than the running one.
+   *
+   * The hero then draws one extra centred line — `/update to install v…` —
+   * right under the wordmark, exactly like the release hint of the tools this
+   * one is measured against.
+   */
+  updateAvailable?: string;
 }
 
 /** The rows the border of the outer box takes. */
@@ -121,7 +129,7 @@ function cardCount(innerWidth: number): number {
  * Every candidate is scored so a taller terminal keeps the big wordmark and the
  * cards instead of trading them for a few extra blank card rows.
  */
-export function splashPlan(width: number, height: number, _hasNote = false): SplashPlan {
+export function splashPlan(width: number, height: number, _hasNote = false, hasUpdate = false): SplashPlan {
   const columns = Math.max(0, Math.floor(width));
   const rows = Math.max(0, Math.floor(height));
   const empty: SplashPlan = {
@@ -158,9 +166,12 @@ export function splashPlan(width: number, height: number, _hasNote = false): Spl
     | undefined;
 
   for (const hero of HEROES) {
-    if (hero.width > innerWidth || hero.rows > innerRows) continue;
-    const footer = innerRows - hero.rows >= 1 ? 1 : 0;
-    const cardRows = Math.max(0, innerRows - hero.rows - footer);
+    // The release hint is a hero line of its own. It is only worth a row when
+    // there is a wordmark to put it under, so the plain hero never grows.
+    const heroRows = hero.rows + (hasUpdate && hero.hero !== 'plain' ? 1 : 0);
+    if (hero.width > innerWidth || heroRows > innerRows) continue;
+    const footer = innerRows - heroRows >= 1 ? 1 : 0;
+    const cardRows = Math.max(0, innerRows - heroRows - footer);
     const possible = cardCount(innerWidth);
     const cards = cardRows >= 3 ? possible : 0;
     const score =
@@ -169,7 +180,7 @@ export function splashPlan(width: number, height: number, _hasNote = false): Spl
       Math.min(cardRows, 16) * 5 +
       hero.priority;
     if (!best || score > best.score) {
-      best = {hero, cards, footer: footer === 1, heroRows: hero.rows, cardRows, score};
+      best = {hero, cards, footer: footer === 1, heroRows, cardRows, score};
     }
   }
 
@@ -193,8 +204,8 @@ export function splashPlan(width: number, height: number, _hasNote = false): Spl
 }
 
 /** The rows the splash takes. It fills the band it is given. */
-export function splashRows(width: number, height: number, hasNote = false): number {
-  return splashPlan(width, height, hasNote).rows;
+export function splashRows(width: number, height: number, hasNote = false, hasUpdate = false): number {
+  return splashPlan(width, height, hasNote, hasUpdate).rows;
 }
 
 /** How many rows the wordmark occupies at this width. Kept for callers that ask. */
@@ -239,8 +250,19 @@ function Fact({
 }
 
 /** The wordmark, the tagline and the credit at the top of the box. */
-function Hero({plan, version}: {plan: SplashPlan; version: string}): React.ReactElement {
+function Hero({
+  plan,
+  version,
+  updateAvailable,
+}: {
+  plan: SplashPlan;
+  version: string;
+  updateAvailable?: string;
+}): React.ReactElement {
   const credit = `${APP_CREDIT} · v${version}`;
+  // The release hint sits directly under the wordmark, so the newest release is
+  // the first thing a returning user reads.
+  const release = updateAvailable ? `/update to install v${updateAvailable}` : '';
 
   if (plan.hero === 'plain') {
     return (
@@ -264,6 +286,7 @@ function Hero({plan, version}: {plan: SplashPlan; version: string}): React.React
         <Logo text="VERONICA" width={MEDIUM_ART} align="center" />
         <Box height={1} />
         <Logo text="CODE" width={MEDIUM_ART} align="center" />
+        {release ? <Text color={theme.orangeBright}>{fitText(release, MEDIUM_ART)}</Text> : null}
         <Text color={theme.muted}>{fitText(APP_TAGLINE, MEDIUM_ART)}</Text>
         <Text color={theme.faint}>{fitText(credit, MEDIUM_ART)}</Text>
       </Box>
@@ -279,6 +302,7 @@ function Hero({plan, version}: {plan: SplashPlan; version: string}): React.React
       justifyContent="center"
     >
       <Logo text="VERONICA CODE" width={WIDE_ART} align="center" />
+      {release ? <Text color={theme.orangeBright}>{fitText(release, WIDE_ART)}</Text> : null}
       <Text color={theme.muted}>{fitText(APP_TAGLINE, WIDE_ART)}</Text>
       <Text color={theme.faint}>{fitText(credit, WIDE_ART)}</Text>
     </Box>
@@ -446,10 +470,11 @@ export function Splash({
   mode,
   status,
   workspace,
+  updateAvailable,
 }: SplashProps): React.ReactElement {
   const columns = Math.max(0, Math.floor(width));
   const rows = Math.max(0, Math.floor(height));
-  const plan = splashPlan(columns, rows, Boolean(note));
+  const plan = splashPlan(columns, rows, Boolean(note), Boolean(updateAvailable));
 
   if (plan.rows === 0) return <Box height={0} />;
 
@@ -555,7 +580,7 @@ export function Splash({
       overflow="hidden"
     >
       <Box height={plan.heroRows} flexShrink={0} width={plan.innerWidth}>
-        <Hero plan={plan} version={version} />
+        <Hero plan={plan} version={version} updateAvailable={updateAvailable} />
       </Box>
       {plan.cardRows > 0 && plan.cards > 0 ? (
         <Box height={plan.cardRows} flexShrink={0} width={plan.innerWidth} flexDirection="row">

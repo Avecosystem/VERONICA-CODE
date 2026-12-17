@@ -96,6 +96,7 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 `/skills` — 命令面板 · `/status` — 提供商、模型、文件夹 · `/doctor` —
 诊断配置与连接 · `/context` — 会话上下文用量 · `/history` — 最近的提问 ·
 `/clear` — 清空对话 · `/quit` — 退出 · `/version` — 版本与运行时 ·
+`/update` — 检查新版本并显示安装方法 ·
 `/skill new <name> | install <path|url> | list | remove <name>` — 自定义技能
 
 **API 与模型：**`/providers` — 受支持的提供商 · `/provider <id|url>` —

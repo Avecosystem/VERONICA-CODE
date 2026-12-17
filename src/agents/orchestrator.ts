@@ -83,6 +83,19 @@ export interface OrchestratorOptions {
   plannerTimeoutMs?: number;
   /** How many times the first Planner turn is retried. */
   plannerRetries?: number;
+  /**
+   * How long a working turn may take before the provider is given up on.
+   *
+   * A working turn is a different animal from the intent gate: the Coder
+   * writes whole files, so its reply is long and a slow provider can take
+   * minutes to produce it. A fuse that is too short does not make a slow
+   * provider faster — it only turns a working run into "did not answer within
+   * 120s". The value is generous on purpose and shared by Coder, Reviewer and
+   * Executor; the gate keeps its own short fuse above.
+   */
+  agentTimeoutMs?: number;
+  /** How many times a working turn is retried after a transient failure. */
+  agentRetries?: number;
   commandTimeoutMs?: number;
   /**
    * The gate that asks the user which of several paths to take.
@@ -218,6 +231,8 @@ export class Orchestrator {
   private readonly plannerTurns: number;
   private readonly plannerTimeoutMs: number;
   private readonly plannerRetries: number;
+  private readonly agentTimeoutMs: number;
+  private readonly agentRetries: number;
   private readonly commandTimeoutMs: number;
   private readonly choiceGate?: ChoiceGate;
   private readonly questionGate?: QuestionGate;
@@ -267,6 +282,8 @@ export class Orchestrator {
     this.plannerTurns = options.plannerTurns ?? 2;
     this.plannerTimeoutMs = options.plannerTimeoutMs ?? 60_000;
     this.plannerRetries = options.plannerRetries ?? 1;
+    this.agentTimeoutMs = options.agentTimeoutMs ?? 300_000;
+    this.agentRetries = options.agentRetries ?? 1;
     this.commandTimeoutMs = options.commandTimeoutMs ?? 120_000;
     this.choiceGate = options.choiceGate;
     this.questionGate = options.questionGate;
@@ -501,11 +518,13 @@ export class Orchestrator {
     for (let turn = 0; turn < turnBudget; turn += 1) {
       if (this.signal?.aborted) throw new UserAbortError();
       // The first Planner turn is the intent gate, so it gets a shorter fuse.
+      // Every other turn does real work — the Coder writes files — so it gets
+      // the long one.
       const isGate = agent === 'planner' && turn === 0;
       const raw = await this.client.chat(messages, {
         signal: this.signal,
-        timeoutMs: isGate ? this.plannerTimeoutMs : undefined,
-        retries: isGate ? this.plannerRetries : undefined,
+        timeoutMs: isGate ? this.plannerTimeoutMs : this.agentTimeoutMs,
+        retries: isGate ? this.plannerRetries : this.agentRetries,
         onRetry: (info) => {
           this.emitEvent({
             type: 'log',

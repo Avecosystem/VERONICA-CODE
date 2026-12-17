@@ -27,6 +27,7 @@ import {validateEndpoint} from '../safety/endpoint.js';
 import {readTextFile, writeTextFileAtomic} from '../tools/fsTools.js';
 import {previewState, stopPreview} from '../tools/preview.js';
 import {readVersion} from '../version.js';
+import {checkForUpdate} from '../update.js';
 import {languageById, languageForPath} from '../languages/registry.js';
 import {ApprovalModal, approvalModalRows} from './components/ApprovalModal.js';
 import {BootScreen} from './components/BootScreen.js';
@@ -115,6 +116,13 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
    * replaced by the normal interface as soon as the application is ready.
    */
   const [booting, setBooting] = useState(true);
+  /**
+   * The newest published version, when one is newer than this build.
+   *
+   * Empty until the release check answers, and it stays empty when the feed is
+   * unreachable — a failed check must never change the screen.
+   */
+  const [updateAvailable, setUpdateAvailable] = useState('');
   /** Whether the caret of the prompt is lit. */
   const [caretOn, setCaretOn] = useState(true);
   const [workspacePath, setWorkspacePath] = useState(workspace);
@@ -423,6 +431,24 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
     const timer = setTimeout(() => setBooting(false), BOOT_MS);
     return () => clearTimeout(timer);
   }, [booting]);
+
+  /**
+   * Ask the release feed once, in the background.
+   *
+   * The check runs beside the banner instead of in front of it. It never
+   * throws, so a missing network simply leaves the hint off the welcome
+   * screen. `alive` keeps a late answer from setting state after the app is
+   * gone.
+   */
+  useEffect(() => {
+    let alive = true;
+    void checkForUpdate({current: VERSION}).then((status) => {
+      if (alive && status?.available) setUpdateAvailable(status.latest);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   /**
    * The blinking caret of the prompt.
@@ -2126,6 +2152,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
               mode={modeLabel?.label ?? uiMode}
               status="no API yet — type /api"
               workspace={workspacePath}
+              updateAvailable={updateAvailable || undefined}
             />
           ) : (
             <OutputPane

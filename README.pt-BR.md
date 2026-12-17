@@ -102,6 +102,7 @@ partir do código · `/skills` — paleta de comandos · `/status` — provedor,
 modelo e pasta · `/doctor` — diagnostica configuração e conexão · `/context` —
 uso de contexto da sessão · `/history` — prompts recentes · `/clear` — limpa o
 transcript · `/quit` — sai · `/version` — versão e runtime ·
+`/update` — procura uma versão nova e mostra como instalar ·
 `/skill new <name> | install <path|url> | list | remove <name>` — suas skills
 
 **API e modelo:** `/providers` — presets de provedor · `/provider <id|url>` —

@@ -238,6 +238,7 @@ def main():
         "logo.test.js",
         "round12.test.js",
         "round14.test.js",
+        "update.test.js",
     ]
     ok, summary = run_node_tests(suites)
     check("plan-file, safety, README and splash suites pass", ok, summary)

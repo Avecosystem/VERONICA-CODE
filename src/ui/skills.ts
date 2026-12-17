@@ -45,6 +45,7 @@ import {
 import {providerDisplayName, hostOf, apiIsConfigured} from './providerName.js';
 import {PRESET_SKILLS} from './skillPacks.js';
 import {syncWorkspaceDocs, docsVersion} from '../docs/syncDocs.js';
+import {checkForUpdate} from '../update.js';
 import {inspectWorkspace} from './workspacePath.js';
 import {LANGUAGES, languageById, languageTable} from '../languages/registry.js';
 import {README_LANGUAGES, readmeLanguage, translateDocument} from './readmeTranslator.js';
@@ -416,6 +417,27 @@ export const SKILLS: Skill[] = [
     run(context) {
       line(context, `veronica-code ${context.version}`);
       line(context, `node ${process.version} · ${process.platform}/${process.arch}`);
+    },
+  },
+  {
+    name: 'update',
+    description: 'Check for a newer release and show how to install it',
+    category: 'session',
+    async run(context) {
+      line(context, 'Checking for a newer release…');
+      const status = await checkForUpdate({current: context.version});
+      if (!status) {
+        line(context, 'Could not reach the release feed — check the network and try again.');
+        return;
+      }
+      if (!status.available) {
+        line(context, `Already on the latest version (v${status.current}).`);
+        return;
+      }
+      line(context, `Update available: v${status.latest} — you are running v${status.current}.`);
+      line(context, 'In your Veronica Code folder, then restart veronica:');
+      line(context, '  git pull');
+      line(context, '  ./install.sh');
     },
   },
   {
