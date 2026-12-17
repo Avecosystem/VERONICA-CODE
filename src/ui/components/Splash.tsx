@@ -1,11 +1,11 @@
 import React from 'react';
+import os from 'node:os';
+import path from 'node:path';
 import {Box, Text} from 'ink';
 import {APP_CREDIT, APP_TAGLINE, theme} from '../theme.js';
-import {LOGO_HEIGHT, logoWidth} from '../logo.js';
+import {logoWidth} from '../logo.js';
 import {fitText} from '../fit.js';
-import {MASCOT_HEIGHT, MASCOT_WIDTH} from '../mascot.js';
 import {Logo} from './Logo.js';
-import {Mascot} from './Mascot.js';
 
 export interface SplashProps {
   version: string;
@@ -27,282 +27,414 @@ export interface SplashProps {
   workspace?: string;
 }
 
-/** The columns the border of the box takes. */
-const BORDER_COLUMNS = 2;
-/** The columns the padding inside the border takes. */
-const PADDING_COLUMNS = 2;
-/** The rows the border of the box takes. */
+/** The rows the border of the outer box takes. */
 const BORDER_ROWS = 2;
-/** The gap between the wordmark and the mascot. */
-const GAP = 1;
+/** The columns the border of the outer box takes. */
+const BORDER_COLUMNS = 2;
+/** The columns the padding of the outer box takes. */
+const PADDING_COLUMNS = 2;
+/** The columns and rows one inner card loses to its own border. */
+const CARD_BORDER = 2;
+/** The columns the card padding takes. */
+const CARD_PADDING = 2;
 
 /** The width the one-line wordmark takes. */
 const WIDE_ART = logoWidth('VERONICA CODE');
-/** The width the one-line wordmark needs, with a spare column. */
-const WIDE_WIDTH = WIDE_ART + 1;
-/** The width the stacked wordmark takes — "VERONICA" is 47 columns wide. */
+/** The width "VERONICA" takes. */
 const MEDIUM_ART = logoWidth('VERONICA');
-/** The width the stacked wordmark needs, with a spare column. */
-const MEDIUM_WIDTH = MEDIUM_ART + 1;
+/** The columns the session card needs before it is worth showing. */
+const MIN_SESSION_CARD = 20;
 
-/** The columns the information line needs at the very least. */
-const MIN_INFO_WIDTH = 28;
-/** The columns the credit needs at the very least. */
-const MIN_CREDIT_WIDTH = 8;
-/** The columns the note about the model needs at the very least. */
-const MIN_NOTE_WIDTH = 12;
-/** The columns the left column needs when the mascot stands next to it. */
-const MIN_LEFT_WITH_MASCOT = 12;
+/** The rows the one-line hero takes: the wordmark, the tagline, the credit. */
+const WIDE_HERO_ROWS = 7;
+/** The rows the stacked hero takes: VERONICA, a blank, CODE, the tagline, the credit. */
+const STACKED_HERO_ROWS = 13;
 
-/** The wordmark the splash shows. */
-export type SplashArt = 'wide' | 'stacked' | 'plain';
+/** The wordmark form the hero uses. */
+export type SplashHero = 'wide' | 'stacked' | 'plain';
 
-/**
- * How many rows the wordmark occupies at this width.
- *
- * Wide terminals get the single line, medium ones the two stacked words and
- * narrow ones a single line of text.
- */
-export function logoRows(width: number): number {
-  if (width >= WIDE_WIDTH) return LOGO_HEIGHT;
-  if (width >= MEDIUM_WIDTH) return LOGO_HEIGHT * 2 + 1;
-  return 1;
-}
-
-/** The rows the wordmark takes in the box. */
-function artRows(art: SplashArt): number {
-  if (art === 'wide') return LOGO_HEIGHT;
-  if (art === 'stacked') return LOGO_HEIGHT * 2 + 1;
-  return 1;
-}
-
-/** The columns the wordmark takes in the box. */
-function artWidth(art: SplashArt): number {
-  if (art === 'wide') return WIDE_ART;
-  if (art === 'stacked') return MEDIUM_ART;
-  return 1;
-}
-
-/** What the box shows. */
+/** What the welcome screen shows at a given terminal size. */
 export interface SplashPlan {
-  /** Which wordmark is drawn. */
-  art: SplashArt;
-  /** Whether the mascot stands at the side of the box. */
-  mascot: boolean;
-  /** Whether the slash mark is drawn. */
-  slash: boolean;
-  /** Whether the API, model and mode line is drawn. */
-  info: boolean;
-  /** Whether the note about the model is drawn. */
-  note: boolean;
-  /** Whether the credit line is drawn. */
-  credit: boolean;
-  /** Whether the box has a border. */
+  /** Whether the outer box has a border. */
   bordered: boolean;
-  /** The rows inside the border. */
-  contentRows: number;
-  /** The exact number of rows the splash draws, the border included. */
+  /** Which wordmark arrangement the hero uses. */
+  hero: SplashHero;
+  /** How many information cards fit under the hero (0–3). */
+  cards: number;
+  /** Whether the one-line hint sits at the bottom of the box. */
+  footer: boolean;
+  /** The exact number of rows the splash draws. */
   rows: number;
+  /** The terminal columns the splash was measured for. */
+  columns: number;
+  /** The columns inside the outer border and padding. */
+  innerWidth: number;
+  /** The rows the hero occupies inside the border. */
+  heroRows: number;
+  /** The rows the information cards occupy inside the border. */
+  cardRows: number;
+  /** The rows the footer occupies inside the border (0 or 1). */
+  footerRows: number;
+}
+
+interface HeroChoice {
+  hero: SplashHero;
+  rows: number;
+  width: number;
+  priority: number;
 }
 
 /**
- * The extras of the box, in the order they are given up.
+ * The hero arrangements, the widest and tallest first.
  *
- * A short terminal keeps the slash and the wordmark for as long as possible:
- * the mascot goes first (it is the tallest part), then the note about the
- * model, then the credit and then the information line.
+ * `wide` puts the one-line wordmark above the tagline and the credit; `stacked`
+ * puts VERONICA over CODE for a narrower terminal; `plain` is the last thing
+ * left on a very small one. The welcome screen carries no picture of any kind:
+ * the wordmark is the whole mark.
  */
-const EXTRAS: ReadonlyArray<{slash: boolean; info: boolean; note: boolean; credit: boolean}> = [
-  {slash: true, info: true, note: true, credit: true},
-  {slash: true, info: true, note: false, credit: true},
-  {slash: true, info: true, note: false, credit: false},
-  {slash: true, info: false, note: false, credit: false},
-  {slash: false, info: false, note: false, credit: false},
+const HEROES: readonly HeroChoice[] = [
+  {hero: 'wide', rows: WIDE_HERO_ROWS, width: WIDE_ART, priority: 100},
+  {hero: 'stacked', rows: STACKED_HERO_ROWS, width: MEDIUM_ART, priority: 60},
+  {hero: 'plain', rows: 1, width: 12, priority: 10},
 ];
 
 /**
- * The rows the left column of the box takes.
+ * How many cards fit side by side in a width.
  *
- * The slash mark sits in its own row with a gap under it, the information line
- * gets a gap above it, the note about the model and the credit follow it.
+ * Three cards need about 76 columns inside the border; two need about 52; a
+ * single card needs 20. The session card is never dropped when the terminal
+ * can hold it at all.
  */
-function leftRows(plan: {
-  art: SplashArt;
-  slash: boolean;
-  info: boolean;
-  note: boolean;
-  credit: boolean;
-}): number {
-  let rows = artRows(plan.art);
-  if (plan.slash) rows += 2;
-  if (plan.info) rows += 2;
-  if (plan.note) rows += 1;
-  if (plan.credit) rows += 1;
-  return rows;
+function cardCount(innerWidth: number): number {
+  if (innerWidth >= 76) return 3;
+  if (innerWidth >= 52) return 2;
+  if (innerWidth >= MIN_SESSION_CARD) return 1;
+  return 0;
 }
 
 /**
- * The plan of the splash.
+ * The layout of the welcome box for a terminal size.
  *
- * The caller reserves `rows` rows and the splash draws exactly those rows, so
- * the two can never disagree: when the terminal is too short the splash gives
- * up the mascot first, then the credit, then the information line and finally
- * the big wordmark, until everything fits in the height it was given. A
- * terminal that is too narrow for a part leaves that part out instead of
- * letting it wrap — a wrapped line would push the prompt card off the screen.
+ * The splash fills the transcript band exactly: `rows` is always the height it
+ * was given (or 0 for an empty band). The hero is chosen first, then the cards
+ * take whatever rows remain, and the one-line hint is kept when there is room.
+ * Every candidate is scored so a taller terminal keeps the big wordmark and the
+ * cards instead of trading them for a few extra blank card rows.
  */
-export function splashPlan(width: number, height: number, hasNote = false): SplashPlan {
+export function splashPlan(width: number, height: number, _hasNote = false): SplashPlan {
   const columns = Math.max(0, Math.floor(width));
-  const available = Math.max(0, Math.floor(height));
-  const content = columns - BORDER_COLUMNS - PADDING_COLUMNS;
-
+  const rows = Math.max(0, Math.floor(height));
   const empty: SplashPlan = {
-    art: 'plain',
-    mascot: false,
-    slash: false,
-    info: false,
-    note: false,
-    credit: false,
     bordered: false,
-    contentRows: 0,
+    hero: 'plain',
+    cards: 0,
+    footer: false,
     rows: 0,
+    columns,
+    innerWidth: columns,
+    heroRows: 0,
+    cardRows: 0,
+    footerRows: 0,
   };
+  if (columns <= 0 || rows <= 0) return empty;
 
-  if (available <= 0 || content <= 0) return empty;
-
-  // A terminal that is too short for a border gets a single plain line.
-  if (available < BORDER_ROWS + 1) {
-    return {...empty, bordered: false, contentRows: 1, rows: 1};
+  // A box with a border needs at least three rows and twelve columns.
+  if (rows < BORDER_ROWS + 1 || columns < 12) {
+    return {...empty, rows, innerWidth: columns, heroRows: Math.min(rows, 2)};
   }
 
-  // The mascot comes first: it is the artwork the session belongs to. The
-  // wordmark can be stacked when the two do not fit side by side, and it is
-  // the last thing that is given up — the user froze it for good.
-  // We score each candidate so a taller terminal keeps the mascot instead of
-  // trading it for a few extra blank filler rows.
+  const innerRows = rows - BORDER_ROWS;
+  const innerWidth = Math.max(1, columns - BORDER_COLUMNS - PADDING_COLUMNS);
+
   let best:
     | {
-        art: SplashArt;
-        mascot: boolean;
-        slash: boolean;
-        info: boolean;
-        note: boolean;
-        credit: boolean;
-        contentRows: number;
-        rows: number;
+        hero: HeroChoice;
+        cards: number;
+        footer: boolean;
+        heroRows: number;
+        cardRows: number;
         score: number;
       }
     | undefined;
 
-  for (const mascot of [true, false]) {
-    for (const art of ['wide', 'stacked', 'plain'] as SplashArt[]) {
-      for (const extras of EXTRAS) {
-        // The note about the model only gets a row when there is a note.
-        const wanted = {...extras, note: extras.note && hasNote};
-        const left = content - (mascot ? GAP + MASCOT_WIDTH : 0);
-        if (mascot && left < MIN_LEFT_WITH_MASCOT) continue;
-        if (left < artWidth(art)) continue;
-        if (wanted.info && left < MIN_INFO_WIDTH) continue;
-        if (wanted.note && left < MIN_NOTE_WIDTH) continue;
-        if (wanted.credit && left < MIN_CREDIT_WIDTH) continue;
-        const leftCount = leftRows({art, ...wanted});
-        const minContentRows = Math.max(leftCount, mascot ? MASCOT_HEIGHT : 0);
-        const minRows = minContentRows + BORDER_ROWS;
-        if (minRows > available) continue;
-
-        // Prefer plans that use more of the available height.
-        // The mascot is the tallest element and should be kept as long as possible.
-        const score =
-          (mascot ? 1000 : 0) +
-          (wanted.slash ? 100 : 0) +
-          (wanted.info ? 50 : 0) +
-          (wanted.note ? 20 : 0) +
-          (wanted.credit ? 10 : 0) +
-          (art === 'wide' ? 30 : art === 'stacked' ? 20 : 0) +
-          Math.min(available - minRows, 16) * 5;
-
-        if (!best || score > best.score) {
-          // Use the full available inner height for contentRows so filler expands
-          best = {art, mascot, ...wanted, contentRows: available - BORDER_ROWS, rows: available, score};
-        }
-      }
+  for (const hero of HEROES) {
+    if (hero.width > innerWidth || hero.rows > innerRows) continue;
+    const footer = innerRows - hero.rows >= 1 ? 1 : 0;
+    const cardRows = Math.max(0, innerRows - hero.rows - footer);
+    const possible = cardCount(innerWidth);
+    const cards = cardRows >= 3 ? possible : 0;
+    const score =
+      (cards > 0 ? 1000 : 0) +
+      cards * 100 +
+      Math.min(cardRows, 16) * 5 +
+      hero.priority;
+    if (!best || score > best.score) {
+      best = {hero, cards, footer: footer === 1, heroRows: hero.rows, cardRows, score};
     }
   }
 
-  if (best) {
-    return {...best, bordered: true};
+  if (!best) {
+    // Nothing but the plain line fits: keep the height, drop the decoration.
+    return {...empty, bordered: true, rows, innerWidth, heroRows: 1, hero: 'plain'};
   }
 
-  // Nothing fits: the smallest bordered box there is — the plain name alone.
-  const smallest = {
-    art: 'plain' as SplashArt,
-    mascot: false,
-    slash: false,
-    info: false,
-    note: false,
-    credit: false,
+  return {
+    bordered: true,
+    hero: best.hero.hero,
+    cards: best.cards,
+    footer: best.footer,
+    rows,
+    columns,
+    innerWidth,
+    heroRows: best.heroRows,
+    cardRows: best.cardRows,
+    footerRows: best.footer ? 1 : 0,
   };
-  const contentRows = leftRows(smallest);
-  return {...smallest, bordered: true, contentRows, rows: contentRows + BORDER_ROWS};
 }
 
-/**
- * The exact number of rows the splash occupies.
- *
- * The caller reserves exactly this many rows, so the splash can never push
- * the prompt card or the approval dialog off the bottom of the terminal.
- */
+/** The rows the splash takes. It fills the band it is given. */
 export function splashRows(width: number, height: number, hasNote = false): number {
   return splashPlan(width, height, hasNote).rows;
 }
 
-/** The three pieces of information inside the box. */
-interface InfoParts {
-  api: string;
-  model: string;
-  mode: string;
+/** How many rows the wordmark occupies at this width. Kept for callers that ask. */
+export function logoRows(width: number): number {
+  if (width >= WIDE_ART + 1) return 5;
+  if (width >= MEDIUM_ART + 1) return 11;
+  return 1;
 }
 
-/** The columns the information line takes. */
-function infoWidth(parts: InfoParts): number {
+function displayWorkspace(workspace: string | undefined): string {
+  if (!workspace) return 'the current folder';
+  const home = os.homedir();
+  if (workspace === home) return '~';
+  if (workspace.startsWith(`${home}${path.sep}`)) return `~${workspace.slice(home.length)}`;
+  return workspace;
+}
+
+function fit(value: string, width: number): string {
+  return fitText(value, Math.max(0, width));
+}
+
+/** One `label value` line inside a card. */
+function Fact({
+  label,
+  value,
+  width,
+  strong = false,
+}: {
+  label: string;
+  value: string;
+  width: number;
+  strong?: boolean;
+}): React.ReactElement {
+  const labelText = label.padEnd(10, ' ');
+  const valueWidth = Math.max(1, width - labelText.length);
   return (
-    'API '.length +
-    parts.api.length +
-    '  ·  Model '.length +
-    parts.model.length +
-    '  ·  Mode '.length +
-    parts.mode.length
+    <Box width={width}>
+      <Text color={theme.faint}>{labelText}</Text>
+      <Text color={strong ? theme.orangeBright : theme.text}>{fit(value, valueWidth)}</Text>
+    </Box>
   );
 }
 
-/**
- * Cut the information line to the width of the box.
- *
- * The model gives way first — it is the longest and the least important — then
- * the name of the API and last the mode.
- */
-function fitInfo(api: string, model: string, mode: string, width: number): InfoParts {
-  const parts: InfoParts = {api, model, mode};
+/** The wordmark, the tagline and the credit at the top of the box. */
+function Hero({plan, version}: {plan: SplashPlan; version: string}): React.ReactElement {
+  const credit = `${APP_CREDIT} · v${version}`;
 
-  if (infoWidth(parts) > width) {
-    parts.model = fitText(parts.model, Math.max(0, width - infoWidth({...parts, model: ''})));
+  if (plan.hero === 'plain') {
+    return (
+      <Box width={plan.innerWidth} height={plan.heroRows} alignItems="center" justifyContent="center">
+        <Text bold color={theme.orangeBright}>
+          {fitText(`VERONICA CODE v${version}`, plan.innerWidth)}
+        </Text>
+      </Box>
+    );
   }
-  if (infoWidth(parts) > width) {
-    parts.api = fitText(parts.api, Math.max(0, width - infoWidth({...parts, api: ''})));
+
+  if (plan.hero === 'stacked') {
+    return (
+      <Box
+        width={plan.innerWidth}
+        height={plan.heroRows}
+        flexDirection="column"
+        alignItems="center"
+        justifyContent="center"
+      >
+        <Logo text="VERONICA" width={MEDIUM_ART} align="center" />
+        <Box height={1} />
+        <Logo text="CODE" width={MEDIUM_ART} align="center" />
+        <Text color={theme.muted}>{fitText(APP_TAGLINE, MEDIUM_ART)}</Text>
+        <Text color={theme.faint}>{fitText(credit, MEDIUM_ART)}</Text>
+      </Box>
+    );
   }
-  if (infoWidth(parts) > width) {
-    parts.mode = fitText(parts.mode, Math.max(0, width - infoWidth({...parts, mode: ''})));
-  }
-  return parts;
+
+  return (
+    <Box
+      width={plan.innerWidth}
+      height={plan.heroRows}
+      flexDirection="column"
+      alignItems="center"
+      justifyContent="center"
+    >
+      <Logo text="VERONICA CODE" width={WIDE_ART} align="center" />
+      <Text color={theme.muted}>{fitText(APP_TAGLINE, WIDE_ART)}</Text>
+      <Text color={theme.faint}>{fitText(credit, WIDE_ART)}</Text>
+    </Box>
+  );
+}
+
+/** The session card: what the app is pointed at. */
+function SessionCard({
+  width,
+  height,
+  api,
+  model,
+  mode,
+  workspace,
+  note,
+}: {
+  width: number;
+  height: number;
+  api: string;
+  model: string;
+  mode: string;
+  workspace: string;
+  note: string;
+}): React.ReactElement {
+  const contentWidth = Math.max(1, width - CARD_BORDER - CARD_PADDING);
+  const lines: React.ReactElement[] = [
+    <Fact key="api" label="API" value={api} width={contentWidth} strong />,
+    <Fact key="model" label="MODEL" value={model} width={contentWidth} />,
+    <Fact key="mode" label="MODE" value={mode} width={contentWidth} />,
+    <Fact key="workspace" label="FOLDER" value={workspace} width={contentWidth} />,
+    <Fact key="plan" label="PLANS" value=".veronica/plans/" width={contentWidth} />,
+  ];
+  if (note) lines.push(<Fact key="note" label="NOTE" value={note} width={contentWidth} />);
+  const contentRows = Math.max(0, height - CARD_BORDER);
+  const visible = lines.slice(0, Math.max(0, contentRows - 1));
+  return (
+    <Box
+      width={width}
+      height={height}
+      borderStyle="round"
+      borderColor={theme.borderDim}
+      paddingX={1}
+      flexDirection="column"
+      overflow="hidden"
+    >
+      <Text bold color={theme.orangeBright}>
+        {fitText('SESSION', contentWidth)}
+      </Text>
+      {visible}
+    </Box>
+  );
+}
+
+/** The pipeline card: what the four agents do. */
+function PipelineCard({width, height}: {width: number; height: number}): React.ReactElement {
+  const contentWidth = Math.max(1, width - CARD_BORDER - CARD_PADDING);
+  const agents: Array<[string, string, string]> = [
+    ['◐', 'Planner', 'reads, asks, writes the plan'],
+    ['○', 'Coder', 'implements every plan step'],
+    ['○', 'Reviewer', 'checks the result'],
+    ['○', 'Executor', 'tests and repairs'],
+  ];
+  const rows = agents.map(([glyph, name, role]) => (
+    <Box key={name} width={contentWidth}>
+      <Text color={theme.orangeBright}>{`${glyph} `}</Text>
+      <Text color={theme.text}>{name.padEnd(9, ' ')}</Text>
+      <Text color={theme.faint}>{fit(role, contentWidth - 11)}</Text>
+    </Box>
+  ));
+  const hint = (
+    <Text key="hint" color={theme.faint}>
+      {fitText('every write waits for your y', contentWidth)}
+    </Text>
+  );
+  const contentRows = Math.max(0, height - CARD_BORDER);
+  const visible = [rows, hint].flat().slice(0, Math.max(0, contentRows - 1));
+  return (
+    <Box
+      width={width}
+      height={height}
+      borderStyle="round"
+      borderColor={theme.borderDim}
+      paddingX={1}
+      flexDirection="column"
+      overflow="hidden"
+    >
+      <Text bold color={theme.orangeBright}>
+        {fitText('PIPELINE', contentWidth)}
+      </Text>
+      {visible}
+    </Box>
+  );
+}
+
+/** The commands card: the handful of slash commands a new user needs. */
+function CommandsCard({width, height}: {width: number; height: number}): React.ReactElement {
+  const contentWidth = Math.max(1, width - CARD_BORDER - CARD_PADDING);
+  const commands: Array<[string, string]> = [
+    ['/web', 'build a responsive website'],
+    ['/site', 'alias of /web'],
+    ['/app', 'build a web application'],
+    ['/uiux', 'audit the interface'],
+    ['/integrate', 'connect an API'],
+    ['/fix', 'reproduce and fix a bug'],
+    ['/init', 'write AGENTS.md'],
+    ['/workspace', 'switch the folder'],
+    ['/model', 'pick a model'],
+    ['/api', 'set the key'],
+  ];
+  const lines = commands.map(([command, detail]) => (
+    <Box key={command} width={contentWidth}>
+      <Text color={theme.orangeBright}>{command.padEnd(11, ' ')}</Text>
+      <Text color={theme.faint}>{fit(detail, contentWidth - 11)}</Text>
+    </Box>
+  ));
+  const contentRows = Math.max(0, height - CARD_BORDER);
+  const visible = lines.slice(0, Math.max(0, contentRows - 1));
+  return (
+    <Box
+      width={width}
+      height={height}
+      borderStyle="round"
+      borderColor={theme.borderDim}
+      paddingX={1}
+      flexDirection="column"
+      overflow="hidden"
+    >
+      <Text bold color={theme.orangeBright}>
+        {fitText('COMMANDS', contentWidth)}
+      </Text>
+      {visible}
+    </Box>
+  );
+}
+
+/** Split the inner width into `count` cards with one blank column between. */
+function cardWidths(innerWidth: number, count: number): number[] {
+  if (count <= 0) return [];
+  if (count === 1) return [innerWidth];
+  const gaps = count - 1;
+  const each = Math.max(1, Math.floor((innerWidth - gaps) / count));
+  const widths = Array.from({length: count}, () => each);
+  const remainder = innerWidth - each * count - gaps;
+  if (remainder > 0) widths[0] = (widths[0] ?? 0) + remainder;
+  return widths;
 }
 
 /**
  * The welcome screen.
  *
- * A box in the style of the other coding CLIs: the mascot stands at the side,
- * the slash mark sits in the middle, the big VERONICA CODE wordmark is below
- * it and the small facts — the API, the model and the mode — sit at the bottom
- * of the box. The header stays above it and the prompt card below it.
+ * It fills the transcript band: the rainbow `VERONICA CODE` wordmark, the
+ * tagline and the credit at the top, the session, pipeline and command cards in
+ * the middle, and a one-line hint at the bottom. There is no picture of any
+ * kind — the wordmark is the whole mark. On short or narrow terminals the cards
+ * go first, then the wordmark form — nothing is ever drawn wider or taller than
+ * the band it was given.
  */
 export function Splash({
   version,
@@ -316,136 +448,126 @@ export function Splash({
   workspace,
 }: SplashProps): React.ReactElement {
   const columns = Math.max(0, Math.floor(width));
-  const plan = splashPlan(columns, height, Boolean(note?.trim()));
+  const rows = Math.max(0, Math.floor(height));
+  const plan = splashPlan(columns, rows, Boolean(note));
 
-  if (plan.rows === 0) {
-    return <Box flexDirection="column" />;
-  }
+  if (plan.rows === 0) return <Box height={0} />;
 
-  const content = columns - BORDER_COLUMNS - PADDING_COLUMNS;
-  const left = content - (plan.mascot ? GAP + MASCOT_WIDTH : 0);
+  const apiValue = api?.trim() ? api.trim() : status?.trim() ? status.trim() : 'not set';
+  const modelValue = model?.trim() ? model.trim() : 'not set';
+  const modeValue = mode?.trim() ? mode.trim() : 'Build';
+  const noteText = note?.trim() ?? '';
+  const workspaceText = displayWorkspace(workspace);
 
-  // A terminal that is too short for a border gets one plain line.
   if (!plan.bordered) {
+    const plain = `VERONICA CODE v${version}`;
+    const second = APP_TAGLINE;
+    const help = fitText('type / for commands · shift+tab mode', columns);
+    const lines: string[] = [];
+    for (let index = 0; index < rows; index += 1) {
+      if (index === 0) lines.push(fitText(plain, columns));
+      else if (index === 1) lines.push(fitText(second, columns));
+      else if (index === rows - 1) lines.push(help);
+      else lines.push(' ');
+    }
     return (
-      <Box width={columns} flexDirection="column" alignItems="center">
-        <Text bold color={theme.orangeBright}>
-          {fitText(`VERONICA CODE v${version}`, columns)}
-        </Text>
+      <Box
+        width={columns}
+        height={rows}
+        flexDirection="column"
+        alignItems="center"
+        overflow="hidden"
+      >
+        {lines.map((line, index) => (
+          <Text key={index} bold={index === 0} color={index === 0 ? theme.orangeBright : theme.faint}>
+            {line || ' '}
+          </Text>
+        ))}
       </Box>
     );
   }
 
-  const info = fitInfo(
-    api?.trim() ? api.trim() : status?.trim() ? status.trim() : 'not set',
-    model?.trim() ? model.trim() : 'not set',
-    mode?.trim() ? mode.trim() : 'Build',
-    left,
-  );
-
-  // The left column of the box. It is filled row by row so the number of rows
-  // it takes is known before anything is drawn.
-  const rows: React.ReactElement[] = [];
-
-  if (plan.slash) {
-    rows.push(
-      <Box key="slash" width={left} flexDirection="column" alignItems="center">
-        <Text bold color={theme.orangeBright}>
-          /
-        </Text>
-      </Box>,
-    );
-    rows.push(<Box key="slash-gap" height={1} />);
+  const widths = cardWidths(plan.innerWidth, plan.cards);
+  const cards: React.ReactElement[] = [];
+  if (plan.cards > 0) {
+    const cardRows = plan.cardRows;
+    const first = widths[0] ?? plan.innerWidth;
+    if (plan.cards === 1) {
+      cards.push(
+        <SessionCard
+          key="session"
+          width={first}
+          height={cardRows}
+          api={apiValue}
+          model={modelValue}
+          mode={modeValue}
+          workspace={workspaceText}
+          note={noteText}
+        />,
+      );
+    } else if (plan.cards === 2) {
+      cards.push(
+        <SessionCard
+          key="session"
+          width={first}
+          height={cardRows}
+          api={apiValue}
+          model={modelValue}
+          mode={modeValue}
+          workspace={workspaceText}
+          note={noteText}
+        />,
+        <Box key="gap" width={1} />,
+        <CommandsCard key="commands" width={widths[1] ?? first} height={cardRows} />,
+      );
+    } else {
+      cards.push(
+        <SessionCard
+          key="session"
+          width={first}
+          height={cardRows}
+          api={apiValue}
+          model={modelValue}
+          mode={modeValue}
+          workspace={workspaceText}
+          note={noteText}
+        />,
+        <Box key="gap-1" width={1} />,
+        <PipelineCard key="pipeline" width={widths[1] ?? first} height={cardRows} />,
+        <Box key="gap-2" width={1} />,
+        <CommandsCard key="commands" width={widths[2] ?? first} height={cardRows} />,
+      );
+    }
   }
 
-  // The wordmark is centred by hand: the block art is a row of coloured
-  // characters, and Ink does not measure that as a centred child.
-  const artPadding = Math.max(0, Math.floor((left - artWidth(plan.art)) / 2));
-
-  if (plan.art === 'wide') {
-    rows.push(
-      <Box key="art" marginLeft={artPadding} width={left - artPadding}>
-        <Logo text="VERONICA CODE" width={left - artPadding} align="left" />
-      </Box>,
-    );
-  } else if (plan.art === 'stacked') {
-    const namePadding = Math.max(0, Math.floor((left - logoWidth('VERONICA')) / 2));
-    const codePadding = Math.max(0, Math.floor((left - logoWidth('CODE')) / 2));
-    rows.push(
-      <Box key="art" width={left} flexDirection="column">
-        <Box marginLeft={namePadding} width={left - namePadding}>
-          <Logo text="VERONICA" width={left - namePadding} align="left" />
-        </Box>
-        <Box height={1} />
-        <Box marginLeft={codePadding} width={left - codePadding}>
-          <Logo text="CODE" width={left - codePadding} align="left" />
-        </Box>
-      </Box>,
-    );
-  } else {
-    rows.push(
-      <Box key="art" width={left} flexDirection="column" alignItems="center">
-        <Text bold color={theme.orangeBright}>
-          {fitText(`VERONICA CODE v${version}`, left)}
-        </Text>
-      </Box>,
-    );
-  }
-
-  // The gap that pushes the information and the credit to the bottom of the
-  // box, so the mascot and the facts share the same last row.
-  const filler = plan.contentRows - leftRows(plan);
-  for (let index = 0; index < filler; index += 1) {
-    rows.push(<Box key={`filler-${index}`} height={1} />);
-  }
-
-  if (plan.info) {
-    rows.push(<Box key="info-gap" height={1} />);
-    rows.push(
-      <Box key="info" width={left}>
-        <Text color={theme.faint}>API </Text>
-        <Text color={theme.orangeBright}>{info.api}</Text>
-        <Text color={theme.faint}>  ·  Model </Text>
-        <Text color={theme.text}>{info.model}</Text>
-        <Text color={theme.faint}>  ·  Mode </Text>
-        <Text color={theme.text}>{info.mode}</Text>
-      </Box>,
-    );
-  }
-
-  if (plan.note) {
-    rows.push(
-      <Box key="note" width={left}>
-        <Text color={theme.faint}>{fitText(note?.trim() ?? '', left)}</Text>
-      </Box>,
-    );
-  }
-
-  if (plan.credit) {
-    rows.push(
-      <Box key="credit" width={left}>
-        <Text color={theme.faint}>
-          {fitText(`${APP_CREDIT} · ${APP_TAGLINE} · v${version}`, left)}
-        </Text>
-      </Box>,
-    );
-  }
+  const credit = fit(`v${version} · ${APP_CREDIT}`, Math.min(42, plan.innerWidth));
+  const hintWidth = Math.max(0, plan.innerWidth - credit.length - 1);
+  const hint = fitText('type a task below · / commands · shift+tab mode · ctrl+p palette', hintWidth);
 
   return (
-    <Box flexDirection="column" width={columns} borderStyle="round" borderColor={theme.border} paddingX={1}>
-      <Box flexDirection="row" width={content}>
-        <Box flexDirection="column" width={left}>
-          {rows}
-        </Box>
-        {plan.mascot && (
-          <Box width={GAP} />
-        )}
-        {plan.mascot && (
-          <Box width={MASCOT_WIDTH} height={plan.contentRows} flexDirection="column" justifyContent="center">
-            <Mascot height={MASCOT_HEIGHT} />
-          </Box>
-        )}
+    <Box
+      width={columns}
+      height={rows}
+      borderStyle="round"
+      borderColor={theme.border}
+      paddingX={1}
+      flexDirection="column"
+      overflow="hidden"
+    >
+      <Box height={plan.heroRows} flexShrink={0} width={plan.innerWidth}>
+        <Hero plan={plan} version={version} />
       </Box>
+      {plan.cardRows > 0 && plan.cards > 0 ? (
+        <Box height={plan.cardRows} flexShrink={0} width={plan.innerWidth} flexDirection="row">
+          {cards}
+        </Box>
+      ) : null}
+      {plan.footer ? (
+        <Box height={1} flexShrink={0} width={plan.innerWidth} justifyContent="space-between">
+          <Text color={theme.faint}>{hint}</Text>
+          <Text color={theme.faint}>{credit}</Text>
+        </Box>
+      ) : null}
     </Box>
   );
 }

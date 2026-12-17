@@ -2,10 +2,10 @@
  * Round fourteen — the welcome box, the workspace flag and the folder that is
  * never asked about.
  *
- * Round sixteen changed the box again: the character picture is gone, the
- * cloud and the rainbow wordmark stand at the top, and the rest of the band is
- * filled with session, pipeline and command cards. The folder rules from
- * round fourteen are unchanged and stay locked here.
+ * The box carries no picture at all now: the rainbow `VERONICA CODE` wordmark
+ * stands at the top, and the rest of the band is filled with the session,
+ * pipeline and command cards. The folder rules from round fourteen are
+ * unchanged and stay locked here.
  */
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
@@ -48,38 +48,36 @@ function readSource(relative: string): string {
   return readFileSync(path.join(repoRoot, relative), 'utf8');
 }
 
-test('the box fills the band with the mascot, slash and wordmark', () => {
+test('the box fills the band with the wordmark and the cards', () => {
   const plan = splashPlan(120, 40, true);
 
   assert.equal(plan.bordered, true, 'the box keeps its border');
-  assert.equal(plan.art, 'wide', 'the one-line wordmark fits');
-  assert.equal(plan.mascot, true, 'the mascot stands at the side');
-  assert.equal(plan.slash, true, 'the slash mark is drawn');
-  assert.equal(plan.info, true, 'the info line is drawn');
-  assert.equal(plan.note, true, 'the model note is drawn');
-  assert.equal(plan.credit, true, 'the credit line is drawn');
+  assert.equal(plan.hero, 'wide', 'the one-line wordmark fits');
+  assert.equal(plan.cards, 3, 'all three cards fit');
+  assert.equal(plan.footer, true, 'the one-line hint is drawn');
   assert.equal(plan.rows, 40, 'the box fills the band');
-  assert.equal(plan.contentRows + 2, 40, 'the rows add up');
+  assert.equal(plan.heroRows + plan.cardRows + plan.footerRows + 2, 40, 'the rows add up');
 });
 
-test('the mascot is drawn and the old cloud picture is not imported', () => {
+test('the box draws the wordmark and imports no picture', () => {
   const source = readSource('src/ui/components/Splash.tsx');
-  assert.ok(!/CloudMark|cloud/.test(source), 'the cloud picture is gone from the box');
-  assert.ok(/Mascot|mascot/.test(source), 'the mascot is imported');
+  assert.ok(!/CloudMark|cloud/i.test(source), 'the cloud picture is gone from the box');
+  assert.ok(!/Mascot|mascot/.test(source), 'no character picture is imported');
   const lines = splashLines(120, 40);
-  assert.ok(lines.some((line) => line.includes('▀') || line.includes('▄')), 'the mascot has ink in it');
+  assert.ok(lines.some((line) => line.includes('█')), 'the wordmark has ink in it');
   assert.ok(
-    lines.some((line) => line.includes('API') && line.includes('Model') && line.includes('Mode')),
-    'the info line is present',
+    !lines.some((line) => line.includes('▀') || line.includes('▄')),
+    'no half-block picture is drawn',
   );
+  assert.ok(lines.some((line) => line.includes('COMMANDS')), 'the commands card is present');
 });
 
-test('the session info shows the API, model and mode', () => {
+test('the session card shows the API, model and mode', () => {
   const lines = splashLines(120, 40);
   const text = lines.join('\n');
   assert.match(text, /API\s+NVIDIA NIM/);
-  assert.match(text, /Model\s+minimaxai\/minimax-m3\.1/);
-  assert.match(text, /Mode\s+Build/);
+  assert.match(text, /MODEL\s+minimaxai\/minimax-m3/);
+  assert.match(text, /MODE\s+Build/);
   assert.ok(lines.some((line) => line.includes('context 128k')), 'the model note is shown');
   assert.ok(lines.some((line) => line.includes('Av Ecosystem')), 'the credit is shown');
 });
@@ -104,22 +102,19 @@ test('the welcome box draws exactly the rows and columns it was given', () => {
   }
 });
 
-test('a narrow terminal stacks the wordmark and keeps the mascot', () => {
-  const plan = splashPlan(80, 40);
-  assert.equal(plan.art, 'stacked', 'the two-line wordmark fits');
-  assert.equal(plan.mascot, true, 'the mascot still fits');
-  const lines = splashLines(80, 40);
-  assert.ok(lines.some((line) => line.includes('VERONICA') || line.includes('▀') || line.includes('▄')), 'the wordmark and mascot are drawn');
+test('a medium terminal stacks the wordmark and keeps the cards', () => {
+  const plan = splashPlan(60, 40);
+  assert.equal(plan.hero, 'stacked', 'the two-line wordmark fits');
+  assert.equal(plan.cards, 2, 'two cards fit');
+  const lines = splashLines(60, 40);
+  assert.ok(lines.some((line) => line.includes('█')), 'the wordmark is drawn');
 });
 
-test('a short terminal keeps the wordmark and drops the mascot first', () => {
+test('a short terminal keeps the cards and shrinks the wordmark first', () => {
   const short = splashPlan(120, 12);
   assert.equal(short.rows, 12);
-  assert.equal(short.mascot, false, 'the mascot drops first');
-  // The wide wordmark can still fit without the mascot
-  assert.equal(short.art, 'wide', 'the wide wordmark fits without the mascot');
-  // The mascot goes first in degradation order
-  assert.ok(!short.mascot, 'mascot drops before wordmark');
+  assert.equal(short.hero, 'plain', 'the big wordmark is the first thing to go');
+  assert.equal(short.cards, 3, 'the cards stay');
 });
 
 test('the plan never asks for more rows or columns than the terminal has', () => {

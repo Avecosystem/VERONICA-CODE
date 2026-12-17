@@ -43,6 +43,12 @@ class Pty:
     ) -> None:
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
+        # Ink asks `is-in-ci` and, when the answer is yes, keeps the interactive
+        # frame back and prints next to nothing — an empty screen for a test
+        # that only ever sees a terminal. This pty is a terminal and the app is
+        # driven like one, so the CI marker must not leak into the child.
+        env = dict(env or {})
+        env.pop("CI", None)
         self.process = subprocess.Popen(
             argv,
             stdin=slave,

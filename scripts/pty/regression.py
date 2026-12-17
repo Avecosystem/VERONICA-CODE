@@ -159,25 +159,27 @@ def check_boot(session):
     fail("the block wordmark was never drawn:\n" + session.raw[-800:])
 
 
-@check("the welcome box shows the mascot, the slash, the wordmark and the facts")
+@check("the welcome box shows the wordmark and the session, pipeline and command cards")
 def check_welcome_box(session):
-    # Round fourteen restored the character picture: the mascot stands at the
-    # right of the box, the slash and the wordmark in the middle, the facts at
-    # the bottom.
+    # The box carries no picture at all: the rainbow VERONICA CODE wordmark
+    # stands at the top of it, and the session, pipeline and command cards fill
+    # the rest of the band.
     deadline = time.time() + 20
+    screen = session.text()
     while time.time() < deadline:
         session.pump(0.4)
         screen = session.text()
-        if "╭" in screen and ("▀" in screen or "▄" in screen):
+        if "╭" in screen and "█   █ █████ ████" in screen:
             break
     screen = session.text()
     if "╭" not in screen:
         fail("the welcome box was not drawn:\n" + screen[-800:])
-    if "▀" not in screen and "▄" not in screen:
-        fail("the mascot was not drawn:\n" + screen[-800:])
     if "█   █ █████ ████" not in screen:
         fail("the big wordmark is not inside the box:\n" + screen[-800:])
-    for fact in ("API", "Model", "Mode"):
+    for heading in ("SESSION", "PIPELINE", "COMMANDS"):
+        if heading not in screen:
+            fail(f"the {heading} card is not inside the box:\n" + screen[-800:])
+    for fact in ("API", "MODEL", "MODE"):
         if fact not in screen:
             fail(f"the {fact} fact is not inside the box:\n" + screen[-800:])
 
@@ -203,11 +205,12 @@ def check_launch_without_question(session):
             fail("the prompt card never appeared:\n" + screen[-800:])
         if "╭" not in screen:
             fail("the welcome box was not drawn:\n" + screen[-800:])
-        if "▀" not in screen and "▄" not in screen:
-            fail("the mascot was not drawn:\n" + screen[-800:])
         if "█   █ █████ ████" not in screen:
             fail("the big wordmark is not inside the box:\n" + screen[-800:])
-        for fact in ("API", "Model", "Mode"):
+        for heading in ("SESSION", "PIPELINE", "COMMANDS"):
+            if heading not in screen:
+                fail(f"the {heading} card is not inside the box:\n" + screen[-800:])
+        for fact in ("API", "MODEL", "MODE"):
             if fact not in screen:
                 fail(f"the {fact} fact is not inside the box:\n" + screen[-800:])
         # The question is gone for good.
@@ -241,15 +244,15 @@ def check_box_never_returns(session):
         if not other.wait_for("Type / in the prompt to open the palette", 25):
             fail("the help never appeared:\n" + other.text()[-800:])
         screen = other.text()
-        # Only markers unique to the splash can prove it is gone: the half
-        # blocks are drawn by the mascot alone, and the startup banner wordmark
-        # is written only once — a second full wordmark on screen means the box
-        # came back. The sidebar that appears next to the transcript has no such
-        # rows.
-        if "▀" in screen and "▄" in screen:
-            fail("the mascot splash box came back after a message:\n" + screen[-800:])
+        # Only markers unique to the splash can prove it is gone: the block
+        # wordmark and the footer hint are drawn by the box alone, and the
+        # startup banner wordmark is written only once — a second full wordmark
+        # on screen means the box came back. The sidebar that appears next to
+        # the transcript has no such rows.
         if "█   █ █████ ████" in screen:
             fail("the wordmark splash box came back after a message:\n" + screen[-800:])
+        if "type a task below" in screen:
+            fail("the splash hint came back after a message:\n" + screen[-800:])
         if "Describe a task" not in screen:
             fail("the prompt card was lost:\n" + screen[-800:])
     finally:

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readFileSync, statSync} from 'node:fs';
+import {existsSync, statSync} from 'node:fs';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -13,33 +13,28 @@ import {
   launcherSupported,
   removeLauncher,
 } from '../src/launcher/macApp.js';
-import {MASCOT_HEIGHT, MASCOT_WIDTH} from '../src/ui/mascot.js';
 import {splashPlan, splashRows} from '../src/ui/components/Splash.js';
 
 /**
  * Round twelve — the welcome screen and the Spotlight launcher.
  *
- * The welcome screen has the mascot at the side, the slash mark in the middle,
- * the frozen VERONICA CODE wordmark below it, and the small facts at the
- * bottom. The Spotlight launcher tests stay the same.
+ * The welcome screen carries the rainbow VERONICA CODE wordmark above three
+ * cards — session, pipeline and commands — with a one-line hint underneath.
+ * There is no picture of any kind. The Spotlight launcher tests stay the same.
  */
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
-test('the welcome box holds the mascot, the wordmark and the facts', () => {
+test('the welcome box holds the wordmark and the three cards', () => {
   const plan = splashPlan(120, 40);
 
   assert.equal(plan.bordered, true, 'the box keeps its border');
-  assert.equal(plan.art, 'wide', 'the wide wordmark is drawn on a wide terminal');
-  assert.equal(plan.mascot, true, 'the mascot stands at the side');
-  assert.equal(plan.slash, true, 'the slash mark is drawn');
-  assert.equal(plan.info, true, 'the info line is drawn');
-  assert.equal(plan.note, false, 'no note by default');
-  assert.equal(plan.credit, true, 'the credit line is drawn');
+  assert.equal(plan.hero, 'wide', 'the wide wordmark is drawn on a wide terminal');
+  assert.equal(plan.cards, 3, 'all three cards fit');
+  assert.equal(plan.footer, true, 'the one-line hint is drawn');
   assert.equal(plan.rows, 40, 'the box fills the transcript band');
-  assert.equal(plan.contentRows, 38, 'content rows match');
-  assert.equal(MASCOT_HEIGHT, 18);
-  assert.equal(MASCOT_WIDTH, 10);
+  assert.equal(plan.columns, 120);
+  assert.equal(plan.heroRows + plan.cardRows + plan.footerRows + 2, 40, 'the rows add up');
 });
 
 test('the splash never draws more rows than it was given', () => {
@@ -49,34 +44,43 @@ test('the splash never draws more rows than it was given', () => {
       assert.equal(rows, height, `${width}×${height} should fill its band`);
     }
   }
-  // Very small terminals get a single line, not the full height
-  assert.equal(splashRows(10, 2), 1);
+  // A band smaller than the border is still filled line for line.
+  assert.equal(splashRows(10, 2), 2);
   assert.equal(splashRows(10, 1), 1);
 });
 
-test('a short terminal gives up the mascot before the wordmark', () => {
+test('a short terminal keeps the cards and shrinks the wordmark', () => {
   const tall = splashPlan(120, 40);
   const short = splashPlan(120, 12);
-  assert.equal(tall.art, 'wide', 'the tall terminal keeps the wide wordmark');
-  assert.equal(tall.mascot, true, 'the tall terminal keeps the mascot');
-  assert.equal(short.mascot, false, 'the mascot drops first');
-  // The wide wordmark can still fit without the mascot
-  assert.equal(short.art, 'wide', 'the wide wordmark fits without the mascot');
-  // Mascot goes first in degradation order
-  assert.ok(!short.mascot, 'mascot drops before wordmark');
+  assert.equal(tall.hero, 'wide', 'the tall terminal keeps the wide wordmark');
+  assert.equal(tall.cards, 3, 'the tall terminal keeps all three cards');
+  assert.equal(short.hero, 'plain', 'the big wordmark is the first thing to go');
+  assert.equal(short.cards, 3, 'the cards survive a short terminal');
 });
 
-test('a narrow terminal stacks the wordmark and keeps the mascot', () => {
-  const plan = splashPlan(80, 40);
-  assert.equal(plan.art, 'stacked', 'the wordmark is stacked when it cannot be one line');
-  assert.equal(plan.mascot, true, 'the mascot is still there');
+test('a medium terminal stacks the wordmark', () => {
+  const plan = splashPlan(60, 40);
+  assert.equal(plan.hero, 'stacked', 'the wordmark stacks when one line is too wide');
+  assert.equal(plan.cards, 2, 'two cards fit');
 });
 
-test('the mascot PNG is not published to npm', async () => {
+test('the mascot artwork is gone', () => {
+  assert.ok(!existsSync(path.join(repoRoot, 'src/ui/mascot.ts')), 'the grid module is deleted');
+  assert.ok(
+    !existsSync(path.join(repoRoot, 'src/ui/components/Mascot.tsx')),
+    'the mascot component is deleted',
+  );
+  assert.ok(!existsSync(path.join(repoRoot, 'assets/veronica-mascot.png')), 'the picture is deleted');
+  assert.ok(
+    !existsSync(path.join(repoRoot, 'scripts/render-mascot.mjs')),
+    'the renderer is deleted',
+  );
+});
+
+test('nothing under assets/ is published to npm', async () => {
   const manifest = JSON.parse(await readFile(path.join(repoRoot, 'package.json'), 'utf8'));
   const files: string[] = manifest.files ?? [];
-  assert.ok(!files.includes('assets'), 'the PNG folder is not published');
-  assert.ok(!files.includes('assets/veronica-mascot.png'));
+  assert.ok(!files.includes('assets'), 'the assets folder is not published');
   assert.ok(files.includes('dist/src'));
 });
 
