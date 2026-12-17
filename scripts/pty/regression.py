@@ -159,29 +159,25 @@ def check_boot(session):
     fail("the block wordmark was never drawn:\n" + session.raw[-800:])
 
 
-@check("the welcome box shows the cloud, the wordmark, the cards and the facts")
+@check("the welcome box shows the mascot, the slash, the wordmark and the facts")
 def check_welcome_box(session):
-    # Round sixteen replaced the character picture with the cloud mark and
-    # filled the rest of the band with the session, pipeline and command cards.
+    # Round fourteen restored the character picture: the mascot stands at the
+    # right of the box, the slash and the wordmark in the middle, the facts at
+    # the bottom.
     deadline = time.time() + 20
     while time.time() < deadline:
         session.pump(0.4)
         screen = session.text()
-        if "╭" in screen and "██████" in screen:
+        if "╭" in screen and ("▀" in screen or "▄" in screen):
             break
     screen = session.text()
     if "╭" not in screen:
         fail("the welcome box was not drawn:\n" + screen[-800:])
-    if "██████" not in screen:
-        fail("the cloud mark was not drawn:\n" + screen[-800:])
-    if "▀" in screen and "▄" in screen:
-        fail("the removed mascot is still drawn:\n" + screen[-800:])
+    if "▀" not in screen and "▄" not in screen:
+        fail("the mascot was not drawn:\n" + screen[-800:])
     if "█   █ █████ ████" not in screen:
         fail("the big wordmark is not inside the box:\n" + screen[-800:])
-    for card in ("SESSION", "PIPELINE", "COMMANDS"):
-        if card not in screen:
-            fail(f"the {card} card is not on the welcome box:\n" + screen[-800:])
-    for fact in ("API", "MODEL", "MODE"):
+    for fact in ("API", "Model", "Mode"):
         if fact not in screen:
             fail(f"the {fact} fact is not inside the box:\n" + screen[-800:])
 
@@ -207,16 +203,11 @@ def check_launch_without_question(session):
             fail("the prompt card never appeared:\n" + screen[-800:])
         if "╭" not in screen:
             fail("the welcome box was not drawn:\n" + screen[-800:])
-        if "██████" not in screen:
-            fail("the cloud mark was not drawn:\n" + screen[-800:])
-        if "▀" in screen and "▄" in screen:
-            fail("the removed mascot is still drawn:\n" + screen[-800:])
+        if "▀" not in screen and "▄" not in screen:
+            fail("the mascot was not drawn:\n" + screen[-800:])
         if "█   █ █████ ████" not in screen:
             fail("the big wordmark is not inside the box:\n" + screen[-800:])
-        for card in ("SESSION", "PIPELINE", "COMMANDS"):
-            if card not in screen:
-                fail(f"the {card} card is not on the welcome box:\n" + screen[-800:])
-        for fact in ("API", "MODEL", "MODE"):
+        for fact in ("API", "Model", "Mode"):
             if fact not in screen:
                 fail(f"the {fact} fact is not inside the box:\n" + screen[-800:])
         # The question is gone for good.
@@ -224,9 +215,8 @@ def check_launch_without_question(session):
             fail("the folder question is still asked:\n" + screen[-800:])
         if "Use this folder" in screen:
             fail("the folder question still offers its options:\n" + screen[-800:])
-        if "FOLDER" not in screen or (
-            os.path.realpath(work)[:20] not in screen and work[:20] not in screen
-        ):
+        # The launch folder is shown by the footer, not by a question.
+        if os.path.realpath(work)[:20] not in screen and work[:20] not in screen:
             fail("the launch folder is not shown:\n" + screen[-800:])
     finally:
         other.close()
@@ -251,15 +241,15 @@ def check_box_never_returns(session):
         if not other.wait_for("Type / in the prompt to open the palette", 25):
             fail("the help never appeared:\n" + other.text()[-800:])
         screen = other.text()
+        # Only markers unique to the splash can prove it is gone: the half
+        # blocks are drawn by the mascot alone, and the startup banner wordmark
+        # is written only once — a second full wordmark on screen means the box
+        # came back. The sidebar that appears next to the transcript has no such
+        # rows.
+        if "▀" in screen and "▄" in screen:
+            fail("the mascot splash box came back after a message:\n" + screen[-800:])
         if "█   █ █████ ████" in screen:
-            fail("the welcome box came back after a message:\n" + screen[-800:])
-        # The sidebar that appears next to the transcript also has SESSION and
-        # PIPELINE headings, so only markers unique to the splash can prove it
-        # is gone: the COMMANDS card, the cloud ink and the wordmark.
-        if "COMMANDS" in screen:
-            fail("the COMMANDS splash card came back after a message:\n" + screen[-800:])
-        if "██████" in screen:
-            fail("the cloud mark came back after a message:\n" + screen[-800:])
+            fail("the wordmark splash box came back after a message:\n" + screen[-800:])
         if "Describe a task" not in screen:
             fail("the prompt card was lost:\n" + screen[-800:])
     finally:

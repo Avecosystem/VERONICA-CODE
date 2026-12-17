@@ -8,10 +8,11 @@ Run after `npm run build` (the `npm run verify` script does both):
 
 It checks things the TypeScript compiler cannot: that this README documents
 exactly the install platforms and slash commands the app actually ships, that
-the translated READMEs are present and code-safe, that the splash uses the
-cloud mark without the removed mascot, that the plan file stays inside
-`.veronica/plans/` and never bypasses the approval gate for code writes, and
-that the built plan-file, safety and splash test suites pass.
+the translated READMEs are present and code-safe, that the splash shows the
+mascot, the slash, the wordmark and the facts without the removed cloud mark,
+that the plan file stays inside `.veronica/plans/` and never bypasses the
+approval gate for code writes, and that the built plan-file, safety and splash
+test suites pass.
 
 Standard library only; works on Python 3.8+ on macOS, Linux and Windows.
 """
@@ -169,17 +170,19 @@ def main():
             "missing: " + ", ".join("/" + name for name in missing),
         )
 
-    # Splash: cloud in, mascot gone.
+    # Splash: the mascot is back, the cloud mark is gone.
     print("\nsplash")
     splash = read("src/ui/components/Splash.tsx")
-    check("Splash imports CloudMark", "CloudMark" in splash)
-    check("Splash no longer mentions the mascot", "mascot" not in splash.lower())
-    check("Splash shows the session, pipeline and command cards", all(
-        word in splash for word in ("SESSION", "PIPELINE", "COMMANDS")
+    check("Splash imports Mascot", "Mascot" in splash)
+    check("Splash no longer mentions the cloud mark", "CloudMark" not in splash)
+    check("Splash shows the mascot, the slash, the wordmark and the facts", all(
+        word in splash for word in ("MASCOT_WIDTH", "slash", "Logo", "info")
     ))
-    check("cloud art exists", (ROOT / "src/ui/cloud.ts").is_file() and (ROOT / "src/ui/components/CloudMark.tsx").is_file())
-    for gone in MASCOT_FILES:
-        check("removed: " + gone, not (ROOT / gone).exists())
+    check("mascot art exists", (ROOT / "src/ui/mascot.ts").is_file() and (ROOT / "src/ui/components/Mascot.tsx").is_file())
+    check("removed: src/ui/cloud.ts", not (ROOT / "src/ui/cloud.ts").exists())
+    check("removed: src/ui/components/CloudMark.tsx", not (ROOT / "src/ui/components/CloudMark.tsx").exists())
+    for present in MASCOT_FILES:
+        check("present: " + present, (ROOT / present).exists())
 
     # Plan file: inside the workspace, written without the approval gate, wired to prompts.
     print("\nplan file")

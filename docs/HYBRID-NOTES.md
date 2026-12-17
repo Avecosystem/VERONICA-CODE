@@ -560,7 +560,7 @@ rounds twelve through fifteen are history; this is what is true now.
 | "Use the empty top area" | The band under the cloud hero is now filled with three cards: **Session** (API, model, mode, folder, plan directory, model note), **Pipeline** (the four agents and what each does) and **Commands** (the commands a new user needs). On narrow terminals it drops to two cards, then one, then the wordmark, never drawing more rows or columns than it was given. | `src/ui/components/Splash.tsx`, `tests/round12.test.ts`, `tests/round14.test.ts` |
 | "The Planner must create an MD plan file the coder reads" | Every build request writes `.veronica/plans/<UTC-stamp>-<slug>.md` with a goal, task checklist, verify command and stage progress. The Coder's first action must be `read_file` on that file — a write before it is refused without opening the approval dialog. The Reviewer and Executor get the same path, and the planner/coder/reviewer/executor progress lines and checkboxes are rewritten as stages finish. The file is plain Markdown, never parsed back, and is written without approval because it is an app artifact. Code writes and commands still wait for `y`. | `src/agents/planFile.ts`, `src/agents/orchestrator.ts`, `src/agents/prompts.ts`, `tests/planFile.test.ts` |
 | "Shorten the README, give installs for Mac Intel, Mac Apple Silicon, Windows and Linux" | The 82k-character README became a single practical page: what the app does, four source-install blocks (Apple Silicon, Mac Intel, Windows PowerShell, Linux), first run, plan files, keys/modes, the full slash-command table and a short safety/development section. The npm package is still unpublished and the verified download path is the source install, so the README says exactly that. The Chinese, Brazilian Portuguese and Bangla READMEs were regenerated from the new source. | `README.md`, `README.zh-CN.md`, `README.pt-BR.md`, `README.bn.md` |
-| "Use Python or Rust where it makes the build stronger" | No rewrite: the one-command install stays Node/TypeScript. Instead a standard-library Python gate (`scripts/verify.py`, run by `npm run verify` and Linux CI) checks the README against the 44 slash commands the build actually ships, checks install sections and translations, verifies the cloud mark is in and mascot files are gone, checks that plan files use the workspace guard and never touch the approval gate, and runs the compiled plan-file, safety, README and splash suites. | `scripts/verify.py`, `package.json`, `.github/workflows/ci.yml` |
+| "Use Python or Rust where it makes the build stronger" | No rewrite: the one-command install stays Node/TypeScript. Instead a standard-library Python gate (`scripts/verify.py`, run by `npm run verify` and Linux CI) checks the README against the 44 slash commands the build actually ships, checks install sections and translations, verifies the welcome screen matches the tree (round eighteen flipped this check back to the mascot), checks that plan files use the workspace guard and never touch the approval gate, and runs the compiled plan-file, safety, README and splash suites. | `scripts/verify.py`, `package.json`, `.github/workflows/ci.yml` |
 
 ### What this round deliberately did not change
 
@@ -573,6 +573,35 @@ rounds twelve through fifteen are history; this is what is true now.
   read as Markdown. A prose-only Planner answer still produces a useful file.
 - The README does not advertise npm or prebuilt downloads that do not exist
   yet. `./install.sh` and `npm run setup` remain the working install paths.
+
+## Round eighteen — the round-fourteen box comes back
+
+The eighteenth round came with a screenshot of the running app and one verdict:
+the cloud interface is not what the user asked to keep. The round-fourteen
+welcome box had a balance the cloud never had — the mascot on the right, the
+slash and the wordmark in the middle, the facts at the bottom — and the slash
+commands (`/api`, `/model`, `/workspace`, the palette) were the way the app was
+driven. This round restores that box exactly and keeps everything the
+intervening rounds built on top of it.
+
+| What was asked | What it became | Where it lives now |
+| --- | --- | --- |
+| "Make it like it was before — the screen had balance" | The three-column triptych of round fourteen is back: the facts box on the left (`API · Model · Mode`, then the model note and the credit pushed to its bottom), the slash mark and the frozen `VERONICA CODE` wordmark in the middle, and the mascot in a box of its own on the right. `splashPlan()` still measures everything before a row is drawn, and the box still fills its band exactly. | `src/ui/components/Splash.tsx` |
+| "Bring back the old character picture" | The PNG is back out of git history (`assets/veronica-mascot.png`, 2.3 MB, never published to npm), with its pure-Node renderer (`scripts/render-mascot.mjs`, no native dependency), the generated 10×18 half-block grid (`src/ui/mascot.ts`) and the component (`src/ui/components/Mascot.tsx`). The cloud files are deleted for good. | `assets/veronica-mascot.png`, `scripts/render-mascot.mjs`, `src/ui/mascot.ts`, `src/ui/components/Mascot.tsx` |
+| "The release gate must agree with the tree" | The gate still checks the splash — now that mascot files are **present** and the cloud files are **gone** — and the real-terminal regression's welcome-box checks are back on mascot ink, the wordmark and the three facts. 58 Python checks and the full PTY regression agree with the code again. | `scripts/verify.py`, `scripts/pty/regression.py`, `tests/round12.test.ts`, `tests/round14.test.ts` |
+
+### What this round deliberately did not change
+
+- The pipeline stays linear and the approval gate stays mandatory, and the
+  Markdown plan file under `.veronica/plans/` keeps working exactly as round
+  sixteen built it — only the welcome box around it changed.
+- The slash commands a user drives the app with (`/api`, `/model`,
+  `/workspace`, `/help`, the `ctrl+p` palette) were never touched; the
+  regression still proves each of them in a real terminal.
+- The frozen wordmark keeps its shape and its size: the art is the last thing
+  the splash gives up on a short terminal, exactly as before.
+- The PNG stays out of the npm package; the app never decodes an image at
+  runtime.
 
 ## What we deliberately did not take
 
