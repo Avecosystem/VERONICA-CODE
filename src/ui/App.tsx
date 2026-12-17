@@ -1060,10 +1060,10 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         } catch {
           // The key is already stored; a failed model write is not fatal.
         }
-        pushEntry('success', `Model chosen for you: ${picked}`);
+        pushEntry('success', `Model chosen for you: ${picked}.`);
         pushEntry(
           'system',
-          `${models.length} model(s) available — search and pick one below, or press esc to keep this one.`,
+          `${models.length} model(s) available — press esc to keep this one, or pick another below.`,
         );
         void openModelPicker();
       } catch (error) {
