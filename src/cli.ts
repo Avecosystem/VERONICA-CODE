@@ -4,15 +4,17 @@
  * Non-interactive subcommands (--version, --help, --check, --list-models,
  * --list-providers, --configure) use Ora for the loading animation. Everything
  * else starts the Ink terminal UI.
+ *
+ * React, Ink, Ora, the UI and the client are loaded where they are used and
+ * nowhere else: the terminal framework is the single heaviest import in the
+ * project, and "veronica --version" must not pay for a screen it never draws.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {parseArgs} from 'node:util';
-import React from 'react';
-import {render, type Instance} from 'ink';
-import ora from 'ora';
-import {App} from './ui/App.js';
+import type {Instance} from 'ink';
+import type {LlmClient} from './llm/client.js';
 import {
   API_STYLES,
   AUTH_STYLES,
@@ -30,9 +32,6 @@ import {
   type AuthStyle,
   type ProviderId,
 } from './config.js';
-import {LlmClient} from './llm/client.js';
-import {syncWorkspaceDocs, docsVersion} from './docs/syncDocs.js';
-import {installLauncher, launcherPath, launcherSupported, removeLauncher} from './launcher/macApp.js';
 import {logger, setLogLevel} from './util/logger.js';
 import {readVersion} from './version.js';
 
@@ -187,7 +186,8 @@ function resolveOverrides(options: CliOptions) {
   };
 }
 
-function clientFor(config: ReturnType<typeof resolveConfig>): LlmClient {
+async function clientFor(config: ReturnType<typeof resolveConfig>): Promise<LlmClient> {
+  const {LlmClient} = await import('./llm/client.js');
   return new LlmClient({
     providerId: config.provider,
     baseUrl: config.baseUrl,
@@ -234,9 +234,10 @@ async function runCheck(options: CliOptions): Promise<number> {
     return 1;
   }
 
+  const {default: ora} = await import('ora');
   const spinner = ora({text: 'Contacting the provider…', stream: process.stdout}).start();
   try {
-    const client = clientFor(config);
+    const client = await clientFor(config);
     try {
       const models = await client.listModels();
       spinner.succeed(`Connection OK — ${models.length} model(s) available`);
@@ -275,9 +276,10 @@ async function runListModels(options: CliOptions): Promise<number> {
     console.error('No API key is configured. Set VERONICA_API_KEY or run the setup wizard.');
     return 1;
   }
+  const {default: ora} = await import('ora');
   const spinner = ora({text: 'Fetching the model list…', stream: process.stdout}).start();
   try {
-    const models = await clientFor(config).listModels();
+    const models = await (await clientFor(config)).listModels();
     if (models.length === 0) {
       spinner.warn('The provider returned an empty model list.');
       return 0;
@@ -371,6 +373,13 @@ async function runInteractive(options: CliOptions): Promise<number> {
   }
 
   let instance: Instance | null = null;
+  // React, Ink and the UI are imported here and nowhere else. Everything above
+  // this line printed and exited without them.
+  const [{default: React}, {render}, {App}] = await Promise.all([
+    import('react'),
+    import('ink'),
+    import('./ui/App.js'),
+  ]);
   const app = React.createElement(App, {
     config,
     workspace,
@@ -389,7 +398,8 @@ async function runInteractive(options: CliOptions): Promise<number> {
  * The bundle only points at this installation — no credential ever goes into
  * it. On a system without Spotlight the command says so and changes nothing.
  */
-function runInstallLauncher(): number {
+async function runInstallLauncher(): Promise<number> {
+  const {installLauncher, launcherSupported} = await import('./launcher/macApp.js');
   if (!launcherSupported()) {
     console.log('The Spotlight launcher is a macOS application bundle — this system does not use Spotlight.');
     console.log('Start the terminal UI with "veronica" instead.');
@@ -414,7 +424,8 @@ function runInstallLauncher(): number {
  * so adding a command and running this once is all it takes to keep the docs
  * honest. Nothing outside the marked blocks is touched.
  */
-function runSyncDocs(options: CliOptions): number {
+async function runSyncDocs(options: CliOptions): Promise<number> {
+  const {syncWorkspaceDocs, docsVersion} = await import('./docs/syncDocs.js');
   const root = process.cwd();
   const check = options.check;
   const report = syncWorkspaceDocs(root, {check});
@@ -432,7 +443,8 @@ function runSyncDocs(options: CliOptions): number {
 }
 
 /** Take the macOS launcher away again. */
-function runRemoveLauncher(): number {
+async function runRemoveLauncher(): Promise<number> {
+  const {launcherPath, launcherSupported, removeLauncher} = await import('./launcher/macApp.js');
   if (!launcherSupported()) {
     console.log('There is no Spotlight launcher on this system.');
     return 0;
@@ -462,9 +474,9 @@ export async function runCli(argv: string[]): Promise<number> {
       return 0;
     }
     if (options.listProviders) return runListProviders();
-    if (options.syncDocs) return runSyncDocs(options);
-    if (options.installLauncher) return runInstallLauncher();
-    if (options.removeLauncher) return runRemoveLauncher();
+    if (options.syncDocs) return await runSyncDocs(options);
+    if (options.installLauncher) return await runInstallLauncher();
+    if (options.removeLauncher) return await runRemoveLauncher();
     if (options.check) return await runCheck(options);
     if (options.listModels) return await runListModels(options);
     if (options.configure) return runConfigure(options);

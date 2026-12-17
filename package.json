@@ -50,6 +50,8 @@
     "selftest": "npm run build && node scripts/selftest.mjs",
     "verify": "npm run build && python3 scripts/verify.py",
     "pty:regression": "npm run build && python3 scripts/pty/regression.py",
+    "bench": "npm run build && node scripts/bench.mjs",
+    "bench:check": "npm run build && node scripts/bench.mjs --check",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "docs:sync": "npm run build && node dist/src/index.js --sync-docs",
     "docs:check": "npm run build && node dist/src/index.js --sync-docs --check"

@@ -79,8 +79,15 @@ const MAX_TRANSCRIPT_ENTRIES = 400;
 const VERSION = readVersion();
 /** How many models the picker shows at once. */
 const MODEL_PICKER_ROWS = 10;
-/** How long the startup banner stays on the screen (milliseconds). */
-const BOOT_MS = 1100;
+/**
+ * How long the startup banner stays on the screen (milliseconds).
+ *
+ * The banner is the first frame, so it is on the screen as soon as the app can
+ * draw at all — the wait below is the whole of the delay before the welcome
+ * box. It is decoration: long enough to read the wordmark, short enough that
+ * nobody waits for it, and a key press skips it entirely.
+ */
+const BOOT_MS = 600;
 /** How fast the caret of the prompt blinks (milliseconds). */
 const CARET_BLINK_MS = 530;
 
