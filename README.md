@@ -115,17 +115,17 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 | `/clear` | Clear the transcript |
 | `/quit` | Leave Veronica Code |
 | `/version` | Show the version and the runtime |
-| `/skill new <name> | install <path|url> | list | remove <name>` | Create, install or remove your own skills |
+| `/skill new <name> \| install <path\|url> \| list \| remove <name>` | Create, install or remove your own skills |
 | **API and model** | |
 | `/providers` | List every supported provider preset |
-| `/provider <id|url> [style] [auth]` | Switch provider, endpoint or wire format |
+| `/provider <id\|url> [style] [auth]` | Switch provider, endpoint or wire format |
 | `/endpoint [url]` | Show or set the API endpoint |
 | `/models` | Search the model catalogue of the API and pick one |
-| `/use <number|id>` | Switch to a model from the catalogue |
+| `/use <number\|id>` | Switch to a model from the catalogue |
 | `/model [id]` | Change the model — pick one from the catalogue or type an id |
 | `/key` | Set the API key (stored locally, never printed) |
 | `/setup` | Open the setup wizard — provider, key, endpoint, model, test |
-| `/api [provider|url]` | Add or replace the API key — any API works, a model is picked for you |
+| `/api [provider\|url]` | Add or replace the API key — any API works, a model is picked for you |
 | `/save` | Save provider, endpoint and model locally |
 | `/allowhost <host>` | Acknowledge a host so the key may be sent to it |
 | **Workspace and files** | |
@@ -144,8 +144,8 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 | `/review [task]` | Run the Reviewer agent over the current workspace |
 | `/explain <path>` | Explain a file in the workspace |
 | `/languages` | List every language the agents can write |
-| `/lang <id|auto>` | Choose the language the agents use for the next tasks |
-| `/mcp [list | add <name> <command> [args…] | remove <name> | tools <name>]` | Manage MCP servers — the agent can use a browser this way |
+| `/lang <id\|auto>` | Choose the language the agents use for the next tasks |
+| `/mcp [list \| add <name> <command> [args…] \| remove <name> \| tools <name>]` | Manage MCP servers — the agent can use a browser this way |
 | `/web <what the site is>` | Build a complete responsive website (HTML, CSS, JS) |
 | `/site <what the site is>` | Alias of /web — build a complete website |
 | `/app <what the app does>` | Build a complete working web application |
