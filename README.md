@@ -5,11 +5,26 @@
 <h1 align="center">Veronica Code</h1>
 
 <p align="center">
-  <b>Terminal AI coding agent — Planner → Coder → Reviewer → Executor</b><br />
+  <b>Terminal AI coding agent — Planner → Coder → Reviewer → Executor</b>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Avecosystem/VERONICA-CODE/releases"><img src="https://img.shields.io/github/v/release/Avecosystem/VERONICA-CODE?label=release&color=4c8bf5" alt="Release" /></a>
+  <a href="https://github.com/Avecosystem/VERONICA-CODE/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Avecosystem/VERONICA-CODE/ci.yml?label=build" alt="Build" /></a>
+  <img src="https://img.shields.io/badge/node-%E2%89%A518-3c873a" alt="Node 18 or newer" />
+  <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-6e7681" alt="macOS, Linux, Windows" />
+  <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT" />
+</p>
+
+<p align="center">
   <a href="README.md">English</a> ·
   <a href="README.zh-CN.md">简体中文</a> ·
   <a href="README.pt-BR.md">Português (Brasil)</a> ·
   <a href="README.bn.md">বাংলা</a>
+</p>
+
+<p align="center">
+  <img src="assets/veronica-demo.png" alt="The Veronica Code welcome screen: a rainbow wordmark, the SESSION, PIPELINE and COMMANDS cards, and the prompt" width="880" />
 </p>
 
 Veronica Code runs a strict four-agent pipeline in your terminal. The Planner
