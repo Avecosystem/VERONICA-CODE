@@ -113,7 +113,7 @@ test('the update hint is a hero line of its own', () => {
   assert.equal(hinted.heroRows, plain.heroRows + 1, 'the hint earns one extra row');
 });
 
-test('the welcome screen draws the update hint under the wordmark', () => {
+test('the welcome screen draws the update hint under the agent flow', () => {
   const output = renderToString(
     React.createElement(Splash, {
       version: '0.1.0',

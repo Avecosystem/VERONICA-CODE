@@ -13,6 +13,8 @@ export const theme = {
   surface: '#1B1B1F',
   border: '#3A3A42',
   borderDim: '#26262B',
+  /** Bright green for Veronica branding. */
+  greenBright: '#4ADE80',
 } as const;
 
 export const APP_NAME = 'Veronica Code';

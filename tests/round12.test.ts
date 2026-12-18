@@ -18,19 +18,19 @@ import {splashPlan, splashRows} from '../src/ui/components/Splash.js';
 /**
  * Round twelve — the welcome screen and the Spotlight launcher.
  *
- * The welcome screen carries the rainbow VERONICA CODE wordmark above three
- * cards — session, pipeline and commands — with a one-line hint underneath.
+ * The welcome screen carries the VERONICA title + agent flow above two
+ * cards — session and commands — with a one-line hint underneath.
  * There is no picture of any kind. The Spotlight launcher tests stay the same.
  */
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
-test('the welcome box holds the wordmark and the three cards', () => {
+test('the welcome box holds the agent flow and the two cards', () => {
   const plan = splashPlan(120, 40);
 
   assert.equal(plan.bordered, true, 'the box keeps its border');
-  assert.equal(plan.hero, 'wide', 'the wide wordmark is drawn on a wide terminal');
-  assert.equal(plan.cards, 3, 'all three cards fit');
+  assert.equal(plan.hero, 'wide', 'the agent flow is drawn on a wide terminal');
+  assert.equal(plan.cards, 2, 'session + commands cards fit');
   assert.equal(plan.footer, true, 'the one-line hint is drawn');
   assert.equal(plan.rows, 40, 'the box fills the transcript band');
   assert.equal(plan.columns, 120);
@@ -49,13 +49,13 @@ test('the splash never draws more rows than it was given', () => {
   assert.equal(splashRows(10, 1), 1);
 });
 
-test('a short terminal keeps the cards and shrinks the wordmark', () => {
+test('a short terminal keeps the cards and shrinks the agent flow', () => {
   const tall = splashPlan(120, 40);
   const short = splashPlan(120, 12);
-  assert.equal(tall.hero, 'wide', 'the tall terminal keeps the wide wordmark');
-  assert.equal(tall.cards, 3, 'the tall terminal keeps all three cards');
-  assert.equal(short.hero, 'plain', 'the big wordmark is the first thing to go');
-  assert.equal(short.cards, 3, 'the cards survive a short terminal');
+  assert.equal(tall.hero, 'wide', 'the tall terminal keeps the wide agent flow');
+  assert.equal(tall.cards, 2, 'the tall terminal keeps session + commands cards');
+  assert.equal(short.hero, 'plain', 'the big agent flow is the first thing to go');
+  assert.equal(short.cards, 2, 'the cards survive a short terminal');
 });
 
 test('a medium terminal stacks the wordmark', () => {

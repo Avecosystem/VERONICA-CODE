@@ -48,23 +48,27 @@ function readSource(relative: string): string {
   return readFileSync(path.join(repoRoot, relative), 'utf8');
 }
 
-test('the box fills the band with the wordmark and the cards', () => {
+test('the box fills the band with the agent flow and the cards', () => {
   const plan = splashPlan(120, 40, true);
 
   assert.equal(plan.bordered, true, 'the box keeps its border');
-  assert.equal(plan.hero, 'wide', 'the one-line wordmark fits');
-  assert.equal(plan.cards, 3, 'all three cards fit');
+  assert.equal(plan.hero, 'wide', 'the agent flow fits');
+  assert.equal(plan.cards, 2, 'session + commands cards fit');
   assert.equal(plan.footer, true, 'the one-line hint is drawn');
   assert.equal(plan.rows, 40, 'the box fills the band');
   assert.equal(plan.heroRows + plan.cardRows + plan.footerRows + 2, 40, 'the rows add up');
 });
 
-test('the box draws the wordmark and imports no picture', () => {
+test('the box draws the agent flow and imports no picture', () => {
   const source = readSource('src/ui/components/Splash.tsx');
   assert.ok(!/CloudMark|cloud/i.test(source), 'the cloud picture is gone from the box');
   assert.ok(!/Mascot|mascot/.test(source), 'no character picture is imported');
   const lines = splashLines(120, 40);
-  assert.ok(lines.some((line) => line.includes('█')), 'the wordmark has ink in it');
+  assert.ok(lines.some((line) => line.includes('VERONICA')), 'the Veronica title is drawn');
+  assert.ok(lines.some((line) => line.includes('Planner')), 'the Planner agent is shown');
+  assert.ok(lines.some((line) => line.includes('Coder')), 'the Coder agent is shown');
+  assert.ok(lines.some((line) => line.includes('Reviewer')), 'the Reviewer agent is shown');
+  assert.ok(lines.some((line) => line.includes('Executor')), 'the Executor agent is shown');
   assert.ok(
     !lines.some((line) => line.includes('▀') || line.includes('▄')),
     'no half-block picture is drawn',
@@ -102,19 +106,20 @@ test('the welcome box draws exactly the rows and columns it was given', () => {
   }
 });
 
-test('a medium terminal stacks the wordmark and keeps the cards', () => {
+test('a medium terminal stacks the agent flow and keeps the cards', () => {
   const plan = splashPlan(60, 40);
-  assert.equal(plan.hero, 'stacked', 'the two-line wordmark fits');
+  assert.equal(plan.hero, 'stacked', 'the stacked agent flow fits');
   assert.equal(plan.cards, 2, 'two cards fit');
   const lines = splashLines(60, 40);
-  assert.ok(lines.some((line) => line.includes('█')), 'the wordmark is drawn');
+  assert.ok(lines.some((line) => line.includes('VERONICA')), 'the Veronica title is drawn');
+  assert.ok(lines.some((line) => line.includes('Planner')), 'the Planner agent is shown');
 });
 
-test('a short terminal keeps the cards and shrinks the wordmark first', () => {
+test('a short terminal keeps the cards and shrinks the agent flow first', () => {
   const short = splashPlan(120, 12);
   assert.equal(short.rows, 12);
-  assert.equal(short.hero, 'plain', 'the big wordmark is the first thing to go');
-  assert.equal(short.cards, 3, 'the cards stay');
+  assert.equal(short.hero, 'plain', 'the big agent flow is the first thing to go');
+  assert.equal(short.cards, 2, 'the cards stay');
 });
 
 test('the plan never asks for more rows or columns than the terminal has', () => {

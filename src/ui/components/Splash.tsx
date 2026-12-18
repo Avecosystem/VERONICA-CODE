@@ -54,9 +54,9 @@ const MEDIUM_ART = logoWidth('VERONICA');
 const MIN_SESSION_CARD = 20;
 
 /** The rows the one-line hero takes: the wordmark, the tagline, the credit. */
-const WIDE_HERO_ROWS = 7;
+const WIDE_HERO_ROWS = 5;
 /** The rows the stacked hero takes: VERONICA, a blank, CODE, the tagline, the credit. */
-const STACKED_HERO_ROWS = 13;
+const STACKED_HERO_ROWS = 9;
 
 /** The wordmark form the hero uses. */
 export type SplashHero = 'wide' | 'stacked' | 'plain';
@@ -109,12 +109,11 @@ const HEROES: readonly HeroChoice[] = [
 /**
  * How many cards fit side by side in a width.
  *
- * Three cards need about 76 columns inside the border; two need about 52; a
- * single card needs 20. The session card is never dropped when the terminal
- * can hold it at all.
+ * Two cards need about 52 columns inside the border; a single card needs 20.
+ * The session card is never dropped when the terminal can hold it at all.
+ * Maximum 2 cards (Session + Commands).
  */
 function cardCount(innerWidth: number): number {
-  if (innerWidth >= 76) return 3;
   if (innerWidth >= 52) return 2;
   if (innerWidth >= MIN_SESSION_CARD) return 1;
   return 0;
@@ -173,12 +172,18 @@ export function splashPlan(width: number, height: number, _hasNote = false, hasU
     const footer = innerRows - heroRows >= 1 ? 1 : 0;
     const cardRows = Math.max(0, innerRows - heroRows - footer);
     const possible = cardCount(innerWidth);
-    const cards = cardRows >= 3 ? possible : 0;
-    const score =
+    const cards = cardRows >= 4 ? possible : 0;
+    let score =
       (cards > 0 ? 1000 : 0) +
       cards * 100 +
       Math.min(cardRows, 16) * 5 +
       hero.priority;
+    // Prefer plain hero when the fancy hero leaves minimal card rows.
+    // If wide/stacked hero gives only the minimum card rows (4), drop to plain
+    // to get more card space — the agent flow is the first thing to go.
+    if (hero.hero !== 'plain' && cards > 0 && cardRows === 4) {
+      score -= 200; // penalty: prefer plain hero with more card rows
+    }
     if (!best || score > best.score) {
       best = {hero, cards, footer: footer === 1, heroRows, cardRows, score};
     }
@@ -249,62 +254,90 @@ function Fact({
   );
 }
 
-/** The wordmark, the tagline and the credit at the top of the box. */
-function Hero({
+/** The header: "Veronica" in green + the four-agent pipeline flow. */
+function AgentFlowHeader({
   plan,
-  version,
   updateAvailable,
 }: {
   plan: SplashPlan;
-  version: string;
   updateAvailable?: string;
 }): React.ReactElement {
-  const credit = `${APP_CREDIT} · v${version}`;
-  // The release hint sits directly under the wordmark, so the newest release is
-  // the first thing a returning user reads.
-  const release = updateAvailable ? `/update to install v${updateAvailable}` : '';
+  const agents: Array<[string, string, string]> = [
+    ['🧠', 'Planner', 'reads request, asks one question, writes plan.md'],
+    ['💻', 'Coder', 'reads plan, implements every step'],
+    ['🔍', 'Reviewer', 'checks result against plan'],
+    ['⚡', 'Executor', 'runs verify command, repairs failures'],
+  ];
 
-  if (plan.hero === 'plain') {
-    return (
-      <Box width={plan.innerWidth} height={plan.heroRows} alignItems="center" justifyContent="center">
-        <Text bold color={theme.orangeBright}>
-          {fitText(`VERONICA CODE v${version}`, plan.innerWidth)}
-        </Text>
+  const lines: React.ReactElement[] = [];
+
+  // "Veronica" title in green
+  lines.push(
+    <Box key="title" width={plan.innerWidth} alignItems="center">
+      <Text bold color={theme.greenBright}>{fitText('VERONICA', plan.innerWidth)}</Text>
+    </Box>
+  );
+  lines.push(<Box key="spacer" height={1} />);
+
+  // Update hint if available
+  if (updateAvailable) {
+    lines.push(
+      <Box key="update" width={plan.innerWidth} alignItems="center">
+        <Text color={theme.orangeBright}>{fitText(`/update to install v${updateAvailable}`, plan.innerWidth)}</Text>
       </Box>
     );
+    lines.push(<Box key="update-spacer" height={1} />);
   }
 
-  if (plan.hero === 'stacked') {
-    return (
-      <Box
-        width={plan.innerWidth}
-        height={plan.heroRows}
-        flexDirection="column"
-        alignItems="center"
-        justifyContent="center"
-      >
-        <Logo text="VERONICA" width={MEDIUM_ART} align="center" />
-        <Box height={1} />
-        <Logo text="CODE" width={MEDIUM_ART} align="center" />
-        {release ? <Text color={theme.orangeBright}>{fitText(release, MEDIUM_ART)}</Text> : null}
-        <Text color={theme.muted}>{fitText(APP_TAGLINE, MEDIUM_ART)}</Text>
-        <Text color={theme.faint}>{fitText(credit, MEDIUM_ART)}</Text>
+  // Agent flow - horizontal or vertical depending on width
+  if (plan.innerWidth >= 80) {
+    // Horizontal flow with arrows
+    const flowItems: React.ReactElement[] = [];
+    agents.forEach(([icon, name, desc], i) => {
+      flowItems.push(
+        <Box key={name} flexDirection="column" alignItems="center">
+          <Text bold color={theme.orangeBright}>{icon}</Text>
+          <Text color={theme.text}>{name}</Text>
+          <Text color={theme.faint}>{fit(desc, 18)}</Text>
+        </Box>
+      );
+      if (i < agents.length - 1) {
+        flowItems.push(
+          <Box key={`arrow-${i}`} alignItems="center" justifyContent="center">
+            <Text color={theme.greenBright}>→</Text>
+          </Box>
+        );
+      }
+    });
+
+    lines.push(
+      <Box key="flow" width={plan.innerWidth} flexDirection="row" alignItems="center" justifyContent="center">
+        {flowItems}
       </Box>
     );
+  } else {
+    // Vertical flow
+    agents.forEach(([icon, name, desc], i) => {
+      lines.push(
+        <Box key={name} width={plan.innerWidth} flexDirection="row" alignItems="center">
+          <Text bold color={theme.orangeBright}>{`${icon}  `}</Text>
+          <Text color={theme.text}>{name.padEnd(10, ' ')}</Text>
+          <Text color={theme.faint}>{fit(desc, Math.max(10, plan.innerWidth - 14))}</Text>
+        </Box>
+      );
+      if (i < agents.length - 1) {
+        lines.push(
+          <Box key={`arrow-${i}`} width={plan.innerWidth} alignItems="center">
+            <Text color={theme.greenBright}>    ↓</Text>
+          </Box>
+        );
+      }
+    });
   }
 
   return (
-    <Box
-      width={plan.innerWidth}
-      height={plan.heroRows}
-      flexDirection="column"
-      alignItems="center"
-      justifyContent="center"
-    >
-      <Logo text="VERONICA CODE" width={WIDE_ART} align="center" />
-      {release ? <Text color={theme.orangeBright}>{fitText(release, WIDE_ART)}</Text> : null}
-      <Text color={theme.muted}>{fitText(APP_TAGLINE, WIDE_ART)}</Text>
-      <Text color={theme.faint}>{fitText(credit, WIDE_ART)}</Text>
+    <Box width={plan.innerWidth} height={plan.heroRows} flexDirection="column" alignItems="center" justifyContent="center">
+      {lines}
     </Box>
   );
 }
@@ -356,51 +389,10 @@ function SessionCard({
   );
 }
 
-/** The pipeline card: what the four agents do. */
-function PipelineCard({width, height}: {width: number; height: number}): React.ReactElement {
-  const contentWidth = Math.max(1, width - CARD_BORDER - CARD_PADDING);
-  const agents: Array<[string, string, string]> = [
-    ['◐', 'Planner', 'reads, asks, writes the plan'],
-    ['○', 'Coder', 'implements every plan step'],
-    ['○', 'Reviewer', 'checks the result'],
-    ['○', 'Executor', 'tests and repairs'],
-  ];
-  const rows = agents.map(([glyph, name, role]) => (
-    <Box key={name} width={contentWidth}>
-      <Text color={theme.orangeBright}>{`${glyph} `}</Text>
-      <Text color={theme.text}>{name.padEnd(9, ' ')}</Text>
-      <Text color={theme.faint}>{fit(role, contentWidth - 11)}</Text>
-    </Box>
-  ));
-  const hint = (
-    <Text key="hint" color={theme.faint}>
-      {fitText('every write waits for your y', contentWidth)}
-    </Text>
-  );
-  const contentRows = Math.max(0, height - CARD_BORDER);
-  const visible = [rows, hint].flat().slice(0, Math.max(0, contentRows - 1));
-  return (
-    <Box
-      width={width}
-      height={height}
-      borderStyle="round"
-      borderColor={theme.borderDim}
-      paddingX={1}
-      flexDirection="column"
-      overflow="hidden"
-    >
-      <Text bold color={theme.orangeBright}>
-        {fitText('PIPELINE', contentWidth)}
-      </Text>
-      {visible}
-    </Box>
-  );
-}
-
-/** The commands card: the handful of slash commands a new user needs. */
+/** The commands card: grid layout of slash commands. */
 function CommandsCard({width, height}: {width: number; height: number}): React.ReactElement {
   const contentWidth = Math.max(1, width - CARD_BORDER - CARD_PADDING);
-  const commands: Array<[string, string]> = [
+  const allCommands: Array<[string, string]> = [
     ['/web', 'build a responsive website'],
     ['/site', 'alias of /web'],
     ['/app', 'build a web application'],
@@ -411,13 +403,49 @@ function CommandsCard({width, height}: {width: number; height: number}): React.R
     ['/workspace', 'switch the folder'],
     ['/model', 'pick a model'],
     ['/api', 'set the key'],
+    ['/plan', 'run Planner only'],
+    ['/ask', 'ask a question'],
+    ['/review', 'run Reviewer'],
+    ['/explain', 'explain a file'],
+    ['/mcp', 'manage MCP servers'],
   ];
-  const lines = commands.map(([command, detail]) => (
-    <Box key={command} width={contentWidth}>
-      <Text color={theme.orangeBright}>{command.padEnd(11, ' ')}</Text>
-      <Text color={theme.faint}>{fit(detail, contentWidth - 11)}</Text>
-    </Box>
-  ));
+
+  // Calculate grid: 2 columns if wide enough, else 1 column
+  const twoCol = contentWidth >= 36;
+  const lines: React.ReactElement[] = [];
+
+  if (twoCol) {
+    const colWidth = Math.floor((contentWidth - 2) / 2);
+    for (let i = 0; i < allCommands.length; i += 2) {
+      const left = allCommands[i];
+      const right = allCommands[i + 1];
+      if (!left) continue;
+      lines.push(
+        <Box key={`row-${i}`} width={contentWidth} flexDirection="row">
+          <Box width={colWidth}>
+            <Text color={theme.orangeBright}>{left[0].padEnd(12, ' ')}</Text>
+            <Text color={theme.faint}>{fit(left[1], colWidth - 12)}</Text>
+          </Box>
+          {right ? (
+            <Box width={colWidth}>
+              <Text color={theme.orangeBright}>{right[0].padEnd(12, ' ')}</Text>
+              <Text color={theme.faint}>{fit(right[1], colWidth - 12)}</Text>
+            </Box>
+          ) : null}
+        </Box>
+      );
+    }
+  } else {
+    allCommands.forEach(([command, detail]) => {
+      lines.push(
+        <Box key={command} width={contentWidth}>
+          <Text color={theme.orangeBright}>{command.padEnd(13, ' ')}</Text>
+          <Text color={theme.faint}>{fit(detail, contentWidth - 13)}</Text>
+        </Box>
+      );
+    });
+  }
+
   const contentRows = Math.max(0, height - CARD_BORDER);
   const visible = lines.slice(0, Math.max(0, contentRows - 1));
   return (
@@ -453,12 +481,10 @@ function cardWidths(innerWidth: number, count: number): number[] {
 /**
  * The welcome screen.
  *
- * It fills the transcript band: the rainbow `VERONICA CODE` wordmark, the
- * tagline and the credit at the top, the session, pipeline and command cards in
- * the middle, and a one-line hint at the bottom. There is no picture of any
- * kind — the wordmark is the whole mark. On short or narrow terminals the cards
- * go first, then the wordmark form — nothing is ever drawn wider or taller than
- * the band it was given.
+ * New design:
+ * - Top: "VERONICA" in green + four-agent pipeline flow (Planner → Coder → Reviewer → Executor)
+ * - Middle: Session card + Commands card (grid layout)
+ * - Bottom: one-line hint
  */
 export function Splash({
   version,
@@ -530,7 +556,7 @@ export function Splash({
           note={noteText}
         />,
       );
-    } else if (plan.cards === 2) {
+    } else {
       cards.push(
         <SessionCard
           key="session"
@@ -544,23 +570,6 @@ export function Splash({
         />,
         <Box key="gap" width={1} />,
         <CommandsCard key="commands" width={widths[1] ?? first} height={cardRows} />,
-      );
-    } else {
-      cards.push(
-        <SessionCard
-          key="session"
-          width={first}
-          height={cardRows}
-          api={apiValue}
-          model={modelValue}
-          mode={modeValue}
-          workspace={workspaceText}
-          note={noteText}
-        />,
-        <Box key="gap-1" width={1} />,
-        <PipelineCard key="pipeline" width={widths[1] ?? first} height={cardRows} />,
-        <Box key="gap-2" width={1} />,
-        <CommandsCard key="commands" width={widths[2] ?? first} height={cardRows} />,
       );
     }
   }
@@ -580,7 +589,7 @@ export function Splash({
       overflow="hidden"
     >
       <Box height={plan.heroRows} flexShrink={0} width={plan.innerWidth}>
-        <Hero plan={plan} version={version} updateAvailable={updateAvailable} />
+        <AgentFlowHeader plan={plan} updateAvailable={updateAvailable} />
       </Box>
       {plan.cardRows > 0 && plan.cards > 0 ? (
         <Box height={plan.cardRows} flexShrink={0} width={plan.innerWidth} flexDirection="row">
@@ -588,7 +597,7 @@ export function Splash({
         </Box>
       ) : null}
       {plan.footer ? (
-        <Box height={1} flexShrink={0} width={plan.innerWidth} justifyContent="space-between">
+        <Box height={1} flexShrink={0} width={plan.innerWidth} flexDirection="row" justifyContent="space-between">
           <Text color={theme.faint}>{hint}</Text>
           <Text color={theme.faint}>{credit}</Text>
         </Box>
