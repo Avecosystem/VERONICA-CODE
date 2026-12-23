@@ -2254,7 +2254,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
             placeholder={
               question ? 'your answer — enter sends it back to the planner' : 'Describe a task, or type / for the command palette'
             }
-            width={transcriptWidth}
+            width={terminalColumns}
             caretOn={caretOn}
             {...(question ? {question: question.question} : {})}
             {...(keyPrompt.active
