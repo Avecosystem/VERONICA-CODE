@@ -7,7 +7,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseCliArgs, helpText} from '../src/cli.js';
 import {
+  LAUNCHER_COLUMNS,
   LAUNCHER_NAME,
+  LAUNCHER_ROWS,
   installLauncher,
   launcherPath,
   launcherSupported,
@@ -115,6 +117,14 @@ test('the launcher is a macOS bundle with the right parts', async () => {
 
     const apple = await readFile(path.join(result.path, 'Contents', 'Resources', 'launch.applescript'), 'utf8');
     assert.match(apple, /quoted form of/, 'the paths are quoted by AppleScript, not by hand');
+    assert.equal(LAUNCHER_COLUMNS, 150, 'the launcher opens a wider window than the 120-column stock profile');
+    assert.equal(LAUNCHER_ROWS, 40);
+    assert.match(
+      apple,
+      /set number of columns of tabRef to 150/,
+      'the launcher widens the Terminal tab so the prompt box gets more room',
+    );
+    assert.match(apple, /set number of rows of tabRef to 40/);
 
     // Nothing secret ever goes into the bundle.
     assert.ok(!/api[_-]?key/i.test(text), 'the launcher holds no credential');

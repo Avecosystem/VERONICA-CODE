@@ -23,6 +23,17 @@ export const LAUNCHER_NAME = 'Veronica Code';
 /** The bundle identifier of the launcher. */
 export const LAUNCHER_IDENTIFIER = 'com.avecosystem.veronica-code';
 
+/**
+ * The size of the Terminal window the launcher opens.
+ *
+ * Terminal.app's stock profile is 120 columns wide. At that width the prompt
+ * box fills the window and still feels tight, so the launcher opens a wider
+ * window (and a few more rows) for the terminal UI. The app follows the window
+ * live through SIGWINCH, so the prompt card grows with it.
+ */
+export const LAUNCHER_COLUMNS = 150;
+export const LAUNCHER_ROWS = 40;
+
 /** Where the launcher is written. */
 export function launcherPath(home: string = os.homedir()): string {
   return path.join(home, 'Applications', `${LAUNCHER_NAME}.app`);
@@ -41,7 +52,9 @@ function appleScript(): string {
 	set entryPath to item 3 of argv
 	tell application "Terminal"
 		activate
-		do script "cd " & quoted form of homePath & " && " & quoted form of nodePath & " " & quoted form of entryPath
+		set tabRef to do script "cd " & quoted form of homePath & " && " & quoted form of nodePath & " " & quoted form of entryPath
+		set number of columns of tabRef to ${LAUNCHER_COLUMNS}
+		set number of rows of tabRef to ${LAUNCHER_ROWS}
 	end tell
 end run
 `;
