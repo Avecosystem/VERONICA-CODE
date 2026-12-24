@@ -6,7 +6,6 @@ import {APP_CREDIT, APP_TAGLINE, theme} from '../theme.js';
 import {logoWidth} from '../logo.js';
 import {fitText} from '../fit.js';
 import {Logo} from './Logo.js';
-import {rainbowColors, renderLogo} from '../logo.js';
 
 export interface SplashProps {
   version: string;
@@ -54,10 +53,10 @@ const MEDIUM_ART = logoWidth('VERONICA');
 /** The columns the session card needs before it is worth showing. */
 const MIN_SESSION_CARD = 20;
 
-/** The rows the one-line hero takes: the wordmark (5) + subtitle (1) + blank (1) + flow (3/7). */
-const WIDE_HERO_ROWS = 10;
-/** The rows the stacked hero takes: VERONICA (5), blank (1), CODE (5), subtitle (1), blank (1), flow. */
-const STACKED_HERO_ROWS = 14;
+/** The rows the hero takes: wordmark (5) + blank (1) + subtitle (1) + spacer (1). */
+const WIDE_HERO_ROWS = 8;
+/** The rows the stacked hero takes; the wordmark wraps inside the same height. */
+const STACKED_HERO_ROWS = 8;
 
 /** The wordmark form the hero uses. */
 export type SplashHero = 'wide' | 'stacked' | 'plain';
@@ -255,21 +254,14 @@ function Fact({
   );
 }
 
-/** The header: Big rainbow "VERONICA CODE" wordmark + the four-agent pipeline flow. */
-function AgentFlowHeader({
+/** The header: big rainbow "VERONICA CODE" wordmark and its subtitle. */
+function HeroHeader({
   plan,
   updateAvailable,
 }: {
   plan: SplashPlan;
   updateAvailable?: string;
 }): React.ReactElement {
-  const agents: Array<[string, string, string]> = [
-    ['🧠', 'Planner', 'reads request, asks one question, writes plan.md'],
-    ['💻', 'Coder', 'reads plan, implements every step'],
-    ['🔍', 'Reviewer', 'checks result against plan'],
-    ['⚡', 'Executor', 'runs verify command, repairs failures'],
-  ];
-
   const lines: React.ReactElement[] = [];
 
   // Big rainbow "VERONICA CODE" wordmark (5-row block art) + green subtitle
@@ -280,7 +272,6 @@ function AgentFlowHeader({
       <Text bold color={theme.greenBright}>{fitText('VERONICA PIPELINE ARCHITECTURE', plan.innerWidth)}</Text>
     </Box>
   );
-  lines.push(<Box key="spacer" height={1} />);
 
   // Update hint if available
   if (updateAvailable) {
@@ -289,54 +280,8 @@ function AgentFlowHeader({
         <Text color={theme.orangeBright}>{fitText(`/update to install v${updateAvailable}`, plan.innerWidth)}</Text>
       </Box>
     );
-    lines.push(<Box key="update-spacer" height={1} />);
   }
-
-  // Agent flow - horizontal or vertical depending on width
-  if (plan.innerWidth >= 80) {
-    // Horizontal flow with arrows
-    const flowItems: React.ReactElement[] = [];
-    agents.forEach(([icon, name, desc], i) => {
-      flowItems.push(
-        <Box key={name} flexDirection="column" alignItems="center">
-          <Text bold color={theme.orangeBright}>{icon}</Text>
-          <Text color={theme.text}>{name}</Text>
-          <Text color={theme.faint}>{fit(desc, 18)}</Text>
-        </Box>
-      );
-      if (i < agents.length - 1) {
-        flowItems.push(
-          <Box key={`arrow-${i}`} alignItems="center" justifyContent="center">
-            <Text color={theme.greenBright}>→</Text>
-          </Box>
-        );
-      }
-    });
-
-    lines.push(
-      <Box key="flow" width={plan.innerWidth} flexDirection="row" alignItems="center" justifyContent="center">
-        {flowItems}
-      </Box>
-    );
-  } else {
-    // Vertical flow
-    agents.forEach(([icon, name, desc], i) => {
-      lines.push(
-        <Box key={name} width={plan.innerWidth} flexDirection="row" alignItems="center">
-          <Text bold color={theme.orangeBright}>{`${icon}  `}</Text>
-          <Text color={theme.text}>{name.padEnd(10, ' ')}</Text>
-          <Text color={theme.faint}>{fit(desc, Math.max(10, plan.innerWidth - 14))}</Text>
-        </Box>
-      );
-      if (i < agents.length - 1) {
-        lines.push(
-          <Box key={`arrow-${i}`} width={plan.innerWidth} alignItems="center">
-            <Text color={theme.greenBright}>    ↓</Text>
-          </Box>
-        );
-      }
-    });
-  }
+  lines.push(<Box key="spacer" height={1} />);
 
   return (
     <Box width={plan.innerWidth} height={plan.heroRows} flexDirection="column" alignItems="center" justifyContent="center">
@@ -485,7 +430,7 @@ function cardWidths(innerWidth: number, count: number): number[] {
  * The welcome screen.
  *
  * New design:
- * - Top: "VERONICA" in green + four-agent pipeline flow (Planner → Coder → Reviewer → Executor)
+ * - Top: rainbow "VERONICA CODE" wordmark + subtitle
  * - Middle: Session card + Commands card (grid layout)
  * - Bottom: one-line hint
  */
@@ -592,7 +537,7 @@ export function Splash({
       overflow="hidden"
     >
       <Box height={plan.heroRows} flexShrink={0} width={plan.innerWidth}>
-        <AgentFlowHeader plan={plan} updateAvailable={updateAvailable} />
+        <HeroHeader plan={plan} updateAvailable={updateAvailable} />
       </Box>
       {plan.cardRows > 0 && plan.cards > 0 ? (
         <Box height={plan.cardRows} flexShrink={0} width={plan.innerWidth} flexDirection="row">

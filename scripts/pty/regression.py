@@ -179,6 +179,8 @@ def check_welcome_box(session):
     for heading in ("SESSION", "PIPELINE", "COMMANDS"):
         if heading not in screen:
             fail(f"the {heading} card is not inside the box:\n" + screen[-800:])
+    if "reads request, asks one question" in screen or "reads request, as" in screen:
+        fail("the agent flow is still drawn in the welcome box:\n" + screen[-800:])
     for fact in ("API", "MODEL", "MODE"):
         if fact not in screen:
             fail(f"the {fact} fact is not inside the box:\n" + screen[-800:])

@@ -172,10 +172,15 @@ def main():
             "missing: " + ", ".join("/" + name for name in missing),
         )
 
-    # Splash: the VERONICA title + agent flow and two cards, with no picture at all.
+    # Splash: the VERONICA title and two cards, with no agent flow and no picture.
     print("\nsplash")
     splash = read("src/ui/components/Splash.tsx")
-    check("Splash draws the VERONICA title and agent flow", "VERONICA" in splash and "Planner" in splash)
+    check(
+        "Splash draws the VERONICA title without the agent flow",
+        "VERONICA" in splash
+        and "reads request, asks one question" not in splash
+        and "reads plan, implements every step" not in splash,
+    )
     check(
         "Splash draws the session and commands cards",
         all(word in splash for word in ("SESSION", "COMMANDS")),
