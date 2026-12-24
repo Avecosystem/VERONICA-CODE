@@ -6,6 +6,7 @@ import {APP_CREDIT, APP_TAGLINE, theme} from '../theme.js';
 import {logoWidth} from '../logo.js';
 import {fitText} from '../fit.js';
 import {Logo} from './Logo.js';
+import {rainbowColors, renderLogo} from '../logo.js';
 
 export interface SplashProps {
   version: string;
@@ -53,10 +54,10 @@ const MEDIUM_ART = logoWidth('VERONICA');
 /** The columns the session card needs before it is worth showing. */
 const MIN_SESSION_CARD = 20;
 
-/** The rows the one-line hero takes: the wordmark, the tagline, the credit. */
-const WIDE_HERO_ROWS = 5;
-/** The rows the stacked hero takes: VERONICA, a blank, CODE, the tagline, the credit. */
-const STACKED_HERO_ROWS = 9;
+/** The rows the one-line hero takes: the wordmark (5) + subtitle (1) + blank (1) + flow (3/7). */
+const WIDE_HERO_ROWS = 10;
+/** The rows the stacked hero takes: VERONICA (5), blank (1), CODE (5), subtitle (1), blank (1), flow. */
+const STACKED_HERO_ROWS = 14;
 
 /** The wordmark form the hero uses. */
 export type SplashHero = 'wide' | 'stacked' | 'plain';
@@ -254,7 +255,7 @@ function Fact({
   );
 }
 
-/** The header: "Veronica" in green + the four-agent pipeline flow. */
+/** The header: Big rainbow "VERONICA CODE" wordmark + the four-agent pipeline flow. */
 function AgentFlowHeader({
   plan,
   updateAvailable,
@@ -271,10 +272,12 @@ function AgentFlowHeader({
 
   const lines: React.ReactElement[] = [];
 
-  // "Veronica" title in green
+  // Big rainbow "VERONICA CODE" wordmark (5-row block art) + green subtitle
   lines.push(
-    <Box key="title" width={plan.innerWidth} alignItems="center">
-      <Text bold color={theme.greenBright}>{fitText('VERONICA', plan.innerWidth)}</Text>
+    <Box key="wordmark" width={plan.innerWidth} flexDirection="column" alignItems="center">
+      <Logo text="VERONICA CODE" palette="rainbow" align="center" width={plan.innerWidth} />
+      <Box height={1} />
+      <Text bold color={theme.greenBright}>{fitText('VERONICA PIPELINE ARCHITECTURE', plan.innerWidth)}</Text>
     </Box>
   );
   lines.push(<Box key="spacer" height={1} />);
