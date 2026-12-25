@@ -222,3 +222,46 @@ test('the welcome box goes away the moment the app asks or the user types', () =
     'the sidebar gives its width to the box',
   );
 });
+
+test('the plan file path stays on screen while the build runs', async () => {
+  const {Sidebar} = await import('../src/ui/components/Sidebar.js');
+
+  const draw = (planPath?: string) =>
+    renderToString(
+      React.createElement(Sidebar, {
+        rows: [],
+        task: 'build a website',
+        mode: 'Build',
+        provider: 'NVIDIA NIM',
+        model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        endpoint: 'https://integrate.api.nvidia.com/v1',
+        transcriptChars: 0,
+        approvals: 0,
+        files: [],
+        plan: {
+          goal: 'ship the page',
+          steps: [{action: 'create', detail: 'make the page', file: 'index.html'}],
+        },
+        ...(planPath ? {planPath} : {}),
+        height: 30,
+      }),
+      {columns: 30},
+    ).replace(ANSI, '');
+
+  const withPath = draw('.veronica/plans/2026-12-25T050500Z-build-a-website.md');
+  assert.match(withPath, /PLAN/, 'the plan block is there');
+  assert.ok(
+    withPath.includes('.veronica/plans/'),
+    'the path of the Markdown plan file is shown under the plan',
+  );
+
+  const withoutPath = draw();
+  assert.ok(!withoutPath.includes('.veronica/plans/'), 'nothing is shown when there is no file yet');
+
+  // The app keeps the path for the whole run: it is set from the plan-file
+  // event and cleared only when the next run starts.
+  const source = readSource('src/ui/App.tsx');
+  assert.match(source, /case 'plan-file':\s*\n\s*setPlanPath\(event\.path\)/, 'the event carries the path in');
+  assert.match(source, /setPlanPath\(''\)/, 'a new run starts without a path');
+  assert.match(source, /\{\.\.\.\(planPath \? \{planPath\} : \{\}\)\}/, 'the sidebar receives it');
+});

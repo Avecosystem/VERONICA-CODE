@@ -171,6 +171,14 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   const [providerIndex, setProviderIndex] = useState(0);
   /** The plan of the current run, shown as a checklist in the sidebar. */
   const [plan, setPlan] = useState<PlanDocument | null>(null);
+  /**
+   * The plan file of the current run.
+   *
+   * The path is what the user asked to see "come forward" in build mode: it
+   * is written to the transcript once, and the sidebar keeps it on screen for
+   * the whole run, so the Markdown file behind the work is never a mystery.
+   */
+  const [planPath, setPlanPath] = useState('');
   /** The language the user wants the agents to use, e.g. "rust". */
   const [preferredLanguage, setPreferredLanguage] = useState('');
   const [models, setModels] = useState<ModelEntry[]>([]);
@@ -602,6 +610,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
           setPlan(event.plan);
           break;
         case 'plan-file':
+          setPlanPath(event.path);
           if (event.status === 'created') {
             pushEntry('tool', `plan file: ${event.path}`);
           }
@@ -667,6 +676,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       setRows(initialRows());
       setFileChanges([]);
       setPlan(null);
+      setPlanPath('');
       const controller = new AbortController();
       abortRef.current = controller;
       const orchestrator = new Orchestrator({
@@ -2177,6 +2187,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
             approvals={approvals}
             files={fileChanges}
             plan={plan}
+            {...(planPath ? {planPath} : {})}
             preview={previewState()}
             height={outputHeight}
             focused={sidebarFocus}

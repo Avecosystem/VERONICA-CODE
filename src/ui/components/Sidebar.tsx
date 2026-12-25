@@ -25,6 +25,8 @@ export interface SidebarProps {
   files: readonly FileChange[];
   /** The plan of the current run, shown as a checklist. */
   plan?: PlanDocument | null;
+  /** The path of the Markdown plan file behind that plan, shown under it. */
+  planPath?: string;
   /** The local preview that is running, if there is one. */
   preview?: PreviewState | null;
   /** Rows reserved for the sidebar (the same band as the transcript). */
@@ -84,6 +86,7 @@ export function Sidebar({
   approvals,
   files,
   plan,
+  planPath,
   preview,
   height,
   focused = false,
@@ -123,6 +126,15 @@ export function Sidebar({
         PLAN
       </Text>,
     );
+    // The Markdown file behind the plan stays on screen for the whole run —
+    // the user asked for the path to "come forward" in build mode.
+    if (planPath) {
+      blocks.push(
+        <Text key="plan-path" color={theme.faint}>
+          {fitText(planPath, SIDEBAR_CONTENT)}
+        </Text>,
+      );
+    }
     for (const [index, step] of plan.steps.slice(0, 4).entries()) {
       const stepFile = step.file ?? '';
       const done = stepFile
