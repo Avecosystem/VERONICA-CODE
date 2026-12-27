@@ -50,6 +50,7 @@ import {
   parsePlan,
 } from './types.js';
 import {buildRepoMap} from '../context/repoMap.js';
+import {checkTargetFiles, collectPlanTargets, targetFileNotice} from './targetFiles.js';
 import {loadMcpServers} from '../mcp/config.js';
 import {callMcpTool} from '../mcp/registry.js';
 import {
@@ -470,6 +471,12 @@ export class Orchestrator {
     this.planFile = {relative: created.relative, absolute: created.absolute, task, plan, createdAt, progress, note: ''};
     this.emitEvent({type: 'plan-file', path: created.relative, markdown: created.markdown, status: 'created'});
     this.emitEvent({type: 'log', text: `Plan saved to ${created.absolute} (${created.bytes ?? 0} bytes)`});
+    // Say which files will be worked on before the Coder starts, and whether
+    // each one already exists (so it is checked first) or will be created.
+    const targets = collectPlanTargets(plan, task);
+    for (const check of checkTargetFiles(this.workspace, targets)) {
+      this.emitEvent({type: 'log', text: targetFileNotice(check)});
+    }
   }
 
   /** Rewrite the plan file with a new stage status, tasks and note. */

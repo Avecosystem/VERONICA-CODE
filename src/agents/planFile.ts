@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import {resolveWorkspacePath} from '../safety/paths.js';
 import {writeTextFileAtomic} from '../tools/fsTools.js';
 import type {PlanDocument, PlanStep} from './types.js';
+import {collectPlanTargets} from './targetFiles.js';
 
 /** Where the plan files live, relative to the workspace root. */
 export const PLAN_DIRECTORY = '.veronica/plans';
@@ -156,6 +157,13 @@ export function renderPlanMarkdown(input: PlanFileInput): string {
 
   if (plan.goal && plan.goal.trim()) {
     lines.push('## Goal', '', oneLine(plan.goal, 2000), '');
+  }
+
+  const targets = collectPlanTargets(plan, task);
+  if (targets.length > 0) {
+    lines.push('## Target files', '');
+    for (const target of targets) lines.push(`- \`${inlineCode(target)}\``);
+    lines.push('');
   }
 
   lines.push('## Tasks', '');

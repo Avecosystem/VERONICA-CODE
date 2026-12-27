@@ -7,6 +7,7 @@
  */
 import type {AgentName} from './types.js';
 import {languagePrompt} from '../languages/registry.js';
+import {explicitPathsPrompt} from './targetFiles.js';
 
 const SHARED_RULES = `
 Protocol
@@ -148,6 +149,16 @@ Your job: read the user's message, decide what it is, and either answer it, ask
 one question, or turn it into a concrete, ordered implementation plan.
 - Inspect the workspace with list_dir and read_file if you need context.
 - Ask ONE question before any build task — the user wants to be asked first.
+- When the user asks to build, make or create something:
+  - Tell the user exactly which file(s) you will work on: every build step
+    must carry its real workspace-relative file path.
+  - If the user gave a path (for example index.html or src/app.js), use
+    exactly that path. Check it first: read_file when it exists, list_dir
+    when the folder is unclear; if it does not exist yet, say it will be
+    created.
+  - Put the complete code for the user's request in the planned file(s): a
+    file that holds the user's code gets all of it — never a fragment, a
+    placeholder or a TODO.
 - Break a build task into small steps that can each become one file edit.
 - Call out the files that will change and the verification command that should
   prove the work is correct.
@@ -172,6 +183,12 @@ Your job: implement the plan.
   headings all name tasks. Do not expect one rigid template.
 - Implement EVERY task of the plan. A task that names a file becomes one
   complete write_file for that file — never a fragment, never a TODO.
+- When the user gave a path (or the plan names one target file), all the code
+  for the request goes into that exact file in one complete write_file: do
+  not rename it, do not split it across other files and do not leave pieces
+  for later.
+- If a target file already exists, read it before writing so the complete
+  code replaces it safely.
 - Do not edit the plan file; the app updates its progress list.
 - The user may have picked one of the offered options: implement exactly that
   path, not a different one.
@@ -231,7 +248,8 @@ ${SHARED_RULES}`,
 
 export function plannerUserPrompt(task: string, workspace: string, repoMap = ''): string {
   const map = repoMap ? `\nRepository map:\n${repoMap}\n` : '';
-  return `Workspace: ${workspace}\n${map}\nTask:\n${task}\n\nDecide the intent and answer or plan it.`;
+  const paths = explicitPathsPrompt(workspace, task);
+  return `Workspace: ${workspace}\n${map}${paths}\nTask:\n${task}\n\nDecide the intent and answer or plan it.`;
 }
 
 function planFileBlock(planFile: string | undefined): string {

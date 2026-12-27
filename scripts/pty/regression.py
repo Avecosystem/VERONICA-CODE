@@ -553,6 +553,10 @@ def check_question(session):
         session.pump(0.1)
     if "build the demo page" not in session.raw:
         fail("the planner did not continue after the answer:\n" + session.text())
+    # Before the Coder starts, the app tells the user which file it will work
+    # on and whether that file already exists (it is checked first).
+    if "will work on: index.html — existing file" not in session.raw:
+        fail("the app did not announce and check the target file:\n" + session.text())
     # The Coder proposes the file; the run is declined so the pipeline ends
     # and the next check starts with a clean screen.
     if session.wait_for("APPROVAL REQUIRED", 15):

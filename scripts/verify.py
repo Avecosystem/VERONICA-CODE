@@ -244,6 +244,7 @@ def main():
         "round12.test.js",
         "round14.test.js",
         "round15.test.js",
+        "round16.test.js",
         "update.test.js",
     ]
     ok, summary = run_node_tests(suites)
