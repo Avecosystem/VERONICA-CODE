@@ -130,6 +130,15 @@ export interface AgentTurn {
    */
   options?: AgentOption[];
   actions: AgentAction[];
+  /**
+   * Set when the reply looked like the JSON protocol but could not be read
+   * cleanly (a raw newline in a string, a bad escape or a cut-off answer).
+   * The orchestrator asks the model to send the reply again instead of
+   * treating the broken JSON as a final answer.
+   */
+  malformed?: boolean;
+  /** True when the reply was cut off before the JSON ended. */
+  truncated?: boolean;
 }
 
 export interface ApprovalRequest {
@@ -177,29 +186,174 @@ export interface CommandRun {
   stderr: string;
 }
 
+/** Internal result of scanning one JSON object out of a model reply. */
+interface ExtractedJson {
+  text: string;
+  closed: boolean;
+  end: number;
+}
+
+const JSON_PROTOCOL_FIELDS = /"(?:thought|actions|intent|answer|plan|summary|final|options)"\s*:/;
+const VALID_JSON_ESCAPES = new Set(['"', '\\', '/', 'b', 'f', 'n', 'r', 't']);
+
 /**
- * Extract the first balanced JSON object from a model response.
+ * Extract the first JSON object from a model response.
  *
  * Models like to wrap JSON in prose or in a ```json fence, so the parser is
- * deliberately forgiving. If no JSON object can be found the raw text is
- * returned as the thought and the turn is treated as "no actions".
+ * deliberately forgiving. The scanner tracks strings and escapes. When the
+ * reply was cut off the object is returned with `closed: false` so complete
+ * actions can still be salvaged.
  */
-export function parseAgentTurn(raw: string): AgentTurn {
-  const text = raw.trim();
-  const candidate = extractJsonObject(text);
-  if (!candidate) {
-    return {thought: text, actions: []};
+function extractJsonObject(text: string): ExtractedJson | null {
+  const fenced = /```(?:json)?\s*([\s\S]*?)(?:```|$)/i.exec(text);
+  const source = fenced?.[1] ?? text;
+  const start = source.indexOf('{');
+  if (start === -1) return null;
+  return scanJsonObject(source, start);
+}
+
+function scanJsonObject(source: string, start: number): ExtractedJson | null {
+  if (source[start] !== '{') return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < source.length; index += 1) {
+    const char = source[index];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === '\\') {
+        escaped = true;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      continue;
+    }
+    if (char === '{') depth += 1;
+    if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return {text: source.slice(start, index + 1), closed: true, end: index + 1};
+      }
+    }
   }
-  let parsed: unknown;
+  return {text: source.slice(start), closed: false, end: source.length};
+}
+
+/**
+ * Repair the JSON slips models make most often.
+ *
+ * A raw newline or tab inside a string is invalid JSON, and so is an escape
+ * such as \' or \x. Both happen in long HTML/CSS strings; fixing them keeps
+ * a complete Coder reply from being thrown away.
+ */
+export function repairJsonText(input: string): string {
+  let out = '';
+  let inString = false;
+  for (let index = 0; index < input.length; index += 1) {
+    const char = input[index] as string;
+    if (!inString) {
+      if (char === '"') inString = true;
+      out += char;
+      continue;
+    }
+    if (char === '"') {
+      inString = false;
+      out += char;
+      continue;
+    }
+    if (char === '\\') {
+      const next = input[index + 1];
+      if (next === undefined) {
+        out += '\\\\';
+        continue;
+      }
+      if (next === 'u') {
+        const hex = input.slice(index + 2, index + 6);
+        if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+          out += `\\u${hex}`;
+          index += 5;
+        } else {
+          out += '\\\\u';
+          index += 1;
+        }
+        continue;
+      }
+      if (VALID_JSON_ESCAPES.has(next)) {
+        out += `\\${next}`;
+        index += 1;
+        continue;
+      }
+      if (next === "'") {
+        out += "'";
+        index += 1;
+        continue;
+      }
+      if (next === '\n' || next === '\r') {
+        // Backslash at the end of a line: drop it and let the newline be
+        // escaped as an ordinary control character on the next pass.
+        continue;
+      }
+      // An unknown escape such as \d or \x: keep the backslash as text.
+      out += '\\\\';
+      continue;
+    }
+    if (char === '\n') {
+      out += '\\n';
+      continue;
+    }
+    if (char === '\r') {
+      out += '\\r';
+      continue;
+    }
+    if (char === '\t') {
+      out += '\\t';
+      continue;
+    }
+    const code = char.charCodeAt(0);
+    if (code < 0x20) {
+      out += `\\u${code.toString(16).padStart(4, '0')}`;
+      continue;
+    }
+    out += char;
+  }
+  return out;
+}
+
+function tryParseJson(candidate: string): unknown {
   try {
-    parsed = JSON.parse(candidate);
+    return JSON.parse(candidate);
   } catch {
-    return {thought: text, actions: []};
+    // try again after repairing control characters and invalid escapes
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return {thought: text, actions: []};
+  try {
+    return JSON.parse(repairJsonText(candidate));
+  } catch {
+    return null;
   }
-  const record = parsed as Record<string, unknown>;
+}
+
+function toAction(record: Record<string, unknown>): AgentAction | null {
+  const type = typeof record.type === 'string' ? record.type : '';
+  if (!(ACTION_TYPES as readonly string[]).includes(type)) return null;
+  const normalised: AgentAction = {type: type as ActionType};
+  if (typeof record.path === 'string') normalised.path = record.path;
+  if (typeof record.content === 'string') normalised.content = record.content;
+  if (typeof record.command === 'string') normalised.command = record.command;
+  if (typeof record.reason === 'string') normalised.reason = record.reason;
+  if (typeof record.server === 'string') normalised.server = record.server;
+  if (typeof record.tool === 'string') normalised.tool = record.tool;
+  if (record.arguments && typeof record.arguments === 'object' && !Array.isArray(record.arguments)) {
+    normalised.arguments = record.arguments as Record<string, unknown>;
+  }
+  return normalised;
+}
+
+function turnFromRecord(record: Record<string, unknown>): AgentTurn {
   const thought = typeof record.thought === 'string' ? record.thought : '';
   const summary = typeof record.summary === 'string' ? record.summary : undefined;
   const final = typeof record.final === 'string' ? record.final : undefined;
@@ -211,32 +365,190 @@ export function parseAgentTurn(raw: string): AgentTurn {
   if (Array.isArray(record.actions)) {
     for (const item of record.actions) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-      const action = item as Record<string, unknown>;
-      const type = typeof action.type === 'string' ? action.type : '';
-      if (!(ACTION_TYPES as readonly string[]).includes(type)) continue;
-      const normalised: AgentAction = {type: type as ActionType};
-      if (typeof action.path === 'string') normalised.path = action.path;
-      if (typeof action.content === 'string') normalised.content = action.content;
-      if (typeof action.command === 'string') normalised.command = action.command;
-      if (typeof action.reason === 'string') normalised.reason = action.reason;
-      if (typeof action.server === 'string') normalised.server = action.server;
-      if (typeof action.tool === 'string') normalised.tool = action.tool;
-      if (action.arguments && typeof action.arguments === 'object' && !Array.isArray(action.arguments)) {
-        normalised.arguments = action.arguments as Record<string, unknown>;
-      }
-      actions.push(normalised);
+      const action = toAction(item as Record<string, unknown>);
+      if (action) actions.push(action);
     }
   }
   return {thought, summary, final, intent, answer, plan, options, actions};
 }
 
+function readStringField(source: string, name: string): string | undefined {
+  const match = new RegExp(`"${name}"\\s*:\\s*"`).exec(source);
+  if (!match) return undefined;
+  const start = match.index + match[0].length;
+  let out = '';
+  for (let index = start; index < source.length; index += 1) {
+    const char = source[index] as string;
+    if (char === '"') return out;
+    if (char === '\\') {
+      const next = source[index + 1];
+      if (next === undefined) return out;
+      if (next === 'u') {
+        const hex = source.slice(index + 2, index + 6);
+        if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+          out += String.fromCharCode(parseInt(hex, 16));
+          index += 5;
+          continue;
+        }
+      }
+      const map: Record<string, string> = {
+        n: '\n',
+        r: '\r',
+        t: '\t',
+        b: '\b',
+        f: '\f',
+        '"': '"',
+        '\\': '\\',
+        '/': '/',
+        "'": "'",
+      };
+      out += map[next] ?? next;
+      index += 1;
+      continue;
+    }
+    out += char;
+  }
+  return out;
+}
+
+function readObjectField(source: string, name: string): Record<string, unknown> | undefined {
+  const match = new RegExp(`"${name}"\\s*:\\s*\\{`).exec(source);
+  if (!match) return undefined;
+  const start = match.index + match[0].length - 1;
+  const scanned = scanJsonObject(source, start);
+  if (!scanned || !scanned.closed) return undefined;
+  const parsed = tryParseJson(scanned.text);
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : undefined;
+}
+
+function decodeJsonFragment(encoded: string): string {
+  try {
+    const value = JSON.parse(`"${repairJsonText(encoded)}"`);
+    if (typeof value === 'string') return value;
+  } catch {
+    // fall through to the simple unescape below
+  }
+  return encoded.replace(/\\(["\\/bfnrt])/g, (whole, char: string) => {
+    const map: Record<string, string> = {'"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t'};
+    return map[char] ?? whole;
+  });
+}
+
 /**
- * Read the options the agent offers.
+ * Recover a write_file action whose object could not be parsed as JSON.
  *
- * The shape is forgiving on purpose: models write a list of strings, a list of
- * objects or an object with an "options" key. All of them become the same
- * list of labels with an optional explanation.
+ * This is the last resort for the commonest model slip: an unescaped quote
+ * inside a long HTML string. The path and the full content are still there,
+ * and the content ends at the quote right before the object's closing brace.
  */
+function salvageWriteAction(itemText: string): AgentAction | null {
+  if (!/"type"\s*:\s*"write_file"/.test(itemText)) return null;
+  const pathMatch = /"path"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(itemText);
+  const contentKey = /"content"\s*:\s*"/.exec(itemText);
+  if (!pathMatch || !contentKey) return null;
+  const start = contentKey.index + contentKey[0].length;
+  const end = itemText.lastIndexOf('"');
+  if (end <= start) return null;
+  const path = decodeJsonFragment(pathMatch[1] ?? '');
+  if (!path) return null;
+  const content = decodeJsonFragment(itemText.slice(start, end));
+  return {type: 'write_file', path, content};
+}
+
+function salvageActions(source: string): {actions: AgentAction[]; truncated: boolean} {
+  const key = /"actions"\s*:\s*\[/.exec(source);
+  if (!key) return {actions: [], truncated: false};
+  const actions: AgentAction[] = [];
+  let truncated = false;
+  let index = key.index + key[0].length;
+  while (index < source.length) {
+    while (index < source.length && /[\s,]/.test(source[index] as string)) index += 1;
+    if (index >= source.length) {
+      truncated = true;
+      break;
+    }
+    if (source[index] === ']') break;
+    if (source[index] !== '{') {
+      const next = source.indexOf('{', index);
+      if (next === -1) {
+        truncated = true;
+        break;
+      }
+      index = next;
+    }
+    const scanned = scanJsonObject(source, index);
+    if (!scanned) break;
+    if (!scanned.closed) {
+      truncated = true;
+      break;
+    }
+    const parsed = tryParseJson(scanned.text);
+    const record =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    const action = record ? toAction(record) : salvageWriteAction(scanned.text);
+    if (action) actions.push(action);
+    index = scanned.end;
+  }
+  return {actions, truncated};
+}
+
+function salvageAgentTurn(extracted: ExtractedJson): AgentTurn {
+  const source = extracted.text;
+  const actionScan = salvageActions(source);
+  const thought = readStringField(source, 'thought') ?? '';
+  const summary = readStringField(source, 'summary');
+  const final = readStringField(source, 'final');
+  const answer = readStringField(source, 'answer');
+  const intent = parseIntent(readStringField(source, 'intent'));
+  const planRecord = readObjectField(source, 'plan');
+  const plan = planRecord ? parsePlan(planRecord) : undefined;
+  const cut = !extracted.closed || actionScan.truncated;
+  return {
+    thought,
+    ...(summary !== undefined ? {summary} : {}),
+    ...(final !== undefined ? {final} : {}),
+    ...(intent ? {intent} : {}),
+    ...(answer !== undefined ? {answer} : {}),
+    ...(plan ? {plan} : {}),
+    actions: actionScan.actions,
+    malformed: true,
+    ...(cut ? {truncated: true} : {}),
+  };
+}
+
+/**
+ * Read one agent turn.
+ *
+ * Models like to wrap JSON in prose or in a ```json fence, so the parser is
+ * forgiving: it finds the first object, repairs the usual JSON slips (raw
+ * newlines, bad escapes) and, when the reply was cut off, keeps every action
+ * that is complete. A reply that looked like the protocol but could not be
+ * read is marked `malformed` so the orchestrator can ask for it again.
+ */
+export function parseAgentTurn(raw: string): AgentTurn {
+  const text = raw.trim();
+  const extracted = extractJsonObject(text);
+  if (!extracted) {
+    return {thought: text, actions: []};
+  }
+  const parsed = tryParseJson(extracted.text);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    return turnFromRecord(parsed as Record<string, unknown>);
+  }
+  if (!JSON_PROTOCOL_FIELDS.test(extracted.text)) {
+    return {thought: text, actions: []};
+  }
+  // The reply looked like JSON but did not parse (a raw newline, a bad escape
+  // or a cut-off answer). Salvage whatever is complete so a Coder turn with a
+  // complete write is not thrown away; an incomplete reply is retried by the
+  // orchestrator instead of silently finishing the stage with no files.
+  return salvageAgentTurn(extracted);
+}
+
 export function parseOptions(value: unknown): AgentOption[] | undefined {
   let source = value;
   if (source && typeof source === 'object' && !Array.isArray(source)) {
@@ -357,37 +669,4 @@ export function formatPlan(plan: PlanDocument): string {
   });
   if (plan.verify) lines.push(`Verify with: ${plan.verify}`);
   return lines.join('\n');
-}
-
-function extractJsonObject(text: string): string | null {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
-  const source = fenced?.[1] ?? text;
-  const start = source.indexOf('{');
-  if (start === -1) return null;
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let index = start; index < source.length; index += 1) {
-    const char = source[index];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (char === '\\') {
-        escaped = true;
-      } else if (char === '"') {
-        inString = false;
-      }
-      continue;
-    }
-    if (char === '"') {
-      inString = true;
-      continue;
-    }
-    if (char === '{') depth += 1;
-    if (char === '}') {
-      depth -= 1;
-      if (depth === 0) return source.slice(start, index + 1);
-    }
-  }
-  return null;
 }

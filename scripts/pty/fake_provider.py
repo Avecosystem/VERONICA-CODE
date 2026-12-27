@@ -46,6 +46,16 @@ def _planner_reply(user: str) -> dict:
     # A build request: the planner asks one question first and only plans
     # after the user has answered it.
     if "The user answered" in user:
+        if "brokentest" in user:
+            return {
+                "thought": "Now the plan can be made.",
+                "intent": "build",
+                "plan": {
+                    "goal": "build the broken-json page",
+                    "steps": [{"file": "brokentest.html", "action": "create", "detail": "write the page"}],
+                    "verify": "test -f brokentest.html && echo ready",
+                },
+            }
         return {
             "thought": "Now the plan can be made.",
             "intent": "build",
@@ -76,6 +86,28 @@ def build_reply(messages: list) -> dict:
     if agent == "planner":
         return _planner_reply(user)
     if agent == "coder":
+        if "brokentest" in user:
+            # The regression for a real model slip: the first reply is cut off
+            # mid-write, then the app asks for a valid reply, the Coder reads
+            # the plan and writes the complete file.
+            if "OK: created" in user or "OK: updated" in user:
+                return {"thought": "Done.", "summary": "Wrote brokentest.html.", "actions": []}
+            if "FILE .veronica/plans/" in user:
+                return {
+                    "thought": "Writing the page.",
+                    "actions": [
+                        {
+                            "type": "write_file",
+                            "path": "brokentest.html",
+                            "content": "<h1>hello from the fake provider</h1>",
+                        }
+                    ],
+                }
+            if "cut off" in user or "not valid JSON" in user:
+                match = re.search(r"Plan file: (\S+)", user)
+                if match:
+                    return {"thought": "Reading the plan.", "actions": [{"type": "read_file", "path": match.group(1)}]}
+            return '{"thought":"writing","actions":[{"type":"write_file","path":"brokentest.html","content":"<h1>cut'
         return {
             "thought": "Writing the page.",
             "actions": [
@@ -88,6 +120,15 @@ def build_reply(messages: list) -> dict:
         }
     if agent == "reviewer":
         return {"thought": "The change looks right.", "summary": "The change looks correct."}
+    if agent == "executor" and "brokentest" in user:
+        if "COMMAND test -f brokentest.html" in user:
+            return {"thought": "The check passed.", "summary": "The check passed.", "actions": []}
+        match = re.search(r"Plan file: (\S+)", user)
+        actions = []
+        if match:
+            actions.append({"type": "read_file", "path": match.group(1)})
+        actions.append({"type": "run_command", "command": "test -f brokentest.html && echo ready"})
+        return {"thought": "Checking the page.", "actions": actions}
     return {"thought": "The check passed.", "summary": "The check passed."}
 
 
@@ -116,7 +157,9 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             payload = {}
         messages = payload.get("messages") or []
-        content = json.dumps(build_reply(messages))
+        reply = build_reply(messages)
+        # A string reply is returned as-is so a test can send broken JSON.
+        content = reply if isinstance(reply, str) else json.dumps(reply)
         self._json(
             {
                 "id": "fake-completion",

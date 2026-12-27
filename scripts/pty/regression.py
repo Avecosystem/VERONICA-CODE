@@ -898,6 +898,57 @@ def check_session_tabs(session):
         shutil.rmtree(work, ignore_errors=True)
 
 
+@check("a cut-off Coder reply is retried and the file is really created")
+def check_broken_coder_reply_retry(session):
+    home = tempfile.mkdtemp(prefix="veronica-broken-json-")
+    work = workspace()
+    fresh = slash_app(home, work)
+    try:
+        if not fresh.wait_for("Describe a task", 25):
+            fail("the app never started:\n" + fresh.text())
+        clear_prompt(fresh)
+        fresh.send_line("make a brokentest page in brokentest.html")
+        if not fresh.wait_for("Which stack", 20):
+            fail("the planner did not ask its question:\n" + fresh.text())
+        fresh.send("plain HTML")
+        fresh.pump(0.4)
+        fresh.send("\r")
+        if not fresh.wait_for("cut off", 30) and not fresh.wait_for("not valid JSON", 30):
+            fail("the cut-off reply was not noticed:\n" + fresh.text())
+        # The app asks for a valid reply, the Coder reads the plan and the
+        # complete write reaches the approval gate.
+        if not fresh.wait_for("APPROVAL REQUIRED", 30):
+            fail("the Coder write never reached the approval gate:\n" + fresh.text()[-1200:])
+        fresh.send("y")
+        # The Executor's file check chain needs its own approval. Wait for the
+        # file dialog to close first so the old dialog is not mistaken for it.
+        deadline = time.time() + 15
+        while time.time() < deadline and "APPROVAL REQUIRED" in fresh.text():
+            fresh.pump(0.2)
+        deadline = time.time() + 25
+        while time.time() < deadline:
+            if "APPROVAL REQUIRED" in fresh.text() and "command: test -f brokentest.html" in fresh.text():
+                break
+            fresh.pump(0.2)
+        if "command: test -f brokentest.html" not in fresh.text():
+            fail("the Executor verification never asked for approval:\n" + fresh.text()[-1200:])
+        fresh.send("y")
+        if not fresh.wait_for("Pipeline finished", 25):
+            fail("the pipeline did not finish:\n" + fresh.text()[-1200:])
+        target = os.path.join(work, "brokentest.html")
+        if not os.path.exists(target):
+            fail("the file was not created:\n" + fresh.text()[-1200:])
+        content = open(target, "r", encoding="utf-8").read()
+        if "hello from the fake provider" not in content:
+            fail("the file content is wrong: " + repr(content))
+        if "Verification commands run: 1" not in fresh.raw:
+            fail("the verification chain did not run:\n" + fresh.raw[-1200:])
+    finally:
+        fresh.close()
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main():
     if not os.path.exists(os.path.join(ROOT, "dist", "src", "index.js")):
         print("FAIL: the app is not built — run `npm run build` first")

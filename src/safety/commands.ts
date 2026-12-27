@@ -7,6 +7,7 @@
  * `rm`, `curl`, `sudo` or a chained command.
  */
 import path from 'node:path';
+import {resolveWorkspacePath} from './paths.js';
 
 export interface ParsedCommand {
   program: string;
@@ -116,7 +117,15 @@ const RULES: Rule[] = [
   {program: 'git', verbs: ['status', 'diff', 'log', 'show', 'ls-files', 'branch', 'rev-parse'], args: ['any']},
   {program: 'java', args: ['-version']},
   {program: 'ruby', args: ['-v']},
+  // Plain file checks and a short message for static sites that have no test
+  // runner. `test` is limited to one file check inside the workspace below;
+  // echo has no side effects.
+  {program: 'test', args: ['any']},
+  {program: 'echo', args: ['any']},
 ];
+
+/** The only `test` flags the Executor may use. */
+const TEST_FLAGS = new Set(['-e', '-f', '-d', '-s', '-r', '-w', '-x', '-L']);
 
 /** npm/pnpm/yarn scripts that are allowed to run. */
 const ALLOWED_SCRIPT_PATTERN = /^(test|tests|lint|typecheck|type-check|check|build|ci)(:[\w.-]+)?$/;
@@ -265,5 +274,83 @@ export function checkCommand(command: string, root: string): CommandPolicyResult
     }
   }
 
+  if (program === 'test') {
+    const [flag, target, ...rest] = parsed.args;
+    if (!flag || !TEST_FLAGS.has(flag) || !target || rest.length > 0) {
+      return {
+        allowed: false,
+        reason: 'Only a single file check like `test -f path` is allowed. Chaining and other test options are not.',
+      };
+    }
+    const resolution = resolveWorkspacePath(root, target);
+    if (!resolution.ok) {
+      return {
+        allowed: false,
+        reason: 'The test command refers to a path outside the workspace and was refused.',
+      };
+    }
+  }
+
   return {allowed: true, command: parsed};
+}
+
+export interface CommandChainResult {
+  allowed: boolean;
+  reason?: string;
+  commands?: ParsedCommand[];
+}
+
+/** Split on && outside quotes so `echo "a && b"` stays one argument. */
+function splitCommandChain(command: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  for (let index = 0; index < command.length; index += 1) {
+    const char = command[index] as string;
+    if (quote) {
+      current += char;
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+      continue;
+    }
+    if (char === '&' && command[index + 1] === '&') {
+      parts.push(current);
+      current = '';
+      index += 1;
+      continue;
+    }
+    current += char;
+  }
+  parts.push(current);
+  return parts;
+}
+
+/**
+ * Check a verification command that may join several allowed commands with
+ * `&&` (for example `test -f index.html && test -f css/styles.css`).
+ *
+ * Every part is checked on its own with the strict policy above, and the
+ * Executor runs the parts one at a time without a shell. Other shell
+ * metacharacters (;, |, >, <, $, backticks, parentheses) stay forbidden.
+ */
+export function checkCommandChain(command: string, root: string): CommandChainResult {
+  const raw = command.trim();
+  if (!raw) return {allowed: false, reason: 'The command is empty.'};
+  const parts = splitCommandChain(raw);
+  if (parts.some((part) => !part.trim())) {
+    return {allowed: false, reason: 'The command has an empty part around "&&".'};
+  }
+  const commands: ParsedCommand[] = [];
+  for (const part of parts) {
+    const result = checkCommand(part.trim(), root);
+    if (!result.allowed || !result.command) {
+      return {allowed: false, reason: result.reason ?? 'the command is not allowed'};
+    }
+    commands.push(result.command);
+  }
+  return {allowed: true, commands};
 }

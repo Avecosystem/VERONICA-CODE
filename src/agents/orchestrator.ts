@@ -17,7 +17,7 @@ import path from 'node:path';
 import {LlmClient} from '../llm/client.js';
 import type {ChatMessage} from '../llm/types.js';
 import {UserAbortError} from '../llm/types.js';
-import {checkCommand} from '../safety/commands.js';
+import {checkCommandChain} from '../safety/commands.js';
 import {folderToCreate, listWorkspace, resolveWorkspacePath} from '../safety/paths.js';
 import {readTextFile, writeTextFileAtomic} from '../tools/fsTools.js';
 import {runCommand} from '../tools/exec.js';
@@ -148,6 +148,8 @@ const MAX_QUESTION_ROUNDS = 2;
  * fix the problem from looping forever.
  */
 const MAX_REPAIR_ROUNDS = 3;
+/** How often a malformed JSON reply is sent back before the stage gives up. */
+const MAX_PROTOCOL_RETRIES = 2;
 /** Project instruction files the agents read before their first turn. */
 const INSTRUCTION_FILES = ['AGENTS.md', 'VERONICA.md', path.join('.veronica', 'instructions.md')];
 const MAX_INSTRUCTIONS_CHARS = 12_000;
@@ -541,6 +543,8 @@ export class Orchestrator {
     let questionRounds = 0;
     // How often the Executor repaired a failing command in this stage.
     let repairAttempts = 0;
+    // How often a reply that was not valid JSON was sent back to the model.
+    let protocolRetries = 0;
     /** The last failure the Executor saw — the input of the repair loop. */
     let lastFailure = '';
 
@@ -563,6 +567,37 @@ export class Orchestrator {
       });
 
       const parsed = parseAgentTurn(raw);
+      // A reply that looked like the JSON protocol but could not be read is
+      // sent back instead of being treated as a final answer. Without this a
+      // Coder turn with a broken write_file looked like "coder finished" and
+      // the pipeline went on with no files on disk.
+      if (parsed.malformed && parsed.actions.length === 0) {
+        if (protocolRetries < MAX_PROTOCOL_RETRIES) {
+          protocolRetries += 1;
+          const why = parsed.truncated
+            ? 'Your last reply was cut off before the JSON was complete'
+            : 'Your last reply was not valid JSON';
+          this.emitEvent({
+            type: 'log',
+            text: `${agent}: ${why} — asking it to send a valid reply (${protocolRetries}/${MAX_PROTOCOL_RETRIES}).`,
+          });
+          messages.push({role: 'assistant', content: raw});
+          messages.push({
+            role: 'user',
+            content: `${why}. Reply again with ONE valid JSON object and nothing else. Escape every quote and newline inside strings; send one complete write_file action per reply if the content is large.`,
+          });
+          mergeUserMessages(messages);
+          turnBudget += 1;
+          continue;
+        }
+        this.emitEvent({
+          type: 'log',
+          text: `${agent}: the reply was still not valid JSON after ${MAX_PROTOCOL_RETRIES} retries — no action was taken.`,
+        });
+        summary = 'invalid JSON reply — no action was taken';
+        if (agent === 'planner') this.lastReply = 'The reply was not valid JSON, so no action was taken.';
+        return {summary, intent, answer, plan};
+      }
       // Keep the last thing the model said: if the turn budget runs out, the
       // stage still reports what it found instead of "no result".
       lastText = (parsed.summary ?? parsed.final ?? parsed.thought ?? raw).trim();
@@ -1002,11 +1037,13 @@ export class Orchestrator {
     const command = (action.command ?? '').trim();
     if (!command) return {text: 'FAILED: the command is empty.'};
 
-    const policy = checkCommand(command, this.workspace);
-    if (!policy.allowed || !policy.command) {
+    const policy = checkCommandChain(command, this.workspace);
+    if (!policy.allowed || !policy.commands || policy.commands.length === 0) {
       const reason = policy.reason ?? 'the command is not allowed';
       this.emitEvent({type: 'log', text: `Command blocked by policy: ${command} (${reason})`});
-      return {text: `BLOCKED: ${reason}. Choose a verification command such as "npm test".`};
+      return {
+        text: `BLOCKED: ${reason}. Choose a verification command such as "npm test", "node --check <file>" or "test -f <file>".`,
+      };
     }
 
     const denials = this.deniedCommands.get(command) ?? 0;
@@ -1037,29 +1074,46 @@ export class Orchestrator {
       return {text: 'DENIED: the user declined this command. Continue without it.'};
     }
 
-    const result = await runCommand(policy.command.program, policy.command.args, {
-      cwd: this.workspace,
-      timeoutMs: this.commandTimeoutMs,
-      signal: this.signal,
-      onOutput: (chunk) => {
-        this.emitEvent({type: 'log', text: chunk.replace(/\s+$/, '')});
-      },
-    });
+    // A chain joined with && runs one allowed command at a time, without a
+    // shell. The next part starts only when the previous one exited cleanly.
+    let stdout = '';
+    let stderr = '';
+    let code: number | null = 0;
+    let durationMs = 0;
+    let timedOut = false;
+    let aborted = false;
+    for (const piece of policy.commands) {
+      const result = await runCommand(piece.program, piece.args, {
+        cwd: this.workspace,
+        timeoutMs: this.commandTimeoutMs,
+        signal: this.signal,
+        onOutput: (chunk) => {
+          this.emitEvent({type: 'log', text: chunk.replace(/\s+$/, '')});
+        },
+      });
+      stdout += result.stdout;
+      stderr += result.stderr;
+      code = result.code;
+      durationMs += result.durationMs;
+      timedOut = result.timedOut;
+      aborted = result.aborted;
+      if (timedOut || aborted || code !== 0) break;
+    }
 
     this.commands.push({
       command,
-      code: result.code,
-      durationMs: result.durationMs,
-      stdout: result.stdout,
-      stderr: result.stderr,
+      code,
+      durationMs,
+      stdout,
+      stderr,
     });
 
-    const output = [result.stdout, result.stderr].filter(Boolean).join('\n');
+    const output = [stdout, stderr].filter(Boolean).join('\n');
     const trimmed = output.length > MAX_TOOL_OUTPUT_CHARS ? `${output.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n[truncated]` : output;
-    const status = result.timedOut ? 'TIMED OUT' : result.aborted ? 'CANCELLED' : `exit code ${result.code ?? 'unknown'}`;
-    const text = `COMMAND ${command} → ${status} (${result.durationMs}ms)\n${trimmed || '(no output)'}`;
+    const status = timedOut ? 'TIMED OUT' : aborted ? 'CANCELLED' : `exit code ${code ?? 'unknown'}`;
+    const text = `COMMAND ${command} → ${status} (${durationMs}ms)\n${trimmed || '(no output)'}`;
     // A command that exited with an error is what the repair loop works on.
-    const failed = !result.timedOut && !result.aborted && result.code !== 0;
+    const failed = !timedOut && !aborted && code !== 0;
     return {text, ...(failed ? {failed: true} : {})};
   }
 

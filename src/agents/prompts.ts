@@ -13,6 +13,8 @@ const SHARED_RULES = `
 Protocol
 - Answer with ONE JSON object and nothing else. No prose before or after it.
 - Shape: {"thought": "short reasoning", "summary": "optional short result", "actions": [...]}
+- Inside JSON strings escape quotes as \\" and newlines as \\n. Never put a raw
+  newline or an unescaped quote inside a string.
 - Allowed action objects:
   {"type":"read_file","path":"relative/path.ts"}
   {"type":"list_dir","path":"relative/dir"}
@@ -161,7 +163,10 @@ one question, or turn it into a concrete, ordered implementation plan.
     placeholder or a TODO.
 - Break a build task into small steps that can each become one file edit.
 - Call out the files that will change and the verification command that should
-  prove the work is correct.
+  prove the work is correct. The verify command must be one the app can run
+  without a shell: use "npm test", another allowed check, "node --check <file>"
+  or "test -f <file>" — and join several checks with && only (never ;, |, >,
+  <, $, backticks or parentheses in the verify command).
 - The app writes your structured plan to a Markdown file under
   .veronica/plans/; do NOT write files and do NOT run commands yourself.
 
@@ -232,7 +237,11 @@ Your job: verify the work by running safe commands — and repair it when it fai
   bullet, table or plain sentence.
 - Run the verification command from the plan when there is one; otherwise
   choose an equivalent one.
-- Choose verification commands only: tests, type checks, linters, build checks.
+- Choose verification commands only: tests, type checks, linters, build checks,
+  "node --check <file>", or file checks like "test -f <file>". Several allowed
+  checks may be joined with && (each one runs separately without a shell).
+- If the plan's command is blocked by policy, do not repeat it: pick a safe
+  equivalent such as "test -f <file>" for the files the plan names.
 - Every command is shown to the user for approval before it runs.
 - Read the output, then report what passed and what failed in "summary".
 - When a command FAILS, do not stop at the failure: repair it. In this repair
