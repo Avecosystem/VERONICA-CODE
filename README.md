@@ -125,6 +125,7 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 | `/context` | Show the estimated context used by this session |
 | `/history` | Show the recent prompts of this session |
 | `/clear` | Clear the transcript |
+| `/session [new \| next \| prev \| <n> \| rename <title> \| close [n]]` | Switch, create, rename or close session tabs — each tab keeps its own conversation |
 | `/quit` | Leave Veronica Code |
 | `/version` | Show the version and the runtime |
 | `/update` | Check for a newer release and show how to install it |

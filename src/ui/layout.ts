@@ -9,8 +9,8 @@
  * This module computes every band of the screen before anything is rendered.
  * The result always adds up to at most the number of terminal rows:
  *
- *   top bar + pipeline + transcript + overlay + prompt + hints + footer
- *            + approval dialog = terminal rows
+ *   tabs + top bar + pipeline + transcript + overlay + prompt + hints + footer
+ *        + approval dialog = terminal rows
  *
  * Optional bands are dropped in a fixed order when the terminal is short, so
  * the safety dialog and the input stay visible even at 10 rows.
@@ -46,11 +46,13 @@ export interface LayoutInput {
 }
 
 export interface Layout {
+  /** Rows of the session tab bar (0 or 1). */
+  tabsRows: number;
   /** Rows of the top bar (1 when compact). */
   topRows: number;
   /** Rows of the pipeline strip (0, 1 or 2). */
   pipelineRows: number;
-  /** Rows of the prompt card (0 or 2). */
+  /** Rows of the prompt card (0 or 4). */
   promptRows: number;
   /** Rows of the keyboard hints (0 or 1). */
   hintsRows: number;
@@ -87,11 +89,20 @@ const MIN_TRANSCRIPT_ROWS = 1;
 
 export const PALETTE_CHROME_ROWS = 4;
 export const PICKER_CHROME_ROWS = 5;
+/**
+ * Rows of the prompt card.
+ *
+ * The card is taller than its two lines of text on purpose: one blank row
+ * above and one below keep the input vertically separated from the transcript
+ * and from the hints, so the box reads as its own area.
+ */
+export const PROMPT_CARD_ROWS = 4;
 
 export function computeLayout(input: LayoutInput): Layout {
   const rows = Math.max(4, Math.floor(input.rows));
   const columns = Math.max(20, Math.floor(input.columns));
 
+  let tabs = 1;
   let top = 2;
   let pipeline = 2;
   // The prompt card is hidden while a modal owns the keyboard — but not while
@@ -99,23 +110,25 @@ export function computeLayout(input: LayoutInput): Layout {
   let prompt =
     input.pickerOpen || input.providerPickerOpen || input.choiceOpen || (input.approvalRows > 0 && !input.questionOpen)
       ? 0
-      : 2;
+      : PROMPT_CARD_ROWS;
   let hints = 1;
   let footer = 1;
   let modal = Math.max(0, Math.min(Math.floor(input.approvalRows), rows));
 
-  const used = (): number => top + pipeline + prompt + hints + footer + modal;
+  const used = (): number => tabs + top + pipeline + prompt + hints + footer + modal;
 
   // Drop chrome in order of importance: the footer, the hints, the pipeline's
-  // activity line, the top bar's second line, the pipeline itself and finally
-  // the top bar. The prompt and the approval dialog are never dropped: they are
-  // the two things the user must be able to see and reach at any window size.
+  // activity line, the top bar's second line, the pipeline itself, the top bar
+  // and finally the tab bar. The prompt and the approval dialog are never
+  // dropped: they are the two things the user must be able to see and reach at
+  // any window size.
   while (used() + MIN_TRANSCRIPT_ROWS > rows && footer > 0) footer = 0;
   while (used() + MIN_TRANSCRIPT_ROWS > rows && hints > 0) hints = 0;
   while (used() + MIN_TRANSCRIPT_ROWS > rows && pipeline > 1) pipeline = 1;
   while (used() + MIN_TRANSCRIPT_ROWS > rows && top > 1) top = 1;
   while (used() + MIN_TRANSCRIPT_ROWS > rows && pipeline > 0) pipeline = 0;
   while (used() + MIN_TRANSCRIPT_ROWS > rows && top > 0) top = 0;
+  while (used() + MIN_TRANSCRIPT_ROWS > rows && tabs > 0) tabs = 0;
 
   const fixed = used();
   let budget = Math.max(0, rows - fixed - MIN_TRANSCRIPT_ROWS);
@@ -170,6 +183,7 @@ export function computeLayout(input: LayoutInput): Layout {
   );
 
   return {
+    tabsRows: tabs,
     topRows: top,
     pipelineRows: pipeline,
     promptRows: prompt,
@@ -194,6 +208,7 @@ export function computeLayout(input: LayoutInput): Layout {
 /** Every band of the layout, used by the tests to prove the sum fits. */
 export function layoutRows(layout: Layout): number {
   return (
+    layout.tabsRows +
     layout.topRows +
     layout.pipelineRows +
     layout.transcriptRows +

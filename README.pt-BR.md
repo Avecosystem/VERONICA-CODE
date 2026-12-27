@@ -100,7 +100,7 @@ Digite `/` ou pressione `ctrl+p` para ver a lista completa com descrições.
 **Sessão:** `/help` — lista todos os comandos · `/docs` — atualiza o README a
 partir do código · `/skills` — paleta de comandos · `/status` — provedor,
 modelo e pasta · `/doctor` — diagnostica configuração e conexão · `/context` —
-uso de contexto da sessão · `/history` — prompts recentes · `/clear` — limpa o
+uso de contexto da sessão · `/history` — prompts recentes · `/session [new | next | prev | <n> | rename <title> | close [n]]` — abas de sessão (cada aba guarda a sua conversa) · `/clear` — limpa o
 transcript · `/quit` — sai · `/version` — versão e runtime ·
 `/update` — procura uma versão nova e mostra como instalar ·
 `/skill new <name> | install <path|url> | list | remove <name>` — suas skills

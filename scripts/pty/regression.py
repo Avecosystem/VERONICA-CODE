@@ -546,7 +546,12 @@ def check_question(session):
     session.send("plain HTML")
     session.pump(0.4)
     session.send("\r")
-    if not session.wait_for("build the demo page", 20):
+    # The Coder runs quickly after the answer and its blocked turns scroll the
+    # Planner's reply off the visible screen, so look in the raw stream too.
+    deadline = time.time() + 20
+    while time.time() < deadline and "build the demo page" not in session.raw:
+        session.pump(0.1)
+    if "build the demo page" not in session.raw:
         fail("the planner did not continue after the answer:\n" + session.text())
     # The Coder proposes the file; the run is declined so the pipeline ends
     # and the next check starts with a clean screen.
@@ -558,7 +563,7 @@ def check_question(session):
 
 @check("the answer reaches the planner")
 def check_answer_reaches_planner(session):
-    if "build the demo page" not in session.text():
+    if "build the demo page" not in session.raw:
         fail("the planner did not plan the answered task:\n" + session.text())
 
 
@@ -722,6 +727,7 @@ ALL_SLASH_COMMANDS = [
     "/logs",
     "/clear",
     "/history",
+    "/session",
     "/palette",
     "/search",
     "/config",
@@ -830,6 +836,58 @@ def check_planner_answers_question(session):
         # Must show the skip messages
         if "skipped — not needed" not in screen:
             fail("the pipeline stages were not skipped:\n" + screen)
+    finally:
+        fresh.close()
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@check("session tabs open, switch and keep each tab's draft and transcript")
+def check_session_tabs(session):
+    home = tempfile.mkdtemp(prefix="veronica-tabs-")
+    work = workspace()
+    fresh = slash_app(home, work)
+    try:
+        if not fresh.wait_for("Describe a task", 25):
+            fail("the app never started:\n" + fresh.text())
+        screen = fresh.text()
+        if "1 Session 1" not in screen or "ctrl+t new" not in screen:
+            fail("the session tab strip is missing:\n" + screen[:800])
+        # Type a draft into tab 1, open tab 2 with ctrl+t: the draft belongs to
+        # tab 1 and must not follow the user into the new tab.
+        fresh.send("draft one")
+        fresh.pump(0.6)
+        if "draft one" not in fresh.text():
+            fail("the draft was not typed into tab 1:\n" + fresh.text()[-500:])
+        fresh.send("\x14")
+        fresh.pump(1.0)
+        screen = fresh.text()
+        if "2 Session 2" not in screen:
+            fail("ctrl+t did not open a second tab:\n" + screen[:800])
+        if "draft one" in screen:
+            fail("the draft of tab 1 leaked into tab 2:\n" + screen[-800:])
+        # /session 1 goes back to tab 1 and brings its draft back.
+        fresh.send_line("/session 1")
+        fresh.pump(1.2)
+        screen = fresh.text()
+        if "switched to Session 1" not in screen and "draft one" not in screen:
+            fail("/session 1 did not restore tab 1:\n" + screen[-800:])
+        if "draft one" not in screen:
+            fail("the draft of tab 1 was not restored:\n" + screen[-800:])
+        # ctrl+n moves to the next tab (tab 2), which is still empty.
+        fresh.send("\x0e")
+        fresh.pump(1.0)
+        screen = fresh.text()
+        if "switched to Session 2" not in screen:
+            fail("ctrl+n did not switch to the next tab:\n" + screen[-800:])
+        if "draft one" in screen:
+            fail("tab 2 shows the draft of tab 1:\n" + screen[-800:])
+        # /session list shows both tabs with the active mark.
+        fresh.send_line("/session")
+        fresh.pump(1.0)
+        screen = fresh.text()
+        if "Session 1" not in screen or "active" not in screen:
+            fail("/session did not list the tabs:\n" + screen[-800:])
     finally:
         fresh.close()
         shutil.rmtree(home, ignore_errors=True)

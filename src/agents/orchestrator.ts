@@ -114,6 +114,14 @@ export interface OrchestratorOptions {
   questionGate?: QuestionGate;
   /** Turn off the repository map in the Planner prompt. */
   repoMap?: boolean;
+  /**
+   * What was said earlier in this session.
+   *
+   * The Planner reads it before the new task, so each tab of the UI is its
+   * own conversation: the model remembers what the user asked before in this
+   * tab and does not carry anything over from another tab.
+   */
+  history?: ChatMessage[];
 }
 
 const MAX_TOOL_OUTPUT_CHARS = 24_000;
@@ -237,6 +245,9 @@ export class Orchestrator {
   private readonly choiceGate?: ChoiceGate;
   private readonly questionGate?: QuestionGate;
   private readonly useRepoMap: boolean;
+  private readonly history: ChatMessage[];
+  /** The Planner's last reply, used to remember the turn in the session. */
+  private lastReply = '';
 
   private phaseIndex = -1;
   private currentAgent: AgentName | null = null;
@@ -288,6 +299,7 @@ export class Orchestrator {
     this.choiceGate = options.choiceGate;
     this.questionGate = options.questionGate;
     this.useRepoMap = options.repoMap ?? true;
+    this.history = (options.history ?? []).slice(-16);
     // The repository map is built once per run: it is the same for every stage
     // and it is what tells the Planner which stack this project uses.
     this.repoMapText = this.useRepoMap ? buildRepoMap(this.workspace).text : '';
@@ -295,6 +307,11 @@ export class Orchestrator {
 
   get phase(): AgentName | null {
     return this.currentAgent;
+  }
+
+  /** The Planner's last reply for the run that just finished. */
+  get conversationReply(): string {
+    return this.lastReply;
   }
 
   /** The workspace-relative path of the run's Markdown plan file, if any. */
@@ -490,8 +507,13 @@ export class Orchestrator {
     // Executor while it is fixing a failed command.
     this.repairMode = false;
     const maxTurns = agent === 'planner' ? this.plannerTurns : this.maxAgentTurns;
+    // The Planner is the voice of the session, so it reads the conversation
+    // of this tab first. The other stages only see the task and the plan.
+    if (agent === 'planner') this.lastReply = '';
+    const earlier: ChatMessage[] = agent === 'planner' ? this.history : [];
     const messages: ChatMessage[] = [
       {role: 'system', content: SYSTEM_PROMPTS[agent]},
+      ...earlier.map((message) => ({...message})),
       {role: 'user', content: this.buildUserPrompt(agent, task)},
     ];
 
@@ -564,6 +586,7 @@ export class Orchestrator {
         if (!picked) {
           summary = 'cancelled — no option was chosen';
           this.emitEvent({type: 'message', agent, text: 'No option was chosen — the run was cancelled.'});
+          if (agent === 'planner') this.lastReply = 'No option was chosen — the run was cancelled.';
           return {summary, intent: 'answer', answer: 'No option was chosen — the run was cancelled.', plan};
         }
         // The choice becomes part of the conversation: the Planner continues with
@@ -587,11 +610,13 @@ export class Orchestrator {
             // Without the gate the question is only printed.
             summary = 'needs an answer before it can plan';
             this.emitEvent({type: 'message', agent, text: question});
+            if (agent === 'planner') this.lastReply = question;
             return {summary, intent: 'confirm', answer: question, plan};
           }
           if (questionRounds >= MAX_QUESTION_ROUNDS) {
             summary = 'answered — no code change needed';
             this.emitEvent({type: 'message', agent, text: question});
+            if (agent === 'planner') this.lastReply = question;
             return {summary, intent: 'answer', answer: question, plan};
           }
           questionRounds += 1;
@@ -605,6 +630,7 @@ export class Orchestrator {
           if (given === null) {
             summary = 'cancelled — the question was not answered';
             this.emitEvent({type: 'message', agent, text: 'No answer was given — the run was cancelled.'});
+            if (agent === 'planner') this.lastReply = 'No answer was given — the run was cancelled.';
             return {summary, intent: 'answer', answer: 'No answer was given — the run was cancelled.', plan};
           }
           // The answer becomes part of the conversation: the Planner continues
@@ -623,6 +649,7 @@ export class Orchestrator {
           const reply = (parsed.answer ?? parsed.summary ?? parsed.final ?? raw).trim();
           summary = intent === 'clarify' ? 'needs one detail before it can plan' : 'answered — no code change needed';
           this.emitEvent({type: 'message', agent, text: reply});
+          if (agent === 'planner') this.lastReply = reply;
           return {summary, intent, answer: reply, plan};
         }
 
@@ -641,6 +668,7 @@ export class Orchestrator {
           const reply = (parsed.answer ?? parsed.summary ?? parsed.final ?? raw).trim();
           summary = 'answered — no code change needed';
           this.emitEvent({type: 'message', agent, text: reply});
+          if (agent === 'planner') this.lastReply = reply;
           return {summary, intent: 'answer', answer: reply, plan};
         }
 
@@ -651,6 +679,7 @@ export class Orchestrator {
         }
         this.emitEvent({type: 'message', agent, text: finalText});
         if (agent === 'planner') {
+          this.lastReply = finalText;
           const document = planDocument(plan, finalText, task);
           this.plan = this.planText(document, finalText);
           this.emitEvent({type: 'plan', plan: document});
@@ -718,6 +747,7 @@ export class Orchestrator {
         const reason = this.stopReason;
         this.emitEvent({type: 'message', agent, text: `Stopped — ${reason}.`});
         summary = `stopped — ${reason}`;
+        if (agent === 'planner') this.lastReply = `Stopped — ${reason}.`;
         return {summary, intent, answer, plan};
       }
     }
@@ -736,6 +766,7 @@ export class Orchestrator {
       }
     }
     if (agent === 'planner') {
+      this.lastReply = summary;
       const document = planDocument(plan, summary, task);
       this.plan = this.planText(document, summary);
       if (intent === 'build') {

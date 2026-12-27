@@ -98,6 +98,7 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 `/skills` — কমান্ড প্যালেট · `/status` — প্রোভাইডার, মডেল, ফোল্ডার ·
 `/doctor` — কনফিগ ও সংযোগ নির্ণয় · `/context` — সেশনের context ব্যবহার ·
 `/history` — সাম্প্রতিক প্রম্পট · `/clear` — ট্রান্সক্রিপ্ট মুছুন ·
+`/session [new | next | prev | <n> | rename <title> | close [n]]` — সেশন ট্যাব (প্রতিটি ট্যাবে আলাদা কথোপকথন) ·
 `/quit` — প্রস্থান · `/version` — ভার্সন ও রানটাইম ·
 `/update` — নতুন রিলিজের খোঁজ ও ইনস্টল নির্দেশ ·
 `/skill new <name> | install <path|url> | list | remove <name>` — নিজের স্কিল

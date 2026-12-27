@@ -92,6 +92,7 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 | `/doctor` | Command description |
 | `/context` | Command description |
 | `/history` | Command description |
+| `/session` | Session tabs — each tab keeps its own conversation |
 | `/clear` | Command description |
 | `/quit` | Command description |
 | `/version` | Command description |

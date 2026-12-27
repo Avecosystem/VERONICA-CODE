@@ -94,6 +94,18 @@ export interface SkillContext {
   setWorkspace(workspace: string): void;
   clear(): void;
   exit(): void;
+  /** Every session tab: its id, its title and whether it is the active one. */
+  sessions(): Array<{id: number; title: string; active: boolean}>;
+  /** Open a new empty session tab — the current one stays intact. */
+  newSession(): void;
+  /** Switch to another tab by 1-based number, id or title. */
+  switchSession(target: string): boolean;
+  /** Move to the next (+1) or previous (-1) tab. */
+  nextSession(delta?: number): void;
+  /** Close a tab (the active one when no target is given). */
+  closeSession(target?: string): void;
+  /** Give the active tab a name. */
+  renameSession(title: string): void;
   listModels(): Promise<ModelEntry[]>;
   runPipeline(task: string): Promise<void>;
   runStage(agent: AgentName, task: string): Promise<void>;
@@ -400,6 +412,53 @@ export const SKILLS: Skill[] = [
     category: 'session',
     run(context) {
       context.clear();
+    },
+  },
+  {
+    name: 'session',
+    description: 'Switch, create, rename or close session tabs — each tab keeps its own conversation',
+    usage: '[new | next | prev | <n> | rename <title> | close [n]]',
+    category: 'session',
+    run(context, argument) {
+      const raw = argument.trim();
+      const [command = '', ...rest] = raw.split(/\s+/);
+      const value = rest.join(' ').trim();
+      const list = context.sessions();
+      if (!command || command === 'list') {
+        list.forEach((session, index) => {
+          const mark = session.active ? '●' : ' ';
+          line(context, `${mark} ${index + 1}. ${session.title}${session.active ? '  (active)' : ''}`);
+        });
+        line(context, 'ctrl+t opens a new session · ctrl+n switches · /session <n> jumps to a tab');
+        return;
+      }
+      if (command === 'new') {
+        context.newSession();
+        return;
+      }
+      if (command === 'next') {
+        context.nextSession(1);
+        return;
+      }
+      if (command === 'prev' || command === 'previous') {
+        context.nextSession(-1);
+        return;
+      }
+      if (command === 'close') {
+        context.closeSession(value || undefined);
+        return;
+      }
+      if (command === 'rename') {
+        if (!value) {
+          line(context, 'Usage: /session rename <title>');
+          return;
+        }
+        context.renameSession(value);
+        return;
+      }
+      if (!context.switchSession(raw)) {
+        context.emit('error', `No session "${raw}". Use /session to see the open sessions.`);
+      }
     },
   },
   {

@@ -51,7 +51,7 @@ test('the prompt and the approval dialog survive a short terminal', () => {
 
 test('the prompt stays visible when there is no dialog', () => {
   const layout = computeLayout({rows: 5, columns: 40, paletteOpen: false, pickerOpen: false, approvalRows: 0});
-  assert.equal(layout.promptRows, 2);
+  assert.equal(layout.promptRows, 4);
   assert.equal(layout.transcriptRows, 1);
 });
 

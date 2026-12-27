@@ -80,7 +80,7 @@ test('the layout counts the provider picker and keeps the prompt for a question'
     questionOpen: true,
     approvalRows: 0,
   });
-  assert.equal(withQuestion.promptRows, 2, 'the answer is typed into the prompt');
+  assert.equal(withQuestion.promptRows, 4, 'the answer is typed into the prompt');
 });
 
 test('the planner asks one question before it plans anything', async () => {

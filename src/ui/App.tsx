@@ -45,6 +45,7 @@ import {
   type ProviderEntry,
 } from './components/ProviderPicker.js';
 import {SetupWizard} from './components/SetupWizard.js';
+import {SessionTabs} from './components/SessionTabs.js';
 import {Sidebar, SIDEBAR_WIDTH, type SidebarItem} from './components/Sidebar.js';
 import {Splash} from './components/Splash.js';
 import {TopBar} from './components/TopBar.js';
@@ -91,11 +92,72 @@ const MODEL_PICKER_ROWS = 10;
 const BOOT_MS = 600;
 /** How fast the caret of the prompt blinks (milliseconds). */
 const CARET_BLINK_MS = 530;
+/** The notice shown when a tab action is tried while a run is in flight. */
+const BUSY_SESSION_MESSAGE = 'A run is in progress — wait or press ctrl+c before switching sessions.';
 
 type AppMode = 'setup' | 'main' | 'models' | 'providers';
 
 function initialRows(): AgentRow[] {
   return AGENT_NAMES.map((name) => ({name, status: 'idle', detail: '', activity: '', elapsedMs: 0}));
+}
+
+/**
+ * Everything one session tab remembers.
+ *
+ * The screen state is kept in the ordinary hooks for the tab that is on the
+ * screen; when the user switches tabs, the active tab is saved into this
+ * snapshot and the chosen tab's snapshot is loaded back. `messages` is the
+ * conversation the model itself remembers, so each tab is a separate
+ * conversation for the AI as well as for the user.
+ */
+interface SessionSnapshot {
+  entries: TranscriptEntry[];
+  history: string[];
+  historyIndex: number;
+  scrollTop: number | null;
+  plan: PlanDocument | null;
+  planPath: string;
+  approvals: number;
+  fileChanges: FileChange[];
+  rows: AgentRow[];
+  input: string;
+  cursor: number;
+  messages: ChatMessage[];
+}
+
+interface SessionMeta {
+  id: number;
+  title: string;
+  snapshot: SessionSnapshot;
+}
+
+/** How many chat messages a tab keeps for the model to remember. */
+const MAX_MEMORY_MESSAGES = 16;
+/** How many characters of one remembered message are kept. */
+const MAX_MEMORY_CHARS = 3000;
+
+function emptySessionSnapshot(): SessionSnapshot {
+  return {
+    entries: [],
+    history: [],
+    historyIndex: -1,
+    scrollTop: null,
+    plan: null,
+    planPath: '',
+    approvals: 0,
+    fileChanges: [],
+    rows: initialRows(),
+    input: '',
+    cursor: 0,
+    messages: [],
+  };
+}
+
+/** The title a new tab gets from the first prompt typed into it. */
+function titleFromPrompt(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  return clean.length > 24 ? `${clean.slice(0, 23)}…` : clean;
 }
 
 function nextMode(mode: UiMode): UiMode {
@@ -137,6 +199,11 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
     allowedHosts: config.allowedHosts,
   });
   const [rows, setRows] = useState<AgentRow[]>(initialRows);
+  /** The session tabs, in the order they appear at the top of the screen. */
+  const [sessions, setSessions] = useState<SessionMeta[]>(() => [
+    {id: 1, title: 'Session 1', snapshot: emptySessionSnapshot()},
+  ]);
+  const [activeSessionId, setActiveSessionId] = useState(1);
   const [entries, setEntries] = useState<TranscriptEntry[]>([]);
   const [input, setInput] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -247,6 +314,14 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   const providerIndexRef = useRef(0);
   const scrollTopRef = useRef<number | null>(null);
   const maxTopRef = useRef(0);
+  /** Session tabs: the next id, the active id and the live session list. */
+  const sessionCounterRef = useRef(1);
+  const activeSessionIdRef = useRef(1);
+  const sessionsRef = useRef<SessionMeta[]>(sessions);
+  /** The chat turns of the active tab, sent to the Planner as memory. */
+  const conversationRef = useRef<ChatMessage[]>([]);
+  /** Set on every render so stable handlers can snapshot the active tab. */
+  const captureRef = useRef<() => SessionSnapshot>(() => emptySessionSnapshot());
   /**
    * The part of a mouse report that has not arrived yet.
    *
@@ -280,6 +355,25 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
   providerCursorRef.current = providerCursor;
   providerIndexRef.current = providerIndex;
   scrollTopRef.current = scrollTop;
+  sessionsRef.current = sessions;
+  activeSessionIdRef.current = activeSessionId;
+  captureRef.current = () => ({
+    entries,
+    history,
+    historyIndex,
+    // The refs carry the newest value even when a key handler has just
+    // cleared the prompt and React has not rendered yet — a slash command
+    // like /session switches tabs in the same tick.
+    scrollTop: scrollTopRef.current,
+    plan,
+    planPath,
+    approvals,
+    fileChanges,
+    rows: rows.map((row) => ({...row})),
+    input: inputRef.current,
+    cursor: cursorRef.current,
+    messages: conversationRef.current,
+  });
 
   const resolverRef = useRef<((approved: boolean) => void) | null>(null);
   const choiceResolverRef = useRef<((option: AgentOption | null) => void) | null>(null);
@@ -335,6 +429,213 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       const next = [...current, ...added];
       return next.length > MAX_TRANSCRIPT_ENTRIES ? next.slice(next.length - MAX_TRANSCRIPT_ENTRIES) : next;
     });
+  }, []);
+
+  /** Put a saved tab back on the screen. */
+  const loadSnapshot = useCallback((snapshot: SessionSnapshot) => {
+    setEntries(snapshot.entries);
+    setHistory(snapshot.history);
+    setHistoryIndex(snapshot.historyIndex);
+    setScrollTop(snapshot.scrollTop);
+    setPlan(snapshot.plan);
+    setPlanPath(snapshot.planPath);
+    setApprovals(snapshot.approvals);
+    setFileChanges(snapshot.fileChanges);
+    setRows(snapshot.rows);
+    setInput(snapshot.input);
+    setCursor(snapshot.cursor);
+    setPaletteIndex(0);
+    conversationRef.current = snapshot.messages;
+    inputRef.current = snapshot.input;
+    cursorRef.current = snapshot.cursor;
+    historyIndexRef.current = snapshot.historyIndex;
+    scrollTopRef.current = snapshot.scrollTop;
+  }, []);
+
+  /** Save the tab that is on the screen back into the session list. */
+  const persistActiveSession = useCallback((): SessionMeta[] => {
+    const currentId = activeSessionIdRef.current;
+    const snapshot = captureRef.current();
+    const next = sessionsRef.current.map((session) =>
+      session.id === currentId ? {...session, snapshot} : session,
+    );
+    sessionsRef.current = next;
+    return next;
+  }, []);
+
+  /** Open a new, empty session tab. The current tab stays intact. */
+  const newSession = useCallback(() => {
+    if (busyRef.current) {
+      pushEntry('system', BUSY_SESSION_MESSAGE);
+      return;
+    }
+    const next = persistActiveSession();
+    const id = ++sessionCounterRef.current;
+    const meta: SessionMeta = {id, title: `Session ${id}`, snapshot: emptySessionSnapshot()};
+    const list = [...next, meta];
+    sessionsRef.current = list;
+    setSessions(list);
+    activeSessionIdRef.current = id;
+    setActiveSessionId(id);
+    loadSnapshot(meta.snapshot);
+  }, [loadSnapshot, persistActiveSession, pushEntry]);
+
+  /**
+   * Switch to another tab. `target` is a 1-based tab number, a tab id or a
+   * title (exact, or a unique beginning of one).
+   */
+  const switchSession = useCallback(
+    (target: string): boolean => {
+      const raw = target.trim();
+      if (!raw) return false;
+      const list = sessionsRef.current;
+      const lower = raw.toLowerCase();
+      let match: SessionMeta | undefined;
+      if (/^\d+$/.test(raw)) {
+        match = list[Number(raw) - 1];
+      }
+      if (!match) {
+        match =
+          list.find((session) => session.title.toLowerCase() === lower) ??
+          list.find((session) => session.title.toLowerCase().startsWith(lower));
+      }
+      if (!match) return false;
+      if (match.id === activeSessionIdRef.current) return true;
+      if (busyRef.current) {
+        pushEntry('system', BUSY_SESSION_MESSAGE);
+        return true;
+      }
+      const currentId = activeSessionIdRef.current;
+      const snapshot = captureRef.current();
+      const next = list.map((session) =>
+        session.id === currentId ? {...session, snapshot} : session,
+      );
+      sessionsRef.current = next;
+      setSessions(next);
+      loadSnapshot(match.snapshot);
+      activeSessionIdRef.current = match.id;
+      setActiveSessionId(match.id);
+      pushEntry('system', `switched to ${match.title}`);
+      return true;
+    },
+    [loadSnapshot, pushEntry],
+  );
+
+  /** Move to the next (+1) or previous (-1) tab, wrapping around. */
+  const nextSession = useCallback(
+    (delta = 1) => {
+      const list = sessionsRef.current;
+      if (list.length <= 1) {
+        pushEntry('system', 'Only one session is open — press ctrl+t or type /session new to open another.');
+        return;
+      }
+      if (busyRef.current) {
+        pushEntry('system', BUSY_SESSION_MESSAGE);
+        return;
+      }
+      const index = Math.max(
+        0,
+        list.findIndex((session) => session.id === activeSessionIdRef.current),
+      );
+      const nextIndex = (index + delta + list.length) % list.length;
+      if (nextIndex === index) return;
+      switchSession(String(nextIndex + 1));
+    },
+    [pushEntry, switchSession],
+  );
+
+  /** Close a tab (the active one when no target is given). */
+  const closeSession = useCallback(
+    (target?: string) => {
+      if (busyRef.current) {
+        pushEntry('system', BUSY_SESSION_MESSAGE);
+        return;
+      }
+      const list = sessionsRef.current;
+      if (list.length <= 1) {
+        pushEntry('system', 'The last session cannot be closed.');
+        return;
+      }
+      let index: number;
+      if (!target) {
+        index = list.findIndex((session) => session.id === activeSessionIdRef.current);
+      } else if (/^\d+$/.test(target)) {
+        index = Number(target) - 1;
+      } else {
+        index = list.findIndex((session) => session.title.toLowerCase() === target.toLowerCase());
+      }
+      const closing = list[index];
+      if (!closing) {
+        pushEntry('error', `No session "${target ?? ''}".`);
+        return;
+      }
+      const currentId = activeSessionIdRef.current;
+      const snapshot = captureRef.current();
+      const next = list
+        .filter((_, position) => position !== index)
+        .map((session) => (session.id === currentId ? {...session, snapshot} : session));
+      sessionsRef.current = next;
+      setSessions(next);
+      if (closing.id === currentId) {
+        const neighbor = next[Math.min(index, next.length - 1)];
+        if (!neighbor) return;
+        loadSnapshot(neighbor.snapshot);
+        activeSessionIdRef.current = neighbor.id;
+        setActiveSessionId(neighbor.id);
+        pushEntry('system', `closed ${closing.title} — switched to ${neighbor.title}`);
+      } else {
+        pushEntry('system', `closed ${closing.title}`);
+      }
+    },
+    [loadSnapshot, pushEntry],
+  );
+
+  /** Give the active tab a name of its own. */
+  const renameSession = useCallback(
+    (title: string) => {
+      const clean = title.replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (!clean) return;
+      const currentId = activeSessionIdRef.current;
+      const next = sessionsRef.current.map((session) =>
+        session.id === currentId ? {...session, title: clean} : session,
+      );
+      sessionsRef.current = next;
+      setSessions(next);
+      pushEntry('success', `session renamed to ${clean}`);
+    },
+    [pushEntry],
+  );
+
+  /** The first prompt of a fresh tab becomes its title in the tab strip. */
+  const maybeTitleSession = useCallback((text: string) => {
+    const currentId = activeSessionIdRef.current;
+    const meta = sessionsRef.current.find((session) => session.id === currentId);
+    if (!meta || meta.title !== `Session ${meta.id}`) return;
+    const title = titleFromPrompt(text);
+    if (!title) return;
+    const next = sessionsRef.current.map((session) =>
+      session.id === currentId ? {...session, title} : session,
+    );
+    sessionsRef.current = next;
+    setSessions(next);
+  }, []);
+
+  /**
+   * Remember one exchange in the active tab's conversation.
+   *
+   * Only the active tab is touched — another tab never sees these turns, so
+   * every tab is a separate conversation for the model too.
+   */
+  const rememberTurn = useCallback((question: string, answer: string) => {
+    const cleanAnswer = answer.trim();
+    if (!cleanAnswer) return;
+    const clip = (text: string) => (text.length > MAX_MEMORY_CHARS ? `${text.slice(0, MAX_MEMORY_CHARS)}…` : text);
+    const next: ChatMessage[] = [
+      ...conversationRef.current,
+      {role: 'user' as const, content: clip(question)},
+      {role: 'assistant' as const, content: clip(cleanAnswer)},
+    ].slice(-MAX_MEMORY_MESSAGES);
+    conversationRef.current = next;
   }, []);
 
   // The spinner keeps the UI alive while the provider is thinking and doubles
@@ -637,6 +938,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
           content:
             'You are a concise coding assistant inside the Veronica Code terminal UI. Answer in plain text, without JSON and without tool calls.',
         },
+        ...conversationRef.current.slice(-12).map((message) => ({...message})),
       ];
       if (contextText) {
         messages.push({role: 'user', content: `File content:\n${contextText}\n\nQuestion: ${question}`});
@@ -644,9 +946,11 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         messages.push({role: 'user', content: question});
       }
       // A question should be answered quickly: one retry, a shorter fuse.
-      return client.chat(messages, {maxTokens: 1600, timeoutMs: 60_000, retries: 1});
+      const answer = await client.chat(messages, {maxTokens: 1600, timeoutMs: 60_000, retries: 1});
+      rememberTurn(question, answer);
+      return answer;
     },
-    [client],
+    [client, rememberTurn],
   );
 
   /**
@@ -687,6 +991,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         questionGate,
         emit: handleEvent,
         signal: controller.signal,
+        history: conversationRef.current.slice(-12),
       });
       try {
         if (uiModeRef.current === 'plan') {
@@ -694,6 +999,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         } else {
           await orchestrator.run(withLanguage(task));
         }
+        if (orchestrator.conversationReply) rememberTurn(task, orchestrator.conversationReply);
       } catch (error) {
         pushEntry('error', error instanceof Error ? error.message : String(error));
       } finally {
@@ -716,6 +1022,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       handleEvent,
       pushEntry,
       questionGate,
+      rememberTurn,
       settings.apiKey,
       settings.baseUrl,
       settings.provider,
@@ -742,9 +1049,13 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         questionGate,
         emit: handleEvent,
         signal: controller.signal,
+        history: conversationRef.current.slice(-12),
       });
       try {
         await orchestrator.runStage(agent, withLanguage(task));
+        if (agent === 'planner' && orchestrator.conversationReply) {
+          rememberTurn(task, orchestrator.conversationReply);
+        }
       } catch (error) {
         pushEntry('error', error instanceof Error ? error.message : String(error));
       } finally {
@@ -767,6 +1078,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       handleEvent,
       pushEntry,
       questionGate,
+      rememberTurn,
       settings.apiKey,
       settings.baseUrl,
       settings.provider,
@@ -1374,8 +1686,22 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         setFileChanges([]);
         pushEntry('success', `workspace: ${next}`);
       },
-      clear: () => setEntries([]),
+      clear: () => {
+        setEntries([]);
+        conversationRef.current = [];
+      },
       exit: () => exitApp(),
+      sessions: () =>
+        sessionsRef.current.map((session) => ({
+          id: session.id,
+          title: session.title,
+          active: session.id === activeSessionIdRef.current,
+        })),
+      newSession,
+      switchSession,
+      nextSession,
+      closeSession,
+      renameSession,
       listModels,
       runPipeline,
       runStage,
@@ -1391,6 +1717,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
     [
       askModel,
       client,
+      closeSession,
       entries,
       exitApp,
       gate,
@@ -1398,15 +1725,19 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       listModels,
       listWorkspaceDir,
       models,
+      newSession,
+      nextSession,
       openModelPicker,
       preferredLanguage,
       pushEntry,
       readWorkspaceFile,
       refreshUserSkills,
+      renameSession,
       runPipeline,
       runStage,
       saveConfig,
       settings,
+      switchSession,
       translate,
       uiMode,
       workspacePath,
@@ -1454,10 +1785,15 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       setCursor(0);
       setPaletteIndex(0);
       setScrollTop(null);
+      inputRef.current = '';
+      cursorRef.current = 0;
+      historyIndexRef.current = -1;
+      scrollTopRef.current = null;
       if (text.startsWith('/')) {
         void runSkill(text);
         return;
       }
+      maybeTitleSession(text);
       pushEntry('user', text, 'you');
       if (uiModeRef.current === 'ask') {
         setBusy(true);
@@ -1473,7 +1809,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       }
       void runPipeline(text);
     },
-    [askModel, input, pushEntry, runPipeline, runSkill],
+    [askModel, input, maybeTitleSession, pushEntry, runPipeline, runSkill],
   );
 
   submitRef.current = submit;
@@ -1705,6 +2041,20 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
         pushEntry('system', 'Sidebar focused — ↑↓ move · enter open · esc back.');
         return;
       }
+      if (key.ctrl && typed === 't') {
+        // A new tab: its own transcript, plan and AI conversation.
+        newSession();
+        return;
+      }
+      if (key.ctrl && typed === 'n') {
+        nextSession(1);
+        return;
+      }
+      if (key.meta && /^[1-9]$/.test(typed)) {
+        // alt+1…9 jumps straight to that tab.
+        switchSession(typed);
+        return;
+      }
       if (key.shift && key.tab) {
         const next = nextMode(uiModeRef.current);
         setUiMode(next);
@@ -1831,12 +2181,15 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
       applyApiKey,
       decide,
       exitApp,
+      newSession,
+      nextSession,
       openModelPicker,
       pushEntry,
       resolveChoice,
       resolveQuestion,
       scrollBy,
       sidebarItems,
+      switchSession,
     ],
   );
 
@@ -2124,6 +2477,15 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
 
   return (
     <Box flexDirection="column" width={terminalColumns} height={terminalRows} overflow="hidden">
+      {layout.tabsRows > 0 ? (
+        <Box flexShrink={0} height={layout.tabsRows} overflow="hidden">
+          <SessionTabs
+            sessions={sessions.map((session) => ({id: session.id, title: session.title}))}
+            activeId={activeSessionId}
+            width={terminalColumns}
+          />
+        </Box>
+      ) : null}
       {layout.topRows > 0 ? (
         <Box flexShrink={0} height={layout.topRows} overflow="hidden">
           <TopBar
@@ -2293,7 +2655,7 @@ export function App({config, workspace, onExit}: AppProps): React.ReactElement {
                           ? 'type to search · ↑↓ move · enter select · esc cancel'
                           : busy
                             ? 'ctrl+c cancels · wheel/pageup scrolls · y/n approve'
-                            : 'enter sends · ↑↓ scrolls · shift+tab mode · ctrl+p commands · ctrl+g sidebar'
+                            : 'enter sends · ↑↓ scrolls · shift+tab mode · ctrl+t new session · ctrl+n next · ctrl+p commands · ctrl+g sidebar'
             }
           />
         </Box>

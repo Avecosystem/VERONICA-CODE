@@ -48,7 +48,9 @@ export interface PromptCardProps {
  * orange bar on the left marks the input as the only thing that is live.
  *
  * The input never wraps: a long text scrolls sideways and keeps the caret in
- * sight, so the card stays exactly two rows tall.
+ * sight. One blank row above and one below the two text rows keep the card
+ * vertically separated from the transcript and from the hints, so the card
+ * stays exactly four rows tall (see PROMPT_CARD_ROWS in layout.ts).
  */
 export function PromptCard({
   value,
@@ -98,6 +100,7 @@ export function PromptCard({
     <Box flexDirection="row" width="100%">
       <Box width={1} backgroundColor={theme.orange} flexShrink={0} />
       <Box flexDirection="column" flexGrow={1} backgroundColor={theme.surface} paddingX={1} overflow="hidden">
+        <Box height={1} />
         {secret ? (
           <Box>
             <Text bold color={theme.orangeBright}>
@@ -173,6 +176,7 @@ export function PromptCard({
             </>
           )}
         </Box>
+        <Box height={1} />
       </Box>
     </Box>
   );

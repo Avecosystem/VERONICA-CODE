@@ -95,6 +95,15 @@ function mockContext(root: string): {
     setWorkspace: act('setWorkspace'),
     clear: act('clear'),
     exit: act('exit'),
+    sessions: () => [{id: 1, title: 'Session 1', active: true}],
+    newSession: act('newSession'),
+    switchSession: (target: string) => {
+      actions.push('switchSession');
+      return target.trim() === '1' || target.trim().toLowerCase() === 'session 1';
+    },
+    nextSession: act('nextSession'),
+    closeSession: act('closeSession'),
+    renameSession: act('renameSession'),
     listModels: async () => [{id: 'model-a'}, {id: 'model-b'}],
     runPipeline: async () => {
       actions.push('runPipeline');
