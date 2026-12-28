@@ -184,3 +184,35 @@ test('the orchestrator announces and checks target files before the coder starts
     fs.rmSync(workspace, {recursive: true, force: true});
   }
 });
+
+test('an absolute path inside the workspace is used as the same workspace-relative path', () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'veronica-abs-target-'));
+  try {
+    const absolute = path.join(workspace, 'Desktop', 'site', 'index.html');
+    assert.equal(normalizeTargetPath(absolute, workspace), 'Desktop/site/index.html');
+    assert.equal(normalizeTargetPath('/etc/passwd', workspace), null, 'a path outside the workspace is refused');
+    assert.deepEqual(extractExplicitPaths(`build a page in ${absolute}`, workspace), ['Desktop/site/index.html']);
+    assert.deepEqual(
+      extractExplicitPaths(`look at https://example.com/pic.png and ${absolute}`, workspace),
+      ['Desktop/site/index.html'],
+      'a URL is still not a workspace file',
+    );
+    assert.equal(normalizeTargetPath('/etc/passwd'), null, 'without a workspace an absolute path is still refused');
+
+    const checks = checkTargetFiles(workspace, [absolute, 'Desktop/site/index.html']);
+    assert.equal(checks.length, 1);
+    assert.equal(checks[0]?.path, 'Desktop/site/index.html');
+    assert.equal(checks[0]?.exists, false);
+
+    const markdown = renderPlanMarkdown({
+      task: `build ${absolute}`,
+      plan: {goal: 'the page', steps: [{file: absolute, action: 'create', detail: 'the page'}]},
+      createdAt: new Date(Date.UTC(2026, 11, 27, 10, 0, 0)),
+      workspace,
+    });
+    assert.match(markdown, /- `Desktop\/site\/index\.html`/);
+    assert.ok(!markdown.includes('- `' + absolute + '`'), 'the plan lists the relative path once');
+  } finally {
+    fs.rmSync(workspace, {recursive: true, force: true});
+  }
+});

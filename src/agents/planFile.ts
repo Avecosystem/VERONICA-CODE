@@ -44,6 +44,8 @@ export interface PlanFileInput {
   completedFiles?: readonly string[];
   /** Optional free-form note shown at the bottom. */
   note?: string;
+  /** Workspace root, so absolute target paths can be shown relative to it. */
+  workspace?: string;
 }
 
 export interface PlanFileWrite {
@@ -159,7 +161,7 @@ export function renderPlanMarkdown(input: PlanFileInput): string {
     lines.push('## Goal', '', oneLine(plan.goal, 2000), '');
   }
 
-  const targets = collectPlanTargets(plan, task);
+  const targets = collectPlanTargets(plan, task, input.workspace);
   if (targets.length > 0) {
     lines.push('## Target files', '');
     for (const target of targets) lines.push(`- \`${inlineCode(target)}\``);
@@ -225,7 +227,7 @@ export function createPlanFile(workspace: string, input: PlanFileInput): PlanFil
       return {ok: false, reason: resolution.reason ?? 'the plan path could not be resolved'};
     }
     if (fs.existsSync(resolution.absolute)) continue;
-    const markdown = renderPlanMarkdown(input);
+    const markdown = renderPlanMarkdown({...input, workspace});
     const written = writeTextFileAtomic(resolution.absolute, markdown);
     if (!written.ok) return {ok: false, reason: written.reason ?? 'the plan file could not be written'};
     return {
@@ -245,7 +247,7 @@ export function rewritePlanFile(workspace: string, relative: string, input: Plan
   if (!resolution.ok || !resolution.absolute || !resolution.relative) {
     return {ok: false, reason: resolution.reason ?? 'the plan path could not be resolved'};
   }
-  const markdown = renderPlanMarkdown(input);
+  const markdown = renderPlanMarkdown({...input, workspace});
   const written = writeTextFileAtomic(resolution.absolute, markdown);
   if (!written.ok) return {ok: false, reason: written.reason ?? 'the plan file could not be written'};
   return {

@@ -475,7 +475,7 @@ export class Orchestrator {
     this.emitEvent({type: 'log', text: `Plan saved to ${created.absolute} (${created.bytes ?? 0} bytes)`});
     // Say which files will be worked on before the Coder starts, and whether
     // each one already exists (so it is checked first) or will be created.
-    const targets = collectPlanTargets(plan, task);
+    const targets = collectPlanTargets(plan, task, this.workspace);
     for (const check of checkTargetFiles(this.workspace, targets)) {
       this.emitEvent({type: 'log', text: targetFileNotice(check)});
     }
