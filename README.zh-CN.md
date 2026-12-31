@@ -117,7 +117,10 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 `/mcp [list | add <name> <command> | remove <name> | tools <name>]` — MCP 服务器
 
 **构建技能：**`/web <idea>` · `/site <idea>`（同 /web） · `/app <idea>` ·
-`/uiux <focus>` · `/integrate <api>` · `/fix <bug>` · `/init`（AGENTS.md）
+`/uiux <focus>` · `/integrate <api>` · `/fix <bug>` · `/init`（AGENTS.md） ·
+`/browser-automation <task>` · `/persistent-memory <task>` · `/scientific-research <task>` ·
+`/diagram-design <task>` · `/cybersecurity-analysis <task>` · `/harness-engineering <task>` ·
+`/context-database <task>`
 
 ## 安全
 

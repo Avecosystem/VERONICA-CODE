@@ -127,7 +127,9 @@ pergunta · `/review [task]` — Reviewer · `/explain <path>` — explica um ar
 
 **Skills de build:** `/web <idea>` · `/site <idea>` (igual ao /web) ·
 `/app <idea>` · `/uiux <focus>` · `/integrate <api>` · `/fix <bug>` ·
-`/init` (AGENTS.md)
+`/init` (AGENTS.md) · `/browser-automation <task>` · `/persistent-memory <task>` ·
+`/scientific-research <task>` · `/diagram-design <task>` · `/cybersecurity-analysis <task>` ·
+`/harness-engineering <task>` · `/context-database <task>`
 
 ## Segurança
 

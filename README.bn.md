@@ -122,7 +122,10 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 `/mcp [list | add <name> <command> | remove <name> | tools <name>]` — MCP সার্ভার
 
 **বিল্ড স্কিল:** `/web <idea>` · `/site <idea>` (একই) · `/app <idea>` ·
-`/uiux <focus>` · `/integrate <api>` · `/fix <bug>` · `/init` (AGENTS.md)
+`/uiux <focus>` · `/integrate <api>` · `/fix <bug>` · `/init` (AGENTS.md) ·
+`/browser-automation <task>` · `/persistent-memory <task>` · `/scientific-research <task>` ·
+`/diagram-design <task>` · `/cybersecurity-analysis <task>` · `/harness-engineering <task>` ·
+`/context-database <task>`
 
 ## নিরাপত্তা
 

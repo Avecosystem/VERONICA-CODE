@@ -167,6 +167,13 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 | `/integrate <api and what it should do>` | Connect an external API safely (key stays on the server) |
 | `/fix <what is broken>` | Reproduce and fix a bug in the current project |
 | `/init` | Analyse the project and create an AGENTS.md for the agents |
+| `/browser-automation <what to automate>` | Automate browser tasks with browser-use (stealth, CDP, persistent REPL) |
+| `/persistent-memory <what to remember or recall>` | Set up cross-session memory with AgentMemory (MCP, hooks, REST, graph index) |
+| `/scientific-research <research question or task>` | Conduct research with 177 Scientific Agent Skills (bio, chem, medical, physics, ML, etc.) |
+| `/diagram-design <what diagram to create>` | Create editorial diagrams (54 types, HTML+SVG, brand-matched, no Mermaid slop) |
+| `/cybersecurity-analysis <security task or investigation>` | Security investigation with 818 skills (MITRE ATT&CK, NIST CSF, ATLAS, D3FEND, AI RMF, F3) |
+| `/harness-engineering <what to improve or build>` | Apply harness engineering patterns (context, planning, memory, evals, observability) |
+| `/context-database <what to store, search, or recall>` | Set up OpenViking context DB (viking:// filesystem, L0/L1/L2 tiers, session recall) |
 
 Type `/` alone to see the palette inside the terminal. `shift+tab` switches the mode — Build, Asking or Talking.
 <!-- /veronica:commands -->

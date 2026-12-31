@@ -134,6 +134,13 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 | `/integrate` | Command description |
 | `/fix` | Command description |
 | `/init` | Command description |
+| `/browser-automation <task>` | Command description |
+| `/persistent-memory <task>` | Command description |
+| `/scientific-research <task>` | Command description |
+| `/diagram-design <task>` | Command description |
+| `/cybersecurity-analysis <task>` | Command description |
+| `/harness-engineering <task>` | Command description |
+| `/context-database <task>` | Command description |
 
 Type `/` alone to see the palette inside the terminal. `shift+tab` switches the mode — Build, Asking or Talking.
 
