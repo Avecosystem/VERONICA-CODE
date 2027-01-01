@@ -68,6 +68,27 @@ cd VERONICA-CODE
 veronica
 ```
 
+## ডেস্কটপ অ্যাপ (Windows / macOS / Linux)
+
+**লেটেস্ট রিলিজ** থেকে রেডি-টু-রান ডেস্কটপ অ্যাপ ডাউনলোড করুন — বিল্ডের কোনো প্রয়োজন নেই। অ্যাপটি একই CLI টার্মিনালকে xterm.js ফ্রন্টএন্ড, নেটিভ মেনু, উইন্ডো কন্ট্রোল এবং নিরাপদ IPC দিয়ে মোড়ে দেয়।
+
+| প্ল্যাটফর্ম | ডাউনলোড | নোট |
+| --- | --- | --- |
+| **macOS (Apple Silicon)** | `Veronica Code-<version>-arm64.dmg` | Applications-এ টেনে আনুন; GitHub Releases-এর মাধ্যমে অটো-আপডেট |
+| **macOS (Intel)** | `Veronica Code-<version>-x64.dmg` | Applications-এ টেনে আনুন |
+| **Windows (x64)** | `Veronica Code Setup <version>.exe` (NSIS) | Start Menu + Desktop শর্টকাট তৈরি করে; পোর্টেবল `.exe`-ও আছে |
+| **Windows (ARM64)** | `Veronica Code Setup <version>-arm64.exe` | নেটিভ ARM64 বিল্ড |
+| **Linux (x64)** | `Veronica Code-<version>.AppImage` | `chmod +x` দিয়া চালান; apt-ভিত্তিক ডিস্ট্রোর জন্য `.deb`-ও আছে |
+| **Linux (ARM64)** | `Veronica Code-<version>-arm64.AppImage` | Raspberry Pi, ARM ল্যাপটপের জন্য |
+
+**প্রথমবার চালানো** (CLI-এর মতোই):
+1. অ্যাপ খুলুন — একটি টার্মিনাল উইন্ডো খুলবে
+2. `/api` লিখে আপনার API কী পেস্ট করুন (মাস্কড ইনপুট, লোকালে `0600`-এ জমা থাকে)
+3. `/model` দিয়ে মডেল বেছে নিন
+4. কোডিং শুরু করুন — `shift+tab` দিয়ে Build → Asking → Talking মোড সাইকেল করুন
+
+ডেস্কটপ অ্যাপ CLI-এর সাথে একই কনফিগ ফোল্ডার শেয়ার করে (`~/.config/veronica-code` / `%APPDATA%\veronica-code`), তাই কী ও সেটিংস অটোমেটিক্যালি সিঙ্ক হবে।
+
 ## প্রথমবার চালানো
 
 ```bash
@@ -138,6 +159,31 @@ Build · ~/project · NVIDIA NIM · minimaxai/minimax-m3.1-flash
 
 পূর্ণ নিয়ম: [SECURITY.md](SECURITY.md) · নোটস:
 [docs/HYBRID-NOTES.md](docs/HYBRID-NOTES.md)
+
+## ডেভেলপমেন্ট
+
+```bash
+npm install
+npm run build          # CLI কে dist/ এ কম্পাইল
+npm test               # ইউনিট টেস্ট
+npm run verify         # বিল্ড + ডকস, সেফটি ও প্ল্যান-ফাইল গেট
+npm run docs:sync      # এই README কোড থেকে পুনর্গঠন
+npm run docs:check     # README পুরানো হলে ফেইল
+npm run pty:regression # টার্মিনাল রিগ্রেশন (macOS/Linux)
+```
+
+### ডেস্কটপ অ্যাপ ডেভেলপমেন্ট
+
+```bash
+npm run electron:dev    # ডেভ মোড হট রিলোডের সাথে (CLI + Electron)
+npm run electron:pack   # আনপ্যাকড অ্যাপ বিল্ড (dist-electron/)
+npm run electron:dist   # সব প্ল্যাটফর্মের জন্য ইনস্টলার বিল্ড (সাইনিংয়ের জন্য CI সিক্রেট লাগবে)
+```
+
+Electron সোর্স `electron/` ফোল্ডারে আছে:
+- `main.ts` — মেইন প্রসেস, CLI স্পন করে, উইন্ডো ম্যানেজ করে
+- `preload.ts` — নিরাপদ IPC ব্রিজ (contextIsolation)
+- `renderer/` — xterm.js টার্মিনাল ফ্রন্টএন্ড
 
 ## লাইসেন্স
 

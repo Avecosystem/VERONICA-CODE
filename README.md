@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/node-%E2%89%A518-3c873a" alt="Node 18 or newer" />
   <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-6e7681" alt="macOS, Linux, Windows" />
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT" />
+  <a href="https://github.com/Avecosystem/VERONICA-CODE/releases/latest"><img src="https://img.shields.io/badge/download-desktop%20app-orange?logo=electron" alt="Download Desktop App" /></a>
 </p>
 
 <p align="center">
@@ -88,6 +89,27 @@ veronica
 
 `./install.sh` checks the install first with `./install.sh --check`; `veronica --version` prints what was installed.
 <!-- /veronica:install -->
+
+## Desktop App (Windows / macOS / Linux)
+
+Download the ready-to-run desktop app from the **latest release** — no build step required. The app wraps the same CLI terminal with an xterm.js frontend, native menus, window controls and secure IPC.
+
+| Platform | Download | Notes |
+| --- | --- | --- |
+| **macOS (Apple Silicon)** | `Veronica Code-<version>-arm64.dmg` | Drag to Applications; auto-updates via GitHub Releases |
+| **macOS (Intel)** | `Veronica Code-<version>-x64.dmg` | Drag to Applications |
+| **Windows (x64)** | `Veronica Code Setup <version>.exe` (NSIS) | Creates Start Menu + Desktop shortcuts; portable `.exe` also available |
+| **Windows (ARM64)** | `Veronica Code Setup <version>-arm64.exe` | Native ARM64 build |
+| **Linux (x64)** | `Veronica Code-<version>.AppImage` | `chmod +x` and run; also `.deb` for apt-based distros |
+| **Linux (ARM64)** | `Veronica Code-<version>-arm64.AppImage` | Raspberry Pi, ARM laptops |
+
+**First run** (same as CLI):
+1. Open the app — a terminal window appears
+2. Type `/api` and paste your API key (masked input, stored locally at `0600`)
+3. Pick a model with `/model`
+4. Start coding — `shift+tab` cycles Build → Asking → Talking
+
+The desktop app shares the same config folder as the CLI (`~/.config/veronica-code` / `%APPDATA%\veronica-code`), so keys and settings sync automatically.
 
 ## First run
 
@@ -208,13 +230,26 @@ Full model: [SECURITY.md](SECURITY.md).
 
 ```bash
 npm install
-npm run build          # compile to dist/
+npm run build          # compile CLI to dist/
 npm test               # unit tests
 npm run verify         # build + docs, safety and plan-file gate
 npm run docs:sync      # regenerate this README from the code
 npm run docs:check     # fail when this README is out of date
 npm run pty:regression # terminal regression (macOS/Linux)
 ```
+
+### Desktop App Development
+
+```bash
+npm run electron:dev    # dev mode with hot reload (CLI + Electron)
+npm run electron:pack   # build unpacked app (dist-electron/)
+npm run electron:dist   # build installers for all platforms (requires CI secrets for signing)
+```
+
+The Electron source lives in `electron/`:
+- `main.ts` — main process, spawns CLI, manages windows
+- `preload.ts` — secure IPC bridge (contextIsolation)
+- `renderer/` — xterm.js terminal frontend
 
 Notes: [docs/HYBRID-NOTES.md](docs/HYBRID-NOTES.md) ·
 [docs/OPERATIONS.md](docs/OPERATIONS.md) · [AGENTS.md](AGENTS.md)
