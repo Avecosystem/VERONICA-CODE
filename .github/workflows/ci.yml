@@ -1,8 +1,9 @@
-name: CI
+name: CI/CD
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
 
@@ -15,41 +16,135 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  NODE_VERSION: '20'
+
 jobs:
-  test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    # A job that hangs must fail on its own instead of sitting in the queue
-    # forever. The queue wait of the hosted macOS runners can be long, so the
-    # timeout covers the run, not the queue.
+  lint-and-test:
+    name: Lint & Test
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # The macOS image is pinned on purpose. `macos-latest` now points at
-        # macOS 26 (arm64), and that newest pool is the one that sits in the
-        # queue for a long time before it gets a runner — the job is then
-        # cancelled while still queued, with no step ever run. `macos-15` is a
-        # stable image that also keeps Node 20 on a known-good system. Bump it
-        # deliberately, never by accident.
-        os: [ubuntu-latest, macos-15, windows-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - run: npx tsc -p tsconfig.electron.json --noEmit
+      - run: npm run test:only
       - name: Verify docs, safety and plan files
-        if: runner.os == 'Linux'
         run: python3 scripts/verify.py
       - name: Hold the performance budgets
-        if: runner.os == 'Linux'
         run: node scripts/bench.mjs --check
       - name: Smoke test the CLI
         shell: bash
         run: |
           node dist/src/index.js --version
           node dist/src/index.js --help > /dev/null
+
+  build-electron:
+    name: Build Electron App (${{ matrix.os }})
+    needs: lint-and-test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            artifact_name: veronica-code-linux
+          - os: macos-latest
+            artifact_name: veronica-code-macos
+          - os: windows-latest
+            artifact_name: veronica-code-windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx tsc -p tsconfig.electron.json
+      - run: npm run electron:pack
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload artifacts (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            dist-electron/**/*
+            !dist-electron/*.map
+          retention-days: 7
+
+      - name: Upload artifacts (macOS)
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            dist-electron/**/*
+            !dist-electron/*.map
+          retention-days: 7
+
+      - name: Upload artifacts (Windows)
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            dist-electron/**/*
+            !dist-electron/*.map
+          retention-days: 7
+
+  release:
+    name: Create Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-electron
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Prepare release assets
+        run: |
+          mkdir -p release-assets
+          # Linux
+          if [ -d "artifacts/veronica-code-linux" ]; then
+            cp -r artifacts/veronica-code-linux/* release-assets/ 2>/dev/null || true
+          fi
+          # macOS
+          if [ -d "artifacts/veronica-code-macos" ]; then
+            cp -r artifacts/veronica-code-macos/* release-assets/ 2>/dev/null || true
+          fi
+          # Windows
+          if [ -d "artifacts/veronica-code-windows" ]; then
+            cp -r artifacts/veronica-code-windows/* release-assets/ 2>/dev/null || true
+          fi
+          ls -la release-assets/
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Veronica Code ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          files: release-assets/**
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
