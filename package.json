@@ -17,7 +17,9 @@
     "terminal",
     "openrouter",
     "anthropic",
-    "gemini"
+    "gemini",
+    "electron",
+    "desktop"
   ],
   "type": "module",
   "engines": {
@@ -54,18 +56,138 @@
     "bench:check": "npm run build && node scripts/bench.mjs --check",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "docs:sync": "npm run build && node dist/src/index.js --sync-docs",
-    "docs:check": "npm run build && node dist/src/index.js --sync-docs --check"
+    "docs:check": "npm run build && node dist/src/index.js --sync-docs --check",
+    "electron:dev": "npm run build && concurrently \"tsc -p tsconfig.electron.json --watch\" \"electron . --dev\"",
+    "electron:build": "npm run build && tsc -p tsconfig.electron.json && electron-builder",
+    "electron:pack": "npm run build && tsc -p tsconfig.electron.json && electron-builder --dir",
+    "electron:dist": "npm run build && tsc -p tsconfig.electron.json && electron-builder -mwl",
+    "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
     "cli-spinners": "^3.0.0",
     "ink": "^6.0.0",
     "ora": "^9.0.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "xterm": "^5.3.0",
+    "xterm-addon-fit": "^0.8.0",
+    "xterm-addon-web-links": "^0.9.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
+    "concurrently": "^9.0.0",
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.0",
+    "sharp": "^0.35.6",
     "typescript": "^5.7.0"
+  },
+  "main": "dist-electron/main.js",
+  "build": {
+    "appId": "com.avecosystem.veronica-code",
+    "productName": "Veronica Code",
+    "copyright": "AV Ecosystem · BABE AI",
+    "directories": {
+      "output": "dist-electron",
+      "buildResources": "electron-resources"
+    },
+    "files": [
+      "dist-electron/**/*",
+      "dist/src/**/*",
+      "skills/**/*",
+      "completions/**/*",
+      "node_modules/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "dist/src",
+        "to": "app/dist/src"
+      },
+      {
+        "from": "skills",
+        "to": "app/skills"
+      },
+      {
+        "from": "completions",
+        "to": "app/completions"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron-resources/icon.icns",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "electron-resources/entitlements.mac.plist",
+      "entitlementsInherit": "electron-resources/entitlements.mac.plist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "ia32"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron-resources/icon.ico",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "electron-resources/icon.png",
+      "category": "Development",
+      "maintainer": "AV Ecosystem <https://github.com/Avecosystem>"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Veronica Code"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Avecosystem",
+      "repo": "VERONICA-CODE"
+    }
   }
 }
